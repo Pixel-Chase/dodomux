@@ -24,6 +24,14 @@ function tailLines(screen: string): string[] {
 }
 
 /**
+ * Plain-text last non-empty line of a tmux screen capture, with ANSI escape
+ * sequences stripped, for compact session-list previews.
+ */
+export function summarizeScreenTail(screen: string): string {
+  return tailLines(screen).at(-1)?.trim() ?? '';
+}
+
+/**
  * True when the bottom of the screen looks like an interactive menu or a
  * yes/no question: a highlighted numbered option among other options,
  * checkbox rows, or a keyboard hint on one of the last lines.

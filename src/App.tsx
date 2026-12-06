@@ -817,7 +817,6 @@ export const App: React.FC = () => {
           onViewChange={setActiveTab}
           onBack={() => navigate({ name: 'list' })}
           onChooseAgainProcess={() => activeSession && handleSelectSession(activeSession.id)}
-          onEditAlias={() => activeSession && actionTarget && openAliasDialog(activeSession, actionTarget)}
           onRequestClose={() => activeSession && actionTarget && openCloseDialog(activeSession, actionTarget)}
           notificationWatch={activeSession ? watchBySessionId[activeSession.id] ?? null : null}
           globalNotificationsPaused={globalPaused}

@@ -13,6 +13,7 @@ import {
   persistValidatedImages,
   readGitBranch,
   readUserTurnImage,
+  summarizeScreenTail,
   toMobileTurns,
   validateIncomingImages,
   type DodoSkillItem,
@@ -484,7 +485,7 @@ async function scanHostSessions(deps: DodoTakeoverDeps, onlyId?: string): Promis
       windowSize,
       updatedAt: new Date().toISOString(),
       latestSeq: 0,
-      summary: pendingPrompt ? pendingPrompt.title : rawScreen.trim().split('\n').at(-1) || 'Active tmux pane',
+      summary: pendingPrompt ? pendingPrompt.title : summarizeScreenTail(rawScreen) || 'Active tmux pane',
     };
 
     byId.set(id, { summary, rawScreen, appSessionId });

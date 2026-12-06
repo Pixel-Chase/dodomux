@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { looksLikeInteractivePrompt } from '../modules/dodo/screen-heuristics';
+import { looksLikeInteractivePrompt, summarizeScreenTail } from '../modules/dodo/screen-heuristics';
 
 process.env.DATABASE_PATH = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'dodomux-terminal-')), 'db.sqlite');
 const { sanitizeTmuxRawText, sendTmuxRawInput } = await import('../modules/providers/services/tmux-pane-actions.service.js');
@@ -27,6 +27,14 @@ test('normal agent output and working status lines are not mistaken for prompts'
   assert.equal(looksLikeInteractivePrompt('• Working (12s • esc to interrupt)\n› Write tests for @filename'), false);
   // An old menu scrolled up beyond the tail is ignored.
   assert.equal(looksLikeInteractivePrompt(`❯ 1. Yes\n  2. No\n${'output line\n'.repeat(30)}`), false);
+});
+
+test('summarizeScreenTail strips ANSI escape codes and skips blank trailing lines', () => {
+  assert.equal(
+    summarizeScreenTail('line 1\n\u001b[39m  \u001b[38;5;210m▸▸ bypass permissions on\u001b[39m\n\u001b[0m   \n'),
+    '▸▸ bypass permissions on',
+  );
+  assert.equal(summarizeScreenTail('\u001b[0m\n   \n'), '');
 });
 
 test('raw input bodies accept literal text and allowlisted key names only', () => {

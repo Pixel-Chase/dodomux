@@ -71,6 +71,7 @@ export const SwipeableSessionCard: React.FC<SwipeableSessionCardProps> = ({
   } | null>(null);
 
   const offset = dragOffset ?? (isOpen ? -actionWidthPx : 0);
+  const actionsVisible = isOpen || dragOffset !== null;
 
   const onTouchStart = (event: React.TouchEvent) => {
     if (event.touches.length !== 1) return;
@@ -115,8 +116,13 @@ export const SwipeableSessionCard: React.FC<SwipeableSessionCardProps> = ({
   };
 
   return (
-    <div className="relative overflow-hidden rounded-2xl bg-soft/60">
-      <div className="absolute inset-y-0 right-0 z-0 flex items-stretch" aria-hidden={!isOpen}>
+    <div className="relative overflow-hidden rounded-2xl">
+      <div
+        className={`absolute inset-y-0 right-0 z-0 flex items-stretch transition-opacity duration-150 ${
+          actionsVisible ? 'opacity-100' : 'pointer-events-none opacity-0'
+        }`}
+        aria-hidden={!isOpen}
+      >
         {onToggleWatch && (
           <button
             type="button"
@@ -173,7 +179,7 @@ export const SwipeableSessionCard: React.FC<SwipeableSessionCardProps> = ({
           transform: `translate3d(${offset}px, 0, 0)`,
           transition: dragOffset === null ? 'transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1)' : 'none',
         }}
-        className="relative z-10"
+        className="relative z-10 rounded-2xl bg-canvas"
       >
         {children}
       </div>

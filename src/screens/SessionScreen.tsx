@@ -4,12 +4,11 @@ import { AppHeader, BackButton } from '../components/AppHeader';
 import { ConversationPane } from '../components/ConversationPane';
 import { MaterialIcon } from '../components/MaterialIcon';
 import { ProviderIcon } from '../components/ProviderIcon';
-import { StatusBadge } from '../components/StatusBadge';
 import { TerminalPane, type RawTerminalInput, type TerminalHeaderMeta } from '../components/TerminalPane';
 import type { SessionWatchEntry } from '../hooks/useSessionNotificationWatch';
 import { useVisualViewportHeight } from '../hooks/useVisualViewportHeight';
 import { useI18n } from '../i18n/useI18n';
-import type { DodoSession, DodoSkillItem, RawTerminalKey, SendTurnInput, TranscriptTurn } from '../types/dodo';
+import type { DodoSession, DodoSkillItem, RawTerminalKey, SendTurnInput, SessionStatus, TranscriptTurn } from '../types/dodo';
 
 export type SessionView = 'conversation' | 'terminal';
 
@@ -26,7 +25,6 @@ type SessionScreenProps = {
   onViewChange: (view: SessionView) => void;
   onBack: () => void;
   onChooseAgainProcess: () => void;
-  onEditAlias?: () => void;
   onRequestClose?: () => void;
   notificationWatch?: SessionWatchEntry | null;
   globalNotificationsPaused?: boolean;
@@ -59,6 +57,13 @@ const TONE_STYLES: Record<TerminalHeaderMeta['tone'], { dot: string; text: strin
   danger: { dot: 'bg-danger', text: 'text-danger' },
 };
 
+const SESSION_STATUS_DOT: Record<SessionStatus, string> = {
+  RUN: 'animate-pulse bg-success',
+  READY: 'bg-muted/65',
+  WAIT: 'animate-pulse bg-pending',
+  ERROR: 'bg-danger',
+};
+
 const BellSvg: React.FC<{ muted: boolean }> = ({ muted }) => (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
     <path
@@ -71,17 +76,6 @@ const BellSvg: React.FC<{ muted: boolean }> = ({ muted }) => (
     {muted && (
       <path d="M4 4l16 16" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
     )}
-  </svg>
-);
-
-const EditPencilSvg: React.FC = () => (
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-    <path
-      d="M4 20h4.2l9.9-9.9a1.8 1.8 0 0 0 0-2.55l-1.65-1.65a1.8 1.8 0 0 0-2.55 0L4 15.8V20Z"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinejoin="round"
-    />
   </svg>
 );
 
@@ -130,23 +124,20 @@ export const SessionScreen: React.FC<SessionScreenProps> = (props) => {
                 className={inTerminal ? 'size-7 rounded-lg' : 'size-8'}
               />
               <div className="min-w-0">
-                <div className="flex min-w-0 items-center gap-1">
+                <div className="flex min-w-0 items-center gap-1.5">
+                  {!inTerminal && (
+                    <span
+                      role="img"
+                      aria-label={t(`status.${session.status}`)}
+                      title={t(`status.${session.status}`)}
+                      className={`size-2 shrink-0 rounded-full ${SESSION_STATUS_DOT[session.status]}`}
+                    />
+                  )}
                   <h1 className="truncate font-display text-body-md leading-tight font-bold text-ink">
                     {session.title}
                   </h1>
-                  {props.lineageSafe && props.onEditAlias && !inTerminal && (
-                    <button
-                      type="button"
-                      onClick={props.onEditAlias}
-                      aria-label={t('alias.title')}
-                      title={t('alias.title')}
-                      className="flex size-6 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-soft hover:text-mint"
-                    >
-                      <EditPencilSvg />
-                    </button>
-                  )}
                 </div>
-                {inTerminal ? (
+                {inTerminal && (
                   <p className="flex min-w-0 items-center gap-1.5 truncate font-mono text-[11px] text-muted">
                     {terminalMeta && toneStyle && (
                       <span className={`inline-flex shrink-0 items-center gap-1 font-sans font-medium ${toneStyle.text}`}>
@@ -160,8 +151,6 @@ export const SessionScreen: React.FC<SessionScreenProps> = (props) => {
                       {sizeSuffix}
                     </span>
                   </p>
-                ) : (
-                  <StatusBadge status={session.status} size="xs11" className="mt-0.5" />
                 )}
               </div>
             </div>
@@ -245,10 +234,11 @@ export const SessionScreen: React.FC<SessionScreenProps> = (props) => {
               <button
                 type="button"
                 onClick={() => onViewChange('terminal')}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-surface px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-ink transition-all hover:bg-soft hover:text-mint active:scale-95"
+                aria-label={t('session.rawTerminal')}
+                title={t('session.rawTerminal')}
+                className="flex size-8 shrink-0 items-center justify-center rounded-full bg-surface text-mint transition-all hover:bg-soft active:scale-95"
               >
-                <MaterialIcon name="terminal" size={16} className="text-mint" />
-                <span>{t('session.rawTerminal')}</span>
+                <MaterialIcon name="terminal" size={16} />
               </button>
             </div>
           )
