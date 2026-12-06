@@ -1,0 +1,12 @@
+export { createExternalCliSessionInferenceRetryBackoff, extractCodexResumeThreadId, extractExternalResumeSessionId, assignFreshCodexThreadIds, extractCodexThreadIdFromRolloutPath } from './external-cli-sessions/contracts-and-resume.js';
+export type { ExternalLocalCliKind, ExternalCliKind, ExternalCliSession, ExternalSessionBinding, ExternalCliSessionsDetailedResult, ExternalCliSessionInferenceRetryBackoff, ExternalCliSessionInferenceRetryBackoffOptions, ExternalPane, ProcessTreeEntry, OpenCodexThread, CodexThreadObservationState } from './external-cli-sessions/contracts-and-resume.js';
+export { selectMostRecentCodexThreadId, selectObservedCodexThread, isCodexMainThreadMetadata, assignFreshIndexedProviderSessionIds, assignUniqueIndexedProviderSessionIds, parseExternalPanes, parsePsTree } from './external-cli-sessions/session-correlation.js';
+export { parseClaudeRuntimeSession, isCodexRuntimeProcess, isClaudeRuntimeProcess, classifyExternalSessions, selectPrimaryCodexProcessPid } from './external-cli-sessions/process-classification.js';
+export type { ExternalCliSessionCommandRunner } from './external-cli-sessions/process-classification.js';
+export { extractContainedTranscriptSessionId, applyInferredProviderSessionIds, claudeReceiptPaneTag, isRunningProcess, selectClaudePaneReceipt, selectParkedClaudeReceipt } from './external-cli-sessions/provider-runtime-inference.js';
+export { normalizeExternalPaneOutput, resolveExternalCliCwd, withoutNodeModulesBins, buildExternalCliRuntimePath, resolveExternalCliExecutable, buildExternalCliTmuxSpawnArgs, externalCliFullAccessArgs, MAX_SPAWN_PROMPT_LENGTH, normalizeExternalSpawnPrompt, spawnExternalCliSession } from './external-cli-sessions/inference-and-spawn.js';
+export type { ExternalSpawnCli, CurrentTmuxPaneIdentity } from './external-cli-sessions/inference-and-spawn.js';
+export { getCurrentTmuxPaneIdentityState, getCurrentTmuxPaneIdentity, resolveCodexRolloutPath, createExternalCliSessionDiscovery, getExternalCliSessionsDetailed } from './external-cli-sessions/discovery.js';
+export type { ExternalCliSessionDiscovery, ExternalCliSessionDiscoveryOptions } from './external-cli-sessions/discovery.js';
+export { getExternalCliSessionsDetailedFresh, getExternalCliSessions, getExternalCliSessionsFresh } from './external-cli-sessions/discovery-wrappers.js';
+export { parseProcessStartTime } from './process-start-time.service.js';

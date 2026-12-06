@@ -1,0 +1,15 @@
+export const PRODUCT_NAME = 'DodoMux';
+export const PRODUCT_TOKEN = 'dodomux';
+export const PACKAGE_NAME = 'dodomux';
+export const CLI_NAME = 'dodo';
+export const DATA_ROOT = '~/.dodomux';
+export const DATABASE_FILENAME = 'dodomux.db';
+export const SYSTEMD_SERVICE_NAME = 'dodomux.service';
+export const ENVIRONMENT_PREFIX = 'DODOMUX_';
+export const ARTIFACT_PREFIX = 'dodomux-';
+export const REPOSITORY_SLUG = 'Pixel-Chase/dodomux';
+export const REPOSITORY_URL = 'https://github.com/Pixel-Chase/dodomux';
+export const ISSUES_URL = 'https://github.com/Pixel-Chase/dodomux/issues';
+export const RELEASES_URL = 'https://github.com/Pixel-Chase/dodomux/releases';
+export const AUTHOR = 'DodoMux contributors (derived from devswha/chatmux)';
+export const NODE_ENGINE_RANGE = '>=24.23.0';

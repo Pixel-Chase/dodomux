@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport"/>
+<title>DodoMux - 设置</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Space+Grotesk:wght@600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "primary": "#2dd4bf",
+            "background-light": "#f6f8f8",
+            "background-dark": "#12201e",
+          },
+          fontFamily: {
+            "display": ["Public Sans"]
+          },
+          borderRadius: {"DEFAULT": "0.125rem", "lg": "0.25rem", "xl": "0.5rem", "full": "0.75rem"},
+        },
+      },
+    }
+  </script>
+<style>
+    :root {
+      --surface: #1e293b;
+      --on-surface: #f8fafc;
+      --on-surface-variant: #94a3b8;
+      --surface-container: #334155;
+      --on-primary: #000000;
+    }
+    .bg-surface { background-color: var(--surface); }
+    .text-on-surface { color: var(--on-surface); }
+    .text-on-surface-variant { color: var(--on-surface-variant); }
+    .bg-surface-container { background-color: var(--surface-container); }
+    .text-on-primary { color: var(--on-primary); }
+    .font-headline { font-family: 'Space Grotesk', sans-serif; }
+    .font-body { font-family: 'Inter', sans-serif; }
+
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-background-dark text-on-surface min-h-screen pb-28 antialiased selection:bg-primary selection:text-on-primary">
+<!-- TopAppBar -->
+<header class="sticky top-0 z-40 docked full-width top-0 bg-surface dark:bg-surface shadow-sm flex justify-between items-center w-full px-6 py-3">
+<div class="flex items-center gap-3">
+<div class="w-9 h-9 rounded-xl bg-primary/15 flex items-center justify-center text-primary dark:text-primary">
+<span class="material-symbols-outlined text-[22px]" data-icon="terminal">terminal</span>
+</div>
+<span class="font-headline text-xl font-bold text-primary dark:text-primary tracking-tight">DodoMux</span>
+</div>
+<span class="text-xs font-medium px-2.5 py-1 rounded-full bg-surface-container text-on-surface-variant">v2.4.0</span>
+</header>
+<!-- Main Content -->
+<main class="max-w-lg mx-auto px-4 pt-5 space-y-6">
+<!-- Page Title -->
+<div class="px-1">
+<h1 class="font-headline text-2xl font-bold text-on-surface tracking-tight">设置</h1>
+<p class="text-sm text-on-surface-variant mt-0.5">管理通知通道、AI 额度接入与设备授权</p>
+</div>
+<!-- Section 1: 推送通知 -->
+<section class="space-y-3">
+<div class="flex items-center justify-between px-1">
+<h2 class="font-headline text-sm font-semibold text-on-surface-variant tracking-wide">推送通知</h2>
+<span class="text-xs text-primary font-medium">实时通道</span>
+</div>
+<div class="bg-surface rounded-xl overflow-hidden shadow-sm divide-y divide-white/5">
+<!-- 推送通知总开关 -->
+<div class="p-4 flex items-center justify-between gap-4">
+<div class="flex items-center gap-3">
+<div class="w-9 h-9 rounded-lg bg-primary/15 text-primary flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[20px]" data-icon="notifications_active">notifications_active</span>
+</div>
+<div>
+<div class="text-sm font-semibold text-on-surface">推送通知</div>
+<div class="text-xs text-on-surface-variant">接收终端会话与系统状态提醒</div>
+</div>
+</div>
+<label class="relative inline-flex items-center cursor-pointer shrink-0">
+<input checked="" class="sr-only peer" id="toggle-master-push" type="checkbox"/>
+<div class="w-11 h-6 bg-surface-container rounded-full peer peer-checked:bg-primary transition-colors duration-150 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-5"></div>
+</label>
+</div>
+<!-- 暂停所有通知（免打扰） -->
+<div class="p-4 flex items-center justify-between gap-4">
+<div class="flex items-start gap-3">
+<div class="w-9 h-9 rounded-lg bg-surface-container text-on-surface-variant flex items-center justify-center shrink-0 mt-0.5">
+<span class="material-symbols-outlined text-[20px]" data-icon="notifications_paused">notifications_paused</span>
+</div>
+<div>
+<div class="text-sm font-medium text-on-surface">暂停所有通知（免打扰）</div>
+<div class="text-xs text-on-surface-variant mt-0.5 leading-relaxed">保留设备订阅前提下临时静音全部提醒</div>
+</div>
+</div>
+<label class="relative inline-flex items-center cursor-pointer shrink-0">
+<input class="sr-only peer" id="toggle-dnd" type="checkbox"/>
+<div class="w-11 h-6 bg-surface-container rounded-full peer peer-checked:bg-primary transition-colors duration-150 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-5"></div>
+</label>
+</div>
+<!-- 细分通知偏好开关 -->
+<div class="p-4 space-y-3.5 bg-black/10">
+<div class="text-xs font-medium text-on-surface-variant">细分通知偏好</div>
+<div class="flex items-center justify-between">
+<span class="text-sm text-on-surface">等待输入时提醒</span>
+<label class="relative inline-flex items-center cursor-pointer shrink-0">
+<input checked="" class="sr-only peer" type="checkbox"/>
+<div class="w-10 h-5 bg-surface-container rounded-full peer peer-checked:bg-primary transition-colors duration-150 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-5"></div>
+</label>
+</div>
+<div class="flex items-center justify-between">
+<span class="text-sm text-on-surface">回合完成时提醒</span>
+<label class="relative inline-flex items-center cursor-pointer shrink-0">
+<input checked="" class="sr-only peer" type="checkbox"/>
+<div class="w-10 h-5 bg-surface-container rounded-full peer peer-checked:bg-primary transition-colors duration-150 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-5"></div>
+</label>
+</div>
+<div class="flex items-center justify-between">
+<span class="text-sm text-on-surface">额度与资源告警</span>
+<label class="relative inline-flex items-center cursor-pointer shrink-0">
+<input checked="" class="sr-only peer" type="checkbox"/>
+<div class="w-10 h-5 bg-surface-container rounded-full peer peer-checked:bg-primary transition-colors duration-150 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-5"></div>
+</label>
+</div>
+</div>
+</div>
+<!-- 服务端订阅同步状态卡片 -->
+<div class="bg-surface rounded-xl p-4 shadow-sm border border-amber-500/30 space-y-3">
+<div class="flex items-start gap-3">
+<div class="w-8 h-8 rounded-lg bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[20px]" data-icon="warning">warning</span>
+</div>
+<div class="flex-1">
+<div class="text-sm font-semibold text-amber-300">服务端未同步此设备订阅</div>
+<p class="text-xs text-on-surface-variant mt-0.5">当前设备的推送凭证尚未注册至 DodoMux 服务端，可能无法收到离线提醒。</p>
+</div>
+</div>
+<div class="grid grid-cols-2 gap-2.5 pt-1">
+<button class="bg-primary hover:bg-primary/90 text-on-primary font-semibold text-xs py-2.5 px-3 rounded-lg transition-all duration-150 ease-out active:scale-95 flex items-center justify-center gap-1.5" onclick="showToast('正在重新同步设备订阅...')" type="button">
+<span class="material-symbols-outlined text-[16px]" data-icon="sync">sync</span>
+<span>一键重新同步</span>
+</button>
+<button class="bg-surface-container hover:bg-surface-container/80 text-on-surface font-medium text-xs py-2.5 px-3 rounded-lg transition-all duration-150 ease-out active:scale-95 flex items-center justify-center gap-1.5" onclick="showToast('已发送测试通知到当前设备')" type="button">
+<span class="material-symbols-outlined text-[16px]" data-icon="send">send</span>
+<span>发送测试通知</span>
+</button>
+</div>
+</div>
+<!-- iOS 引导说明横幅 -->
+<div class="bg-primary/10 border border-primary/25 rounded-xl p-3.5 flex items-start gap-3">
+<span class="material-symbols-outlined text-primary text-[20px] shrink-0 mt-0.5" data-icon="ios_share">ios_share</span>
+<p class="text-xs text-on-surface leading-relaxed">
+          iOS 未安装到主屏幕时，请点击 Safari 分享按钮并选择“添加到主屏幕”以开启系统推送通知
+        </p>
+</div>
+</section>
+<!-- Section 2: AI 用量接入 -->
+<section class="space-y-3">
+<div class="px-1">
+<h2 class="font-headline text-sm font-semibold text-on-surface-variant tracking-wide">AI 用量接入</h2>
+</div>
+<div class="bg-surface rounded-xl p-4 shadow-sm flex items-center justify-between gap-3">
+<div class="flex items-center gap-3">
+<div class="w-9 h-9 rounded-lg bg-primary/15 text-primary flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[20px]" data-icon="bolt">bolt</span>
+</div>
+<div>
+<div class="text-sm font-semibold text-on-surface">Claude 额度接入</div>
+<div class="text-xs text-on-surface-variant">实时监控 API Token 消耗与限额</div>
+</div>
+</div>
+<div class="flex items-center gap-2 shrink-0">
+<span class="px-2.5 py-1 rounded-full text-xs font-medium bg-primary/15 text-primary">已开启</span>
+<span class="material-symbols-outlined text-on-surface-variant text-[18px]" data-icon="chevron_right">chevron_right</span>
+</div>
+</div>
+</section>
+<!-- Section 3: 已授权设备与 Passkey -->
+<section class="space-y-3">
+<div class="flex items-center justify-between px-1">
+<h2 class="font-headline text-sm font-semibold text-on-surface-variant tracking-wide">已授权设备与 Passkey</h2>
+<button class="text-xs text-primary font-medium flex items-center gap-1" onclick="showToast('Passkey 绑定功能已就绪')" type="button">
+<span class="material-symbols-outlined text-[15px]" data-icon="add">add</span>
+<span>添加</span>
+</button>
+</div>
+<div class="bg-surface rounded-xl p-4 shadow-sm flex items-center justify-between gap-3">
+<div class="flex items-center gap-3">
+<div class="w-9 h-9 rounded-lg bg-surface-container text-on-surface flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[20px]" data-icon="smartphone">smartphone</span>
+</div>
+<div>
+<div class="flex items-center gap-2">
+<span class="text-sm font-semibold text-on-surface">iPhone 16 Pro</span>
+<span class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-primary/15 text-primary">当前设备</span>
+</div>
+<div class="text-xs text-on-surface-variant mt-0.5">Passkey 已激活 · 最近活跃：刚刚</div>
+</div>
+</div>
+<button class="px-3 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container/80 text-xs font-medium text-on-surface transition-all duration-150 active:scale-95" onclick="showToast('打开设备管理菜单')" type="button">
+          管理
+        </button>
+</div>
+</section>
+<!-- Section 4: 通用与账号会话 -->
+<section class="space-y-3">
+<div class="px-1">
+<h2 class="font-headline text-sm font-semibold text-on-surface-variant tracking-wide">通用与账号会话</h2>
+</div>
+<div class="bg-surface rounded-xl overflow-hidden shadow-sm divide-y divide-white/5">
+<!-- 语言切换 -->
+<button class="w-full p-4 flex items-center justify-between hover:bg-surface-container/40 transition-colors text-left" onclick="showToast('当前语言：简体中文')" type="button">
+<div class="flex items-center gap-3">
+<span class="material-symbols-outlined text-on-surface-variant text-[20px]" data-icon="language">language</span>
+<span class="text-sm font-medium text-on-surface">语言切换</span>
+</div>
+<div class="flex items-center gap-1.5 text-on-surface-variant">
+<span class="text-xs">简体中文</span>
+<span class="material-symbols-outlined text-[18px]" data-icon="chevron_right">chevron_right</span>
+</div>
+</button>
+<!-- 关于 DodoMux -->
+<button class="w-full p-4 flex items-center justify-between hover:bg-surface-container/40 transition-colors text-left" onclick="showToast('DodoMux Mobile v2.4.0')" type="button">
+<div class="flex items-center gap-3">
+<span class="material-symbols-outlined text-on-surface-variant text-[20px]" data-icon="info">info</span>
+<span class="text-sm font-medium text-on-surface">关于 DodoMux</span>
+</div>
+<span class="material-symbols-outlined text-on-surface-variant text-[18px]" data-icon="chevron_right">chevron_right</span>
+</button>
+</div>
+<!-- 退出登录 -->
+<button class="w-full bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-400 font-semibold text-sm py-3.5 rounded-xl transition-all duration-150 ease-out active:scale-95 flex items-center justify-center gap-2" onclick="showToast('已取消退出操作')" type="button">
+<span class="material-symbols-outlined text-[18px]" data-icon="logout">logout</span>
+<span>退出登录</span>
+</button>
+</section>
+</main>
+<!-- Toast Notification -->
+<div class="fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-surface-container text-on-surface text-xs font-medium shadow-lg opacity-0 pointer-events-none transition-opacity duration-200" id="toast">
+    提示信息
+  </div>
+<!-- BottomNavBar -->
+<nav class="docked full-width bottom-0 bg-surface dark:bg-surface shadow-md fixed bottom-0 left-0 w-full z-50 flex justify-around items-center px-4 py-2">
+<a class="flex flex-col items-center justify-center text-on-surface-variant dark:text-on-surface-variant px-4 py-1.5 hover:bg-surface-container dark:hover:bg-surface-container hover:text-on-surface dark:hover:text-on-surface rounded-full transition-all duration-150 ease-out active:scale-95" href="#sessions">
+<span class="material-symbols-outlined text-[22px]" data-icon="chat">chat</span>
+<span class="font-body text-xs font-medium mt-0.5">会话</span>
+</a>
+<a class="flex flex-col items-center justify-center text-on-surface-variant dark:text-on-surface-variant px-4 py-1.5 hover:bg-surface-container dark:hover:bg-surface-container hover:text-on-surface dark:hover:text-on-surface rounded-full transition-all duration-150 ease-out active:scale-95" href="#status">
+<span class="material-symbols-outlined text-[22px]" data-icon="monitoring">monitoring</span>
+<span class="font-body text-xs font-medium mt-0.5">状态</span>
+</a>
+<a aria-current="page" class="flex flex-col items-center justify-center bg-primary dark:bg-primary text-on-primary dark:text-on-primary rounded-full px-4 py-1.5 transition-all duration-150 ease-out active:scale-95" href="#settings">
+<span class="material-symbols-outlined text-[22px]" data-icon="settings" style="font-variation-settings: 'FILL' 1;">settings</span>
+<span class="font-body text-xs font-medium mt-0.5">设置</span>
+</a>
+</nav>
+<script>
+    let toastTimer;
+    function showToast(message) {
+      const toast = document.getElementById('toast');
+      toast.textContent = message;
+      toast.classList.remove('opacity-0');
+      toast.classList.add('opacity-100');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toast.classList.remove('opacity-100');
+        toast.classList.add('opacity-0');
+      }, 2200);
+    }
+  </script>
+</body></html>

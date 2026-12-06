@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html class="dark" lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport">
+  <title>DodoMux - 会话列表</title>
+  <link href="https://fonts.googleapis.com" rel="preconnect">
+  <link crossorigin href="https://fonts.gstatic.com" rel="preconnect">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "canvas": "#0B1220",
+            "surface": "#111C2E",
+            "surface-soft": "#1B2A41",
+            "border": "#27405F",
+            "primary": "#57f1db",
+            "primary-container": "#2dd4bf",
+            "on-primary-container": "#003731",
+            "secondary": "#54d8e8",
+            "ink": "#E6FFFB",
+            "body": "#B9D7E3",
+            "muted": "#7DA6B8",
+            "success": "#34D399",
+            "pending": "#FBBF24",
+            "error": "#FB7185"
+          },
+          fontFamily: {
+            display: ["Space Grotesk", "Inter", "sans-serif"],
+            sans: ["Inter", "sans-serif"],
+            mono: ["JetBrains Mono", "ui-monospace", "SFMono-Regular", "Menlo", "monospace"]
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    body { min-height: max(884px, 100dvh); font-family: 'Inter', sans-serif; }
+  </style>
+</head>
+<body class="bg-canvas text-body min-h-screen antialiased selection:bg-primary-container selection:text-on-primary-container">
+
+  <header class="sticky top-0 z-40 bg-canvas/85 backdrop-blur-md w-full">
+    <div class="max-w-md mx-auto flex justify-between items-center px-5 h-16">
+      <div class="flex items-center gap-3">
+        <div class="flex items-center justify-center w-9 h-9 rounded-xl bg-surface text-primary">
+          <span class="material-symbols-outlined text-[20px]">terminal</span>
+        </div>
+        <div>
+          <h1 class="font-display text-[19px] font-bold tracking-tight text-ink leading-none">DodoMux</h1>
+          <div class="flex items-center gap-1.5 mt-1">
+            <span class="w-1.5 h-1.5 rounded-full bg-success"></span>
+            <span class="text-[11px] font-medium text-muted">已连接</span>
+          </div>
+        </div>
+      </div>
+
+      <button class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-primary-container text-on-primary-container text-[13px] font-semibold hover:bg-primary active:scale-95 transition-all duration-150" type="button">
+        <span class="material-symbols-outlined text-[18px]">add</span>
+        <span>新建</span>
+      </button>
+    </div>
+  </header>
+
+  <main class="max-w-md mx-auto px-5 pt-2 pb-28 space-y-5">
+    <section class="space-y-3.5">
+      <div class="relative">
+        <span class="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-muted text-[19px] pointer-events-none">search</span>
+        <input class="w-full h-11 pl-11 pr-4 rounded-2xl bg-surface border-0 text-[14px] text-ink placeholder:text-muted focus:outline-none focus:ring-1 focus:ring-primary/60 transition-shadow" id="session-search" placeholder="搜索项目或目录..." type="text">
+      </div>
+
+      <div class="flex items-center gap-2 overflow-x-auto no-scrollbar" id="filter-chips">
+        <button class="filter-chip shrink-0 px-3.5 py-1.5 rounded-full text-[12px] font-semibold bg-surface-soft text-primary transition-all duration-150 active:scale-95" data-filter="all" type="button">全部 3</button>
+        <button class="filter-chip shrink-0 px-3.5 py-1.5 rounded-full text-[12px] font-medium bg-transparent text-body hover:text-ink transition-all duration-150 active:scale-95" data-filter="pending" type="button">等待输入 1</button>
+        <button class="filter-chip shrink-0 px-3.5 py-1.5 rounded-full text-[12px] font-medium bg-transparent text-body hover:text-ink transition-all duration-150 active:scale-95" data-filter="running" type="button">运行中 1</button>
+        <button class="filter-chip shrink-0 px-3.5 py-1.5 rounded-full text-[12px] font-medium bg-transparent text-body hover:text-ink transition-all duration-150 active:scale-95" data-filter="ended" type="button">已结束 1</button>
+      </div>
+    </section>
+
+    <section class="space-y-4" id="session-list">
+      <article class="session-card group relative rounded-2xl bg-surface p-5 border-l-4 border-pending cursor-pointer hover:bg-surface-soft/80 active:scale-[0.99] transition-all duration-150" data-search="dodomux ~/playground/dodomux claude code" data-status="pending">
+        <div class="flex items-start justify-between gap-3">
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <h2 class="font-display text-[17px] font-semibold text-ink truncate">dodomux</h2>
+              <span class="text-[11px] font-medium text-muted">Claude Code</span>
+            </div>
+            <p class="font-mono text-[12px] text-muted mt-0.5 truncate">~/playground/dodomux</p>
+          </div>
+          <span class="inline-flex items-center gap-1.5 shrink-0 text-[12px] font-semibold text-pending pt-0.5">
+            <span class="w-1.5 h-1.5 rounded-full bg-pending animate-pulse"></span>
+            等待输入
+          </span>
+        </div>
+
+        <p class="mt-4 text-[14px] text-ink font-medium leading-relaxed flex items-start gap-2">
+          <span class="material-symbols-outlined text-[18px] text-pending shrink-0 mt-0.5">warning</span>
+          <span>是否允许运行 <code class="font-mono text-[13px] text-pending">npm test</code>？</span>
+        </p>
+
+        <div class="mt-4 pt-3 border-t border-border/30 flex items-center justify-between text-[12px]">
+          <span class="text-muted">2 分钟前</span>
+          <span class="inline-flex items-center gap-0.5 font-semibold text-pending group-hover:translate-x-0.5 transition-transform">
+            前往确认
+            <span class="material-symbols-outlined text-[16px]">chevron_right</span>
+          </span>
+        </div>
+      </article>
+
+      <article class="session-card group relative rounded-2xl bg-surface p-5 cursor-pointer hover:bg-surface-soft/80 active:scale-[0.99] transition-all duration-150" data-search="api-server ~/projects/api-server codex" data-status="running">
+        <div class="flex items-start justify-between gap-3">
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <h2 class="font-display text-[17px] font-semibold text-ink truncate">api-server</h2>
+              <span class="text-[11px] font-medium text-muted">Codex</span>
+            </div>
+            <p class="font-mono text-[12px] text-muted mt-0.5 truncate">~/projects/api-server</p>
+          </div>
+          <span class="inline-flex items-center gap-1.5 shrink-0 text-[12px] font-medium text-success pt-0.5">
+            <span class="w-1.5 h-1.5 rounded-full bg-success animate-pulse"></span>
+            运行中
+          </span>
+        </div>
+
+        <p class="mt-3.5 text-[14px] text-body truncate">正在修改 auth.ts</p>
+
+        <div class="mt-4 flex items-center justify-between text-[12px] text-muted">
+          <span>刚刚</span>
+          <span class="material-symbols-outlined text-[18px] text-muted group-hover:text-primary group-hover:translate-x-0.5 transition-all">chevron_right</span>
+        </div>
+      </article>
+
+      <article class="session-card group relative rounded-2xl bg-surface/55 p-5 cursor-pointer hover:bg-surface/80 active:scale-[0.99] transition-all duration-150" data-search="blog ~/workspace/blog claude code" data-status="ended">
+        <div class="flex items-start justify-between gap-3">
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <h2 class="font-display text-[17px] font-semibold text-body truncate">blog</h2>
+              <span class="text-[11px] font-medium text-muted">Claude Code</span>
+            </div>
+            <p class="font-mono text-[12px] text-muted mt-0.5 truncate">~/workspace/blog</p>
+          </div>
+          <span class="shrink-0 text-[12px] font-medium text-muted pt-0.5">已结束</span>
+        </div>
+
+        <p class="mt-3.5 text-[13px] text-muted truncate">会话已结束，不可再发送输入</p>
+
+        <div class="mt-4 flex items-center justify-between text-[12px] text-muted">
+          <span>昨天</span>
+          <span class="material-symbols-outlined text-[18px] text-muted">chevron_right</span>
+        </div>
+      </article>
+    </section>
+
+    <div class="hidden py-16 text-center" id="empty-state">
+      <span class="material-symbols-outlined text-[36px] text-muted mb-2">terminal</span>
+      <p class="text-[14px] text-muted">未找到匹配的会话</p>
+    </div>
+  </main>
+
+  <nav class="fixed bottom-0 left-0 right-0 z-50 bg-canvas/90 backdrop-blur-md border-t border-border/30">
+    <div class="max-w-md mx-auto flex justify-around items-center h-16 px-6">
+      <a class="flex flex-col items-center justify-center gap-1 text-primary px-6 py-1.5 rounded-xl transition-colors" href="#">
+        <span class="material-symbols-outlined text-[22px]" style="font-variation-settings: 'FILL' 1;">terminal</span>
+        <span class="text-[11px] font-semibold">会话</span>
+      </a>
+      <a class="flex flex-col items-center justify-center gap-1 text-muted hover:text-ink px-6 py-1.5 rounded-xl transition-colors" href="#">
+        <span class="material-symbols-outlined text-[22px]">settings</span>
+        <span class="text-[11px] font-medium">设置</span>
+      </a>
+    </div>
+  </nav>
+
+  <script>
+    (function () {
+      const searchInput = document.getElementById('session-search');
+      const filterChips = document.querySelectorAll('.filter-chip');
+      const cards = document.querySelectorAll('.session-card');
+      const emptyState = document.getElementById('empty-state');
+      let activeFilter = 'all';
+
+      function applyFilters() {
+        const query = searchInput.value.trim().toLowerCase();
+        let visibleCount = 0;
+
+        cards.forEach((card) => {
+          const status = card.getAttribute('data-status');
+          const searchText = card.getAttribute('data-search').toLowerCase();
+          const matchesFilter = activeFilter === 'all' || status === activeFilter;
+          const matchesSearch = !query || searchText.includes(query);
+
+          if (matchesFilter && matchesSearch) {
+            card.classList.remove('hidden');
+            visibleCount++;
+          } else {
+            card.classList.add('hidden');
+          }
+        });
+
+        emptyState.classList.toggle('hidden', visibleCount > 0);
+      }
+
+      filterChips.forEach((chip) => {
+        chip.addEventListener('click', () => {
+          activeFilter = chip.getAttribute('data-filter');
+
+          filterChips.forEach((c) => {
+            c.classList.remove('bg-surface-soft', 'text-primary', 'font-semibold');
+            c.classList.add('bg-transparent', 'text-body', 'font-medium');
+          });
+
+          chip.classList.remove('bg-transparent', 'text-body', 'font-medium');
+          chip.classList.add('bg-surface-soft', 'text-primary', 'font-semibold');
+
+          applyFilters();
+        });
+      });
+
+      searchInput.addEventListener('input', applyFilters);
+    })();
+  </script>
+</body>
+</html>

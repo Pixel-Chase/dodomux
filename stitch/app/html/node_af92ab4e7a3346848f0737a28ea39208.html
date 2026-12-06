@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html class="dark" lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport">
+  <title>dodomux - 原始终端 | DodoMux</title>
+  <link href="https://fonts.googleapis.com" rel="preconnect">
+  <link crossorigin href="https://fonts.gstatic.com" rel="preconnect">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "canvas": "#0B1220",
+            "surface": "#111C2E",
+            "surface-deep": "#070D17",
+            "surface-soft": "#1B2A41",
+            "border": "#27405F",
+            "primary": "#57f1db",
+            "primary-container": "#2dd4bf",
+            "on-primary-container": "#003731",
+            "ink": "#E6FFFB",
+            "body": "#B9D7E3",
+            "muted": "#7DA6B8",
+            "success": "#34D399",
+            "error": "#FB7185"
+          },
+          fontFamily: {
+            display: ["Space Grotesk", "Inter", "sans-serif"],
+            sans: ["Inter", "sans-serif"],
+            mono: ["JetBrains Mono", "ui-monospace", "SFMono-Regular", "Menlo", "monospace"]
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    @keyframes blink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0; } }
+    .cursor-blink { animation: blink 1.1s infinite; }
+    body { min-height: max(884px, 100dvh); font-family: 'Inter', sans-serif; }
+  </style>
+</head>
+<body class="bg-canvas text-body min-h-screen flex flex-col antialiased selection:bg-primary-container selection:text-on-primary-container">
+
+  <!-- Minimalist Header -->
+  <header class="sticky top-0 z-40 bg-canvas/85 backdrop-blur-md w-full">
+    <div class="max-w-md mx-auto px-5 h-16 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <button aria-label="返回会话详情" class="w-9 h-9 rounded-xl bg-surface flex items-center justify-center text-body hover:text-primary active:scale-95 transition-all shrink-0" type="button">
+          <span class="material-symbols-outlined text-[20px]">arrow_back</span>
+        </button>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <h1 class="font-display text-[17px] font-bold text-ink truncate">dodomux</h1>
+            <span class="text-[11px] font-medium text-muted shrink-0">Claude Code</span>
+          </div>
+          <p class="font-mono text-[11px] text-muted truncate">tmux pane 0 · 80×24</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5 text-[12px] font-medium text-success shrink-0">
+        <span class="w-1.5 h-1.5 rounded-full bg-success"></span>
+        <span>已连接</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Full-bleed Terminal Surface -->
+  <main class="flex-1 flex flex-col max-w-md w-full mx-auto px-4 pt-1 pb-36">
+    <div class="flex-1 flex flex-col bg-surface-deep rounded-2xl overflow-hidden">
+      <div class="flex-1 p-5 font-mono text-[13px] leading-[1.7] text-ink overflow-y-auto space-y-1.5" id="terminal-output">
+        <div class="text-primary font-semibold">&gt; claude</div>
+        <div class="text-body">Checking src/auth.ts...</div>
+        <div class="text-body">Running diagnostics...</div>
+        <div class="h-3"></div>
+        <div class="text-ink font-medium">Do you want to run npm test?</div>
+        <div class="text-primary font-semibold bg-surface-soft/70 rounded-lg px-2.5 py-1 inline-block">❯ 1. Yes</div>
+        <div class="pl-2.5 text-muted">  2. No</div>
+        <div class="h-3"></div>
+        <div class="text-muted text-[12px]">(Use arrow keys or type 1/2 and press Enter)</div>
+        <div class="space-y-1 pt-1" id="terminal-echo-container"></div>
+        <div class="inline-block w-2 h-4 bg-primary align-middle cursor-blink" id="terminal-cursor"></div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Clean Bottom Thumb-Friendly Action Area -->
+  <footer class="fixed bottom-0 left-0 right-0 z-40 bg-canvas/90 backdrop-blur-md border-t border-border/30">
+    <div class="max-w-md mx-auto px-4 pt-2.5 pb-3 space-y-2.5">
+      <!-- Quick Keys -->
+      <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+        <button class="quick-key shrink-0 h-8 px-3 rounded-xl bg-surface text-ink font-mono text-[12px] font-medium hover:bg-surface-soft hover:text-primary active:scale-95 transition-all" data-key="Esc" type="button">Esc</button>
+        <button class="quick-key shrink-0 h-8 px-3 rounded-xl bg-surface text-ink font-mono text-[12px] font-medium hover:bg-surface-soft hover:text-primary active:scale-95 transition-all" data-key="Tab" type="button">Tab</button>
+        <button class="quick-key shrink-0 h-8 px-3 rounded-xl bg-surface text-error font-mono text-[12px] font-medium hover:bg-surface-soft active:scale-95 transition-all" data-key="Ctrl+C" type="button">Ctrl+C</button>
+        <button class="quick-key shrink-0 h-8 px-3 rounded-xl bg-surface text-ink font-mono text-[13px] font-medium hover:bg-surface-soft hover:text-primary active:scale-95 transition-all" data-key="↑" type="button">↑</button>
+        <button class="quick-key shrink-0 h-8 px-3 rounded-xl bg-surface text-ink font-mono text-[13px] font-medium hover:bg-surface-soft hover:text-primary active:scale-95 transition-all" data-key="↓" type="button">↓</button>
+        <button class="quick-key shrink-0 h-8 px-3 rounded-xl bg-surface text-ink font-mono text-[13px] font-medium hover:bg-surface-soft hover:text-primary active:scale-95 transition-all" data-key="←" type="button">←</button>
+        <button class="quick-key shrink-0 h-8 px-3 rounded-xl bg-surface text-ink font-mono text-[13px] font-medium hover:bg-surface-soft hover:text-primary active:scale-95 transition-all" data-key="→" type="button">→</button>
+        <button class="quick-key shrink-0 h-8 px-3.5 rounded-xl bg-surface-soft text-primary font-mono text-[12px] font-semibold active:scale-95 transition-all" data-key="Enter" type="button">Enter</button>
+      </div>
+
+      <!-- Input Row -->
+      <form class="flex items-center gap-2" id="terminal-input-form">
+        <input autocomplete="off" class="flex-1 h-11 px-4 rounded-2xl bg-surface border-0 text-[14px] text-ink placeholder:text-muted focus:outline-none focus:ring-1 focus:ring-primary/60" id="terminal-input" placeholder="向 dodomux 终端发送指令..." type="text">
+        <button aria-label="发送" class="h-11 w-11 rounded-2xl bg-primary-container hover:bg-primary text-on-primary-container flex items-center justify-center active:scale-95 transition-all shrink-0" id="send-btn" type="submit">
+          <span class="material-symbols-outlined text-[19px]">send</span>
+        </button>
+      </form>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      const terminalInput = document.getElementById('terminal-input');
+      const quickKeys = document.querySelectorAll('.quick-key');
+      const echoContainer = document.getElementById('terminal-echo-container');
+      const inputForm = document.getElementById('terminal-input-form');
+
+      function appendTerminalLine(text) {
+        const line = document.createElement('div');
+        line.className = 'text-ink';
+        line.textContent = '> ' + text;
+        echoContainer.appendChild(line);
+        const container = document.getElementById('terminal-output');
+        container.scrollTop = container.scrollHeight;
+      }
+
+      quickKeys.forEach((btn) => {
+        btn.addEventListener('click', () => appendTerminalLine('[KEY: ' + btn.dataset.key + ']'));
+      });
+
+      inputForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const val = terminalInput.value.trim();
+        if (!val) return;
+        appendTerminalLine(val);
+        terminalInput.value = '';
+      });
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport"/>
+<title>DodoMux - 新建会话</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Public+Sans:wght@400;500;600;700&amp;family=Space+Grotesk:wght@600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "primary": "#2dd4bf",
+            "background-light": "#f6f8f8",
+            "background-dark": "#12201e",
+          },
+          fontFamily: {
+            "display": ["Public Sans"]
+          },
+          borderRadius: {"DEFAULT": "0.125rem", "lg": "0.25rem", "xl": "0.5rem", "full": "0.75rem"},
+        },
+      },
+    }
+  </script>
+<style>
+    body {
+      font-family: 'Public Sans', 'Inter', system-ui, -apple-system, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .font-headline {
+      font-family: 'Space Grotesk', 'Public Sans', sans-serif;
+    }
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-background-dark text-slate-100 min-h-screen flex flex-col antialiased selection:bg-primary/30 selection:text-primary">
+<!-- TopAppBar -->
+<header class="sticky top-0 z-40 w-full bg-background-dark/90 backdrop-blur-md shadow-sm">
+<div class="flex justify-between items-center w-full px-4 h-14 max-w-md mx-auto">
+<button aria-label="返回会话列表" class="flex items-center justify-center w-10 h-10 -ml-2 rounded-full text-slate-300 hover:bg-slate-800/70 hover:text-white transition-all duration-150 ease-out active:scale-95" type="button">
+<span class="material-symbols-outlined text-[22px]" data-icon="arrow_back">arrow_back</span>
+</button>
+<h1 class="font-headline text-lg font-bold tracking-tight text-slate-50">新建会话</h1>
+<div class="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-primary/10 border border-primary/25">
+<span class="relative flex h-2 w-2">
+<span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75"></span>
+<span class="relative inline-flex rounded-full h-2 w-2 bg-primary"></span>
+</span>
+<span class="text-xs font-medium text-primary">已连接</span>
+</div>
+</div>
+</header>
+<!-- Main Content -->
+<main class="flex-1 w-full max-w-md mx-auto px-4 pt-4 pb-28 space-y-6">
+<!-- 1. 选择 Agent 区块 -->
+<section aria-labelledby="agent-section-title" class="space-y-3">
+<div class="flex items-center justify-between">
+<h2 class="font-headline text-sm font-semibold text-slate-300 tracking-wide" id="agent-section-title">选择 Agent</h2>
+<span class="text-xs text-slate-400">CLI 运行时</span>
+</div>
+<div class="grid grid-cols-2 gap-3" id="agent-grid">
+<!-- Claude Code (Selected) -->
+<button class="agent-card relative flex flex-col items-start p-3.5 rounded-xl bg-primary/10 border-2 border-primary text-left transition-all duration-150 ease-out active:scale-[0.98] shadow-sm" data-agent="claude" type="button">
+<span class="agent-check absolute top-2.5 right-2.5 text-primary">
+<span class="material-symbols-outlined text-[18px]" data-icon="check_circle" data-weight="fill" style="font-variation-settings: 'FILL' 1;">check_circle</span>
+</span>
+<div class="w-9 h-9 rounded-lg bg-primary/20 text-primary flex items-center justify-center mb-3">
+<span class="material-symbols-outlined text-[20px]" data-icon="terminal">terminal</span>
+</div>
+<div class="font-headline font-semibold text-sm text-slate-50">Claude Code</div>
+<div class="text-xs text-slate-400 mt-0.5">Anthropic CLI</div>
+</button>
+<!-- Codex (Unselected) -->
+<button class="agent-card relative flex flex-col items-start p-3.5 rounded-xl bg-slate-800/60 border border-slate-700/80 hover:border-slate-600 text-left transition-all duration-150 ease-out active:scale-[0.98]" data-agent="codex" type="button">
+<span class="agent-check hidden absolute top-2.5 right-2.5 text-primary">
+<span class="material-symbols-outlined text-[18px]" data-icon="check_circle" data-weight="fill" style="font-variation-settings: 'FILL' 1;">check_circle</span>
+</span>
+<div class="w-9 h-9 rounded-lg bg-slate-700/60 text-slate-300 flex items-center justify-center mb-3">
+<span class="material-symbols-outlined text-[20px]" data-icon="code">code</span>
+</div>
+<div class="font-headline font-semibold text-sm text-slate-200">Codex</div>
+<div class="text-xs text-slate-400 mt-0.5">OpenAI CLI</div>
+</button>
+</div>
+</section>
+<!-- 2. 工作目录区块 -->
+<section aria-labelledby="workdir-section-title" class="space-y-3">
+<div class="flex items-center justify-between">
+<h2 class="font-headline text-sm font-semibold text-slate-300 tracking-wide" id="workdir-section-title">工作目录</h2>
+<span class="text-xs text-slate-400">宿主机路径</span>
+</div>
+<div class="flex items-center gap-2">
+<div class="relative flex-1">
+<span class="material-symbols-outlined text-[18px] text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" data-icon="folder">folder</span>
+<input class="w-full pl-9 pr-3 py-2.5 bg-slate-800/70 border border-slate-700/80 rounded-xl text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary font-mono transition-colors" id="workdir-input" placeholder="~/projects/my-app" type="text" value="~/playground/dodomux"/>
+</div>
+<button class="shrink-0 flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-slate-800/90 hover:bg-slate-700/80 border border-slate-700/80 text-xs font-medium text-slate-200 transition-all duration-150 active:scale-95" type="button">
+<span class="material-symbols-outlined text-[16px] text-primary" data-icon="folder_open">folder_open</span>
+<span>浏览目录</span>
+</button>
+</div>
+<!-- 最近使用快捷标签 -->
+<div class="space-y-2 pt-0.5">
+<div class="text-xs text-slate-400">最近使用</div>
+<div class="flex flex-wrap gap-2" id="recent-dirs">
+<button class="dir-chip px-2.5 py-1.5 rounded-lg text-xs font-mono bg-primary/15 text-primary border border-primary/40 transition-all duration-150 active:scale-95" data-path="~/playground/dodomux" type="button">
+            ~/playground/dodomux
+          </button>
+<button class="dir-chip px-2.5 py-1.5 rounded-lg text-xs font-mono bg-slate-800/60 text-slate-300 border border-slate-700/70 hover:border-slate-600 transition-all duration-150 active:scale-95" data-path="~/projects/web-app" type="button">
+            ~/projects/web-app
+          </button>
+<button class="dir-chip px-2.5 py-1.5 rounded-lg text-xs font-mono bg-slate-800/60 text-slate-300 border border-slate-700/70 hover:border-slate-600 transition-all duration-150 active:scale-95" data-path="~/workspace/cli-tools" type="button">
+            ~/workspace/cli-tools
+          </button>
+</div>
+</div>
+</section>
+<!-- 3. 启动模式区块 -->
+<section aria-labelledby="mode-section-title" class="space-y-3">
+<div class="flex items-center justify-between">
+<h2 class="font-headline text-sm font-semibold text-slate-300 tracking-wide" id="mode-section-title">启动模式</h2>
+<span class="text-xs text-slate-400">权限策略</span>
+</div>
+<!-- 分段切换 -->
+<div class="grid grid-cols-2 p-1 rounded-xl bg-slate-800/80 border border-slate-700/70" id="mode-switch">
+<button class="mode-btn py-2 px-3 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 transition-all duration-150" data-mode="standard" type="button">
+          标准模式
+        </button>
+<button class="mode-btn py-2 px-3 rounded-lg text-xs font-semibold bg-primary text-background-dark shadow-sm transition-all duration-150" data-mode="yolo" type="button">
+          跳过确认全权限
+        </button>
+</div>
+<!-- 风险说明警告卡片 -->
+<div class="flex items-start gap-3 p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/35 text-amber-200/90 transition-all duration-200" id="yolo-warning">
+<span class="material-symbols-outlined text-[20px] text-amber-400 shrink-0 mt-0.5" data-icon="warning">warning</span>
+<p class="text-xs leading-relaxed">
+          开启后 Agent 将跳过人工确认直接执行终端命令与文件修改，请仅在可信目录中使用。
+        </p>
+</div>
+</section>
+<!-- 4. 可选配置区块 -->
+<section aria-labelledby="optional-section-title" class="space-y-3">
+<div class="flex items-center justify-between">
+<h2 class="font-headline text-sm font-semibold text-slate-300 tracking-wide" id="optional-section-title">可选配置</h2>
+<span class="text-xs text-slate-500">选填</span>
+</div>
+<div class="space-y-3 p-4 rounded-xl bg-slate-800/40 border border-slate-700/60">
+<div class="space-y-1.5">
+<label class="block text-xs font-medium text-slate-300" for="session-name">自定义会话名称</label>
+<input class="w-full px-3 py-2 bg-slate-900/60 border border-slate-700/80 rounded-lg text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors" id="session-name" placeholder="dodomux-feat-auth" type="text"/>
+</div>
+<div class="space-y-1.5">
+<label class="block text-xs font-medium text-slate-300" for="initial-prompt">初始指令</label>
+<textarea class="w-full px-3 py-2 bg-slate-900/60 border border-slate-700/80 rounded-lg text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary resize-none transition-colors" id="initial-prompt" placeholder="输入启动后自动发送给 Agent 的初始指令..." rows="3"></textarea>
+</div>
+</div>
+</section>
+</main>
+<!-- 5. 底部主操作区 -->
+<footer class="fixed bottom-0 left-0 right-0 z-40 bg-background-dark/95 backdrop-blur-md shadow-[0_-4px_20px_rgba(0,0,0,0.35)]">
+<div class="max-w-md mx-auto px-4 py-3">
+<button class="w-full flex items-center justify-center gap-2 py-3.5 px-4 rounded-xl bg-primary hover:bg-primary/90 text-background-dark font-headline font-bold text-base shadow-lg shadow-primary/20 transition-all duration-150 ease-out active:scale-[0.98]" id="launch-btn" type="button">
+<span class="material-symbols-outlined text-[20px]" data-icon="terminal">terminal</span>
+<span>启动会话</span>
+</button>
+</div>
+</footer>
+<script>
+    // Agent selection
+    const agentCards = document.querySelectorAll('.agent-card');
+    agentCards.forEach(card => {
+      card.addEventListener('click', () => {
+        agentCards.forEach(c => {
+          c.classList.remove('bg-primary/10', 'border-2', 'border-primary', 'shadow-sm');
+          c.classList.add('bg-slate-800/60', 'border', 'border-slate-700/80');
+          c.querySelector('.agent-check').classList.add('hidden');
+        });
+        card.classList.remove('bg-slate-800/60', 'border', 'border-slate-700/80');
+        card.classList.add('bg-primary/10', 'border-2', 'border-primary', 'shadow-sm');
+        card.querySelector('.agent-check').classList.remove('hidden');
+      });
+    });
+
+    // Recent directory chips
+    const workdirInput = document.getElementById('workdir-input');
+    const dirChips = document.querySelectorAll('.dir-chip');
+    dirChips.forEach(chip => {
+      chip.addEventListener('click', () => {
+        workdirInput.value = chip.dataset.path;
+        dirChips.forEach(c => {
+          c.classList.remove('bg-primary/15', 'text-primary', 'border-primary/40');
+          c.classList.add('bg-slate-800/60', 'text-slate-300', 'border-slate-700/70');
+        });
+        chip.classList.remove('bg-slate-800/60', 'text-slate-300', 'border-slate-700/70');
+        chip.classList.add('bg-primary/15', 'text-primary', 'border-primary/40');
+      });
+    });
+
+    // Launch mode segmented toggle
+    const modeBtns = document.querySelectorAll('.mode-btn');
+    const yoloWarning = document.getElementById('yolo-warning');
+    modeBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        modeBtns.forEach(b => {
+          b.classList.remove('bg-primary', 'text-background-dark', 'font-semibold', 'shadow-sm');
+          b.classList.add('text-slate-400', 'font-medium');
+        });
+        btn.classList.remove('text-slate-400', 'font-medium');
+        btn.classList.add('bg-primary', 'text-background-dark', 'font-semibold', 'shadow-sm');
+
+        if (btn.dataset.mode === 'yolo') {
+          yoloWarning.classList.remove('hidden');
+        } else {
+          yoloWarning.classList.add('hidden');
+        }
+      });
+    });
+  </script>
+</body></html>

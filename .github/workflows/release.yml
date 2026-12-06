@@ -1,0 +1,316 @@
+name: Release DodoMux Server
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dodomux-release
+  cancel-in-progress: false
+
+jobs:
+  release-policy:
+    name: Validate protected release ref
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - name: Require main branch
+        env:
+          RELEASE_REF: ${{ github.ref }}
+        run: |
+          if [ "$RELEASE_REF" != "refs/heads/main" ]; then
+            echo "Releases may only be dispatched from refs/heads/main." >&2
+            exit 1
+          fi
+
+  release-preflight:
+    name: Validate release version
+    needs: release-policy
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+        with:
+          node-version: 24.23.0
+          architecture: x64
+
+      - name: Reject duplicate or non-increasing stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version")"
+          TAG="v$VERSION"
+          TAG_REFS_PATH="$RUNNER_TEMP/release-tag-refs.json"
+          RELEASE_PAGES_PATH="$RUNNER_TEMP/release-pages.json"
+          gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" > "$TAG_REFS_PATH"
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RELEASE_PAGES_PATH"
+          TARGET_VERSION="$VERSION" TARGET_TAG="$TAG" TAG_REFS_PATH="$TAG_REFS_PATH" \
+            RELEASE_PAGES_PATH="$RELEASE_PAGES_PATH" node --input-type=module <<'EOF'
+          import fs from 'node:fs';
+          const stable = /^(?:v)?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u;
+          const parse = (value) => {
+            const match = stable.exec(value);
+            if (!match) return null;
+            const components = match.slice(1).map(Number);
+            return components.every(Number.isSafeInteger) ? components : null;
+          };
+          const compare = (left, right) => {
+            for (let index = 0; index < left.length; index += 1) {
+              if (left[index] < right[index]) return -1;
+              if (left[index] > right[index]) return 1;
+            }
+            return 0;
+          };
+          const target = parse(process.env.TARGET_VERSION);
+          if (!target) throw new Error(`package.json version is not stable SemVer: ${process.env.TARGET_VERSION}`);
+
+          const tags = JSON.parse(fs.readFileSync(process.env.TAG_REFS_PATH, 'utf8'));
+          if (tags.some((tag) => tag.ref === `refs/tags/${process.env.TARGET_TAG}`)) {
+            throw new Error(`Tag ${process.env.TARGET_TAG} already exists.`);
+          }
+          const releases = JSON.parse(fs.readFileSync(process.env.RELEASE_PAGES_PATH, 'utf8')).flat();
+          if (releases.some((release) => release.tag_name === process.env.TARGET_TAG)) {
+            throw new Error(`Release ${process.env.TARGET_TAG} already exists.`);
+          }
+          const highest = releases
+            .filter((release) => !release.draft && !release.prerelease)
+            .map((release) => ({ tag: release.tag_name, version: parse(release.tag_name) }))
+            .filter((release) => release.version)
+            .reduce((current, release) => !current || compare(release.version, current.version) > 0 ? release : current, null);
+          if (highest && compare(target, highest.version) <= 0) {
+            throw new Error(`Release ${process.env.TARGET_VERSION} must be greater than published stable ${highest.tag}.`);
+          }
+          EOF
+
+  build:
+    name: Build Node 24 Linux x64 server artifact
+    needs: release-preflight
+    timeout-minutes: 30
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    outputs:
+      artifact_name: ${{ steps.metadata.outputs.artifact_name }}
+      release_tag: ${{ steps.metadata.outputs.release_tag }}
+      version: ${{ steps.metadata.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+
+      - name: Install tmux
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes tmux
+          tmux -V
+
+      - name: Set up Node.js
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+        with:
+          node-version: 24.23.0
+          architecture: x64
+          cache: npm
+
+      - name: Define canonical release asset
+        id: metadata
+        run: |
+          set -euo pipefail
+          case "$(node --version)" in
+            v24.23.0) ;;
+            *) echo "Node 24.23.0 is required." >&2; exit 1 ;;
+          esac
+          case "$(getconf GNU_LIBC_VERSION)" in
+            "glibc 2.35") ;;
+            *) echo "The release artifact must be built on glibc 2.35." >&2; exit 1 ;;
+          esac
+          VERSION="$(node -p "require('./package.json').version")"
+          {
+            echo "artifact_name=dodomux-server-${VERSION}-linux-x64-node24.tar.gz"
+            echo "release_tag=v$VERSION"
+            echo "version=$VERSION"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Install dependencies
+        run: npm ci
+      - name: Verify dependency signatures
+        run: npm audit signatures
+      - name: Verify source (typecheck, lint, identity, tests, build)
+        run: npm run verify
+
+      - name: Build server artifact
+        run: npm run server:bundle
+
+      - name: Stage and verify canonical release assets
+        env:
+          ASSET_NAME: ${{ steps.metadata.outputs.artifact_name }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          archives=(release/server/*.tar.gz)
+          if [ "${#archives[@]}" -ne 1 ] || [ "$(basename "${archives[0]}")" != "$ASSET_NAME" ]; then
+            echo "Expected exactly one archive named $ASSET_NAME." >&2
+            exit 1
+          fi
+          (cd release/server && sha256sum --check "$ASSET_NAME.sha256")
+          mkdir release-assets
+          cp "release/server/$ASSET_NAME" "release/server/$ASSET_NAME.sha256" install.sh release-assets/
+          tar -tzf "release-assets/$ASSET_NAME" | node --input-type=module -e "
+            import fs from 'node:fs';
+            const entries = fs.readFileSync(0, 'utf8').trim().split('\n').filter(Boolean);
+            const required = ['./package.json', './scripts/dodo-runtime.mjs', './dist-server/server/cli.js', './dist/index.html'];
+            if (entries.some((entry) => entry.startsWith('/') || entry.split('/').includes('..') || !entry.startsWith('./')) || required.some((entry) => !entries.includes(entry))) {
+              throw new Error('Archive layout is unsafe or incomplete.');
+            }
+          "
+
+      - name: Upload release assets
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: dodomux-server-release
+          path: release-assets/*
+          if-no-files-found: error
+
+  install-smoke:
+    name: Install and start on ${{ matrix.os }}
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Install tmux
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes tmux
+
+      - name: Download release assets
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          name: dodomux-server-release
+          path: release-assets
+
+      # Exercises the real user path: install.sh (private Node.js 24 from nodejs.org,
+      # checksum-verified payload), `dodo setup`, the fail-closed start, and /health.
+      - name: Install with install.sh from a local mirror and start the server
+        env:
+          ASSET_NAME: ${{ needs.build.outputs.artifact_name }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          mirror="$RUNNER_TEMP/mirror"
+          mkdir -p "$mirror/v$VERSION"
+          cp "release-assets/$ASSET_NAME" "release-assets/$ASSET_NAME.sha256" "$mirror/v$VERSION/"
+          export HOME="$RUNNER_TEMP/home"
+          mkdir -p "$HOME"
+          DODOMUX_VERSION="$VERSION" DODOMUX_RELEASE_BASE_URL="file://$mirror" sh release-assets/install.sh
+          dodo="$HOME/.local/bin/dodo"
+          test "$("$dodo" version)" = "$VERSION"
+
+          # Without an HTTPS origin the server must refuse to start.
+          if "$dodo" start; then
+            echo "dodo start ran without a deployment configuration." >&2
+            exit 1
+          fi
+
+          "$dodo" setup --yes --origin https://dodo.example.test --port 39001 --no-service
+          "$dodo" start > "$RUNNER_TEMP/dodomux.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true; cat "$RUNNER_TEMP/dodomux.log"' EXIT
+          for _ in $(seq 1 60); do
+            curl --fail --silent http://127.0.0.1:39001/health >/dev/null && break
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:39001/health
+          curl --silent --dump-header "$RUNNER_TEMP/health.headers" --output /dev/null http://127.0.0.1:39001/health
+          grep -qi '^strict-transport-security:' "$RUNNER_TEMP/health.headers"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' -H 'Host: 203.0.113.5' http://127.0.0.1:39001/health)" = 421
+          "$dodo" status
+
+  publish:
+    name: Publish GitHub Release
+    needs:
+      - build
+      - install-smoke
+    runs-on: ubuntu-22.04
+    environment: release
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+
+      - name: Download release assets
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          name: dodomux-server-release
+          path: release-assets
+
+      - name: Verify publish inputs
+        env:
+          ASSET_NAME: ${{ needs.build.outputs.artifact_name }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          assets=(release-assets/*)
+          if [ "${#assets[@]}" -ne 3 ] ||
+             [ ! -f "release-assets/$ASSET_NAME" ] ||
+             [ ! -f "release-assets/$ASSET_NAME.sha256" ] ||
+             [ ! -f release-assets/install.sh ]; then
+            echo "Refusing to publish: expected exactly the archive, its checksum and install.sh." >&2
+            exit 1
+          fi
+          (cd release-assets && sha256sum --check "$ASSET_NAME.sha256")
+
+      - name: Bind release tag to the verified commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.build.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          tag_endpoint="repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG"
+          if tag_sha="$(gh api "$tag_endpoint" --jq '.object.sha' 2>/dev/null)"; then
+            if [ "$tag_sha" != "$GITHUB_SHA" ]; then
+              echo "Existing release tag points to $tag_sha instead of verified commit $GITHUB_SHA." >&2
+              exit 1
+            fi
+          else
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+              -f "ref=refs/tags/$RELEASE_TAG" \
+              -f "sha=$GITHUB_SHA"
+          fi
+          test "$(gh api "$tag_endpoint" --jq '.object.sha')" = "$GITHUB_SHA"
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASSET_NAME: ${{ needs.build.outputs.artifact_name }}
+          RELEASE_TAG: ${{ needs.build.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          gh release create "$RELEASE_TAG" \
+            "release-assets/$ASSET_NAME" \
+            "release-assets/$ASSET_NAME.sha256" \
+            release-assets/install.sh \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --title "DodoMux $RELEASE_TAG" \
+            --generate-notes

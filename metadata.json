@@ -1,0 +1,5 @@
+{
+  "name": "DodoMux",
+  "description": "Mobile-first Passkey-secured PWA for monitoring, approving, and controlling long-running tmux AI coding sessions across public HTTPS tunnels.",
+  "requestFramePermissions": []
+}

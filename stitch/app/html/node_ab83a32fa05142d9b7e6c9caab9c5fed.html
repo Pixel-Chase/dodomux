@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html class="dark" lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport">
+  <title>DodoMux - 登录与配对</title>
+  <link href="https://fonts.googleapis.com" rel="preconnect">
+  <link crossorigin href="https://fonts.gstatic.com" rel="preconnect">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "canvas": "#0B1220",
+            "surface": "#111C2E",
+            "surface-soft": "#1B2A41",
+            "border": "#27405F",
+            "primary": "#57f1db",
+            "primary-container": "#2dd4bf",
+            "on-primary-container": "#003731",
+            "secondary": "#54d8e8",
+            "ink": "#E6FFFB",
+            "body": "#B9D7E3",
+            "muted": "#7DA6B8",
+            "success": "#34D399"
+          },
+          fontFamily: {
+            display: ["Space Grotesk", "Inter", "sans-serif"],
+            sans: ["Inter", "sans-serif"],
+            mono: ["JetBrains Mono", "ui-monospace", "SFMono-Regular", "Menlo", "monospace"]
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body { min-height: max(884px, 100dvh); font-family: 'Inter', sans-serif; }
+  </style>
+</head>
+<body class="bg-canvas text-body min-h-screen flex flex-col antialiased selection:bg-primary-container selection:text-on-primary-container">
+
+  <!-- Minimalist Header -->
+  <header class="w-full max-w-md mx-auto px-5 h-16 flex items-center justify-between">
+    <div class="flex items-center gap-2.5">
+      <div class="w-9 h-9 rounded-xl bg-surface flex items-center justify-center text-primary">
+        <span class="material-symbols-outlined text-[20px]">terminal</span>
+      </div>
+      <span class="font-display text-[19px] font-bold tracking-tight text-ink">DodoMux</span>
+    </div>
+    <button class="px-3 py-1.5 rounded-full bg-surface text-[12px] font-medium text-body hover:text-ink transition-colors" id="lang-toggle" type="button">
+      <span id="lang-label">中文 / EN</span>
+    </button>
+  </header>
+
+  <!-- Main Content -->
+  <main class="flex-1 w-full max-w-md mx-auto px-5 pt-6 pb-12 flex flex-col justify-between gap-8">
+
+    <div class="space-y-8">
+      <!-- Brand Hero -->
+      <section class="space-y-2.5">
+        <p class="text-[11px] font-semibold text-primary tracking-widest uppercase">Self-Hosted Terminal</p>
+        <h1 class="font-display text-[30px] font-bold text-ink leading-tight tracking-tight">随时随地<br>接管你的 AI 终端</h1>
+        <p class="text-[14px] text-muted leading-relaxed">在手机上跟进并回答本机 Claude Code 与 Codex 会话。</p>
+      </section>
+
+      <!-- Server Pill (Clean single row, no nested boxes) -->
+      <section class="bg-surface rounded-2xl px-4 py-3.5 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <span class="material-symbols-outlined text-[19px] text-primary shrink-0">dns</span>
+          <div class="min-w-0">
+            <p class="font-mono text-[13px] text-ink truncate">dodo.example.com</p>
+            <p class="text-[11px] text-muted mt-0.5">端到端会话中继 · 443</p>
+          </div>
+        </div>
+        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-soft text-success text-[11px] font-semibold shrink-0">
+          <span class="material-symbols-outlined text-[13px]" style="font-variation-settings: 'FILL' 1;">lock</span>
+          HTTPS
+        </span>
+      </section>
+
+      <!-- Auth Card -->
+      <section class="bg-surface rounded-2xl p-5 space-y-6">
+        <!-- Segmented Control -->
+        <div class="grid grid-cols-2 bg-canvas rounded-xl p-1 gap-1">
+          <button class="py-2 px-3 rounded-lg text-[13px] font-semibold bg-surface-soft text-primary transition-all" id="tab-passkey" type="button">Passkey 登录</button>
+          <button class="py-2 px-3 rounded-lg text-[13px] font-medium text-muted hover:text-ink transition-all" id="tab-pair" type="button">首次配对</button>
+        </div>
+
+        <!-- Panel A: Passkey -->
+        <div class="space-y-5" id="panel-passkey">
+          <div class="space-y-1.5">
+            <h2 class="font-display text-[17px] font-semibold text-ink">已配对设备快速登录</h2>
+            <p class="text-[13px] text-muted leading-relaxed">使用本机生物识别或系统通行密钥，安全恢复会话连接。</p>
+          </div>
+          <button class="w-full h-12 rounded-2xl bg-primary-container hover:bg-primary text-on-primary-container text-[15px] font-semibold flex items-center justify-center gap-2 active:scale-[0.98] transition-all" id="btn-passkey-login" type="button">
+            <span class="material-symbols-outlined text-[20px]">fingerprint</span>
+            <span>使用 Passkey 登录</span>
+          </button>
+          <div class="flex items-center justify-between pt-1 text-[12px]">
+            <span class="text-muted">尚未在此设备配对？</span>
+            <button class="font-semibold text-primary hover:underline" id="link-to-pair" type="button">前往设备配对 →</button>
+          </div>
+        </div>
+
+        <!-- Panel B: Pair -->
+        <div class="hidden space-y-5" id="panel-pair">
+          <div class="space-y-1.5">
+            <h2 class="font-display text-[17px] font-semibold text-ink">输入 6 位终端配对码</h2>
+            <p class="text-[13px] text-muted leading-relaxed">输入终端显示的配对码或扫码，完成配对并注册 Passkey。</p>
+          </div>
+
+          <div class="space-y-2">
+            <div class="flex items-center justify-between gap-1.5" id="otp-container">
+              <input class="otp-box w-11 h-12 text-center font-mono text-[18px] bg-canvas border-0 rounded-xl text-ink placeholder:text-muted/40 focus:outline-none focus:ring-1 focus:ring-primary" inputmode="numeric" maxlength="1" placeholder="4" type="text">
+              <input class="otp-box w-11 h-12 text-center font-mono text-[18px] bg-canvas border-0 rounded-xl text-ink placeholder:text-muted/40 focus:outline-none focus:ring-1 focus:ring-primary" inputmode="numeric" maxlength="1" placeholder="8" type="text">
+              <input class="otp-box w-11 h-12 text-center font-mono text-[18px] bg-canvas border-0 rounded-xl text-ink placeholder:text-muted/40 focus:outline-none focus:ring-1 focus:ring-primary" inputmode="numeric" maxlength="1" placeholder="2" type="text">
+              <span class="text-muted font-mono text-[16px]">-</span>
+              <input class="otp-box w-11 h-12 text-center font-mono text-[18px] bg-canvas border-0 rounded-xl text-ink placeholder:text-muted/40 focus:outline-none focus:ring-1 focus:ring-primary" inputmode="numeric" maxlength="1" placeholder="9" type="text">
+              <input class="otp-box w-11 h-12 text-center font-mono text-[18px] bg-canvas border-0 rounded-xl text-ink placeholder:text-muted/40 focus:outline-none focus:ring-1 focus:ring-primary" inputmode="numeric" maxlength="1" placeholder="1" type="text">
+              <input class="otp-box w-11 h-12 text-center font-mono text-[18px] bg-canvas border-0 rounded-xl text-ink placeholder:text-muted/40 focus:outline-none focus:ring-1 focus:ring-primary" inputmode="numeric" maxlength="1" placeholder="0" type="text">
+            </div>
+            <div class="flex items-center justify-between text-[11px] text-muted">
+              <span>示例: 482 910</span>
+              <span>5 分钟内有效</span>
+            </div>
+          </div>
+
+          <div class="space-y-2.5">
+            <button class="w-full h-12 rounded-2xl bg-primary-container hover:bg-primary text-on-primary-container text-[14px] font-semibold flex items-center justify-center gap-2 active:scale-[0.98] transition-all" id="btn-pair-submit" type="button">
+              <span class="material-symbols-outlined text-[18px]">link</span>
+              <span>验证配对并注册 Passkey</span>
+            </button>
+            <button class="w-full h-11 rounded-2xl bg-surface-soft hover:bg-surface-soft/80 text-ink text-[14px] font-medium flex items-center justify-center gap-2 active:scale-[0.98] transition-all" id="btn-scan-qr" type="button">
+              <span class="material-symbols-outlined text-[18px] text-primary">qr_code_scanner</span>
+              <span>扫描终端二维码</span>
+            </button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <p class="text-center text-[11px] text-muted">仅通过 HTTPS 访问 · 凭证仅保存在本机钥匙串</p>
+
+  </main>
+
+  <script>
+    const tabPasskey = document.getElementById('tab-passkey');
+    const tabPair = document.getElementById('tab-pair');
+    const panelPasskey = document.getElementById('panel-passkey');
+    const panelPair = document.getElementById('panel-pair');
+    const linkToPair = document.getElementById('link-to-pair');
+
+    function switchTab(mode) {
+      if (mode === 'passkey') {
+        tabPasskey.className = 'py-2 px-3 rounded-lg text-[13px] font-semibold bg-surface-soft text-primary transition-all';
+        tabPair.className = 'py-2 px-3 rounded-lg text-[13px] font-medium text-muted hover:text-ink transition-all';
+        panelPasskey.classList.remove('hidden');
+        panelPair.classList.add('hidden');
+      } else {
+        tabPair.className = 'py-2 px-3 rounded-lg text-[13px] font-semibold bg-surface-soft text-primary transition-all';
+        tabPasskey.className = 'py-2 px-3 rounded-lg text-[13px] font-medium text-muted hover:text-ink transition-all';
+        panelPair.classList.remove('hidden');
+        panelPasskey.classList.add('hidden');
+      }
+    }
+
+    tabPasskey.addEventListener('click', () => switchTab('passkey'));
+    tabPair.addEventListener('click', () => switchTab('pair'));
+    linkToPair.addEventListener('click', () => switchTab('pair'));
+
+    const otpInputs = document.querySelectorAll('.otp-box');
+    otpInputs.forEach((input, index) => {
+      input.addEventListener('input', (e) => {
+        const val = e.target.value.replace(/\D/g, '');
+        e.target.value = val;
+        if (val && index < otpInputs.length - 1) otpInputs[index + 1].focus();
+      });
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Backspace' && !e.target.value && index > 0) otpInputs[index - 1].focus();
+      });
+    });
+
+    const langToggle = document.getElementById('lang-toggle');
+    const langLabel = document.getElementById('lang-label');
+    let isZh = true;
+    langToggle.addEventListener('click', () => {
+      isZh = !isZh;
+      langLabel.textContent = isZh ? '中文 / EN' : 'EN / 中文';
+    });
+  </script>
+</body>
+</html>

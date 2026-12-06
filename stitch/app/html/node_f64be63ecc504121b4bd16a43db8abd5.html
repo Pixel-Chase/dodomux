@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html class="dark" lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport">
+  <title>dodomux - 会话详情 | DodoMux</title>
+  <link href="https://fonts.googleapis.com" rel="preconnect">
+  <link crossorigin href="https://fonts.gstatic.com" rel="preconnect">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "canvas": "#0B1220",
+            "surface": "#111C2E",
+            "surface-deep": "#09101C",
+            "surface-soft": "#1B2A41",
+            "border": "#27405F",
+            "primary": "#57f1db",
+            "primary-container": "#2dd4bf",
+            "on-primary-container": "#003731",
+            "secondary": "#54d8e8",
+            "ink": "#E6FFFB",
+            "body": "#B9D7E3",
+            "muted": "#7DA6B8",
+            "success": "#34D399",
+            "pending": "#FBBF24",
+            "error": "#FB7185"
+          },
+          fontFamily: {
+            display: ["Space Grotesk", "Inter", "sans-serif"],
+            sans: ["Inter", "sans-serif"],
+            mono: ["JetBrains Mono", "ui-monospace", "SFMono-Regular", "Menlo", "monospace"]
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    body { min-height: max(884px, 100dvh); font-family: 'Inter', sans-serif; }
+  </style>
+</head>
+<body class="bg-canvas text-body min-h-screen flex flex-col antialiased selection:bg-primary/20 selection:text-primary">
+
+  <!-- Clean 2-row Header -->
+  <header class="sticky top-0 z-40 w-full bg-canvas/85 backdrop-blur-md">
+    <div class="max-w-md mx-auto px-5 h-16 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <a aria-label="返回会话列表" class="w-9 h-9 rounded-xl bg-surface flex items-center justify-center text-body hover:text-primary active:scale-95 transition-all shrink-0" href="#sessions">
+          <span class="material-symbols-outlined text-[20px]">arrow_back</span>
+        </a>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <h1 class="font-display text-[17px] font-bold text-ink truncate">dodomux</h1>
+            <span class="text-[11px] font-medium text-muted shrink-0">Claude Code</span>
+          </div>
+          <div class="flex items-center gap-1.5 mt-0.5 text-[11px] font-semibold text-pending">
+            <span class="w-1.5 h-1.5 rounded-full bg-pending animate-pulse"></span>
+            <span>等待输入</span>
+          </div>
+        </div>
+      </div>
+
+      <button class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface text-ink hover:bg-surface-soft hover:text-primary active:scale-95 transition-all shrink-0 text-[12px] font-semibold" onclick="openRawTerminal()" type="button">
+        <span class="material-symbols-outlined text-[16px] text-primary">terminal</span>
+        <span>原始终端</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Conversation Stream -->
+  <main class="flex-1 w-full max-w-md mx-auto px-5 pt-3 pb-32 space-y-6">
+
+    <!-- 1. User Message -->
+    <div class="flex justify-end">
+      <div class="max-w-[82%] bg-surface-soft rounded-2xl rounded-tr-sm px-4 py-3">
+        <p class="text-[15px] text-ink leading-relaxed">修复登录失败的 bug</p>
+        <p class="text-[11px] text-muted text-right mt-1">14:22</p>
+      </div>
+    </div>
+
+    <!-- 2. Agent Reply -->
+    <div class="space-y-3">
+      <div class="flex items-center gap-2">
+        <span class="material-symbols-outlined text-[17px] text-primary">smart_toy</span>
+        <span class="text-[12px] font-semibold text-primary">Claude Code</span>
+        <span class="text-[11px] text-muted">14:22</span>
+      </div>
+
+      <div class="space-y-3.5">
+        <p class="text-[15px] text-body leading-relaxed">
+          我先看 <code class="font-mono text-primary bg-surface px-1.5 py-0.5 rounded-md text-[13px]">auth.ts</code>，排查一下 token 校验和登录回调逻辑。
+        </p>
+
+        <!-- Embedded Code Block (borderless, deep surface) -->
+        <div class="bg-surface-deep rounded-2xl overflow-hidden">
+          <div class="flex items-center justify-between px-4 py-2 bg-surface/60">
+            <span class="font-mono text-[12px] text-muted">src/auth.ts</span>
+            <button class="inline-flex items-center gap-1 text-muted hover:text-primary text-[12px] font-medium transition-colors" onclick="copyCode(this)" type="button">
+              <span class="material-symbols-outlined text-[14px]">content_copy</span>
+              <span>复制</span>
+            </button>
+          </div>
+          <pre class="p-4 overflow-x-auto font-mono text-[12.5px] leading-relaxed text-ink"><code><span class="text-secondary">export async function</span> <span class="text-primary">verifyToken</span>(token: <span class="text-pending">string</span>) {
+  <span class="text-secondary">if</span> (!token) <span class="text-secondary">return null</span>;
+  <span class="text-secondary">const</span> payload = <span class="text-secondary">await</span> jwt.verify(token, SECRET);
+  <span class="text-secondary">return</span> payload?.sub ? payload : <span class="text-secondary">null</span>;
+}</code></pre>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3. Collapsible Tool Call -->
+    <div class="bg-surface/70 rounded-2xl overflow-hidden">
+      <button aria-expanded="false" class="w-full flex items-center justify-between px-4 py-3 hover:bg-surface-soft/50 transition-colors text-left" onclick="toggleToolCall(this)" type="button">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span class="material-symbols-outlined text-[18px] text-success shrink-0">check_circle</span>
+          <span class="text-[13px] text-ink font-medium truncate">读取 src/auth.ts · 142 行</span>
+        </div>
+        <span class="material-symbols-outlined text-[18px] text-muted transition-transform duration-200 tool-chevron shrink-0">expand_more</span>
+      </button>
+      <div class="hidden px-4 pb-3.5 pt-1 font-mono text-[12px] text-muted space-y-1.5 tool-body">
+        <p class="text-body">定位到第 48 行：登录回调未处理过期 token 的异常捕获。</p>
+        <span class="inline-block text-success">✓ 耗时 18ms</span>
+      </div>
+    </div>
+
+    <!-- 4. Approval Card (Left accent bar, no heavy 2px full box) -->
+    <div class="bg-surface rounded-2xl p-5 border-l-4 border-pending space-y-4" id="approval-card">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <span class="material-symbols-outlined text-[19px] text-pending">warning</span>
+          <h2 class="font-display text-[16px] font-semibold text-pending">请求审批</h2>
+        </div>
+        <span class="text-[11px] font-semibold text-pending">需要确认</span>
+      </div>
+
+      <p class="text-[15px] text-ink leading-relaxed">
+        允许运行 <code class="font-mono text-pending bg-canvas px-1.5 py-0.5 rounded-md text-[13px]">npm test</code>？
+      </p>
+
+      <div class="flex items-center gap-3 pt-1">
+        <button class="flex-1 h-11 rounded-xl bg-primary-container hover:bg-primary text-on-primary-container text-[14px] font-semibold flex items-center justify-center gap-1.5 active:scale-95 transition-all" onclick="handleApproval(true)" type="button">
+          <span class="material-symbols-outlined text-[18px]">check</span>
+          <span>允许</span>
+        </button>
+        <button class="flex-1 h-11 rounded-xl bg-surface-soft hover:bg-error/20 text-error text-[14px] font-semibold flex items-center justify-center gap-1.5 active:scale-95 transition-all" onclick="handleApproval(false)" type="button">
+          <span class="material-symbols-outlined text-[18px]">close</span>
+          <span>拒绝</span>
+        </button>
+      </div>
+    </div>
+
+  </main>
+
+  <!-- Clean Bottom Composer (No debug state pills) -->
+  <footer class="fixed bottom-0 left-0 right-0 z-40 bg-canvas/90 backdrop-blur-md border-t border-border/30">
+    <div class="max-w-md mx-auto px-5 py-3">
+      <form class="flex items-center gap-2.5" id="chat-form" onsubmit="sendMessage(event)">
+        <input class="flex-1 h-11 px-4 rounded-2xl bg-surface border-0 text-[14px] text-ink placeholder:text-muted focus:outline-none focus:ring-1 focus:ring-primary/60" id="message-input" placeholder="向 Claude Code 发送消息..." type="text">
+        <button aria-label="发送消息" class="h-11 w-11 rounded-2xl bg-primary-container hover:bg-primary text-on-primary-container flex items-center justify-center active:scale-95 transition-all shrink-0" id="send-btn" type="submit">
+          <span class="material-symbols-outlined text-[19px]">send</span>
+        </button>
+      </form>
+    </div>
+  </footer>
+
+  <div class="fixed top-20 left-1/2 -translate-x-1/2 z-50 hidden px-4 py-2 rounded-full bg-surface-soft text-ink text-[12px] font-medium shadow-lg" id="toast"></div>
+
+  <script>
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      toast.textContent = msg;
+      toast.classList.remove('hidden');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => toast.classList.add('hidden'), 2200);
+    }
+
+    function openRawTerminal() {
+      showToast('正在切换至 dodomux 原始终端...');
+    }
+
+    function copyCode(btn) {
+      const text = btn.querySelector('span:last-child');
+      text.textContent = '已复制';
+      setTimeout(() => { text.textContent = '复制'; }, 1500);
+    }
+
+    function toggleToolCall(btn) {
+      const expanded = btn.getAttribute('aria-expanded') === 'true';
+      btn.setAttribute('aria-expanded', String(!expanded));
+      btn.nextElementSibling.classList.toggle('hidden');
+      btn.querySelector('.tool-chevron').style.transform = expanded ? 'rotate(0deg)' : 'rotate(180deg)';
+    }
+
+    function handleApproval(allowed) {
+      const card = document.getElementById('approval-card');
+      if (allowed) {
+        card.className = 'bg-surface rounded-2xl p-4 border-l-4 border-success flex items-center justify-between';
+        card.innerHTML = '<div class="flex items-center gap-2 text-success text-[14px] font-medium"><span class="material-symbols-outlined text-[18px]">check_circle</span><span>已允许运行 <code class="font-mono">npm test</code></span></div><span class="text-[12px] text-muted">刚刚</span>';
+        showToast('已批准执行 npm test');
+      } else {
+        card.className = 'bg-surface rounded-2xl p-4 border-l-4 border-error flex items-center justify-between';
+        card.innerHTML = '<div class="flex items-center gap-2 text-error text-[14px] font-medium"><span class="material-symbols-outlined text-[18px]">cancel</span><span>已拒绝运行 <code class="font-mono">npm test</code></span></div><span class="text-[12px] text-muted">刚刚</span>';
+        showToast('已拒绝该操作');
+      }
+    }
+
+    function sendMessage(e) {
+      e.preventDefault();
+      const input = document.getElementById('message-input');
+      if (!input.value.trim()) return;
+      showToast('已发送给 Claude Code');
+      input.value = '';
+    }
+  </script>
+</body>
+</html>

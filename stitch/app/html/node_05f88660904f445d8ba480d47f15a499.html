@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html class="dark" lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport">
+  <title>新建会话 - DodoMux</title>
+  <link href="https://fonts.googleapis.com" rel="preconnect">
+  <link crossorigin href="https://fonts.gstatic.com" rel="preconnect">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "canvas": "#0B1220",
+            "surface": "#111C2E",
+            "surface-soft": "#1B2A41",
+            "border": "#27405F",
+            "primary": "#57f1db",
+            "primary-container": "#2dd4bf",
+            "on-primary-container": "#003731",
+            "secondary": "#54d8e8",
+            "ink": "#E6FFFB",
+            "body": "#B9D7E3",
+            "muted": "#7DA6B8",
+            "success": "#34D399"
+          },
+          fontFamily: {
+            display: ["Space Grotesk", "Inter", "sans-serif"],
+            sans: ["Inter", "sans-serif"],
+            mono: ["JetBrains Mono", "ui-monospace", "SFMono-Regular", "Menlo", "monospace"]
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body { min-height: max(884px, 100dvh); font-family: 'Inter', sans-serif; }
+  </style>
+</head>
+<body class="bg-canvas text-body antialiased min-h-screen flex flex-col">
+
+  <!-- Minimalist Header -->
+  <header class="sticky top-0 z-40 w-full bg-canvas/85 backdrop-blur-md">
+    <div class="max-w-md mx-auto px-5 h-16 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <button aria-label="返回" class="w-9 h-9 rounded-xl bg-surface flex items-center justify-center text-body hover:text-primary active:scale-95 transition-all" type="button">
+          <span class="material-symbols-outlined text-[20px]">arrow_back</span>
+        </button>
+        <h1 class="font-display text-[19px] font-bold tracking-tight text-ink">新建会话</h1>
+      </div>
+      <div class="flex items-center gap-1.5 text-[12px] font-medium text-muted">
+        <span class="w-1.5 h-1.5 rounded-full bg-success"></span>
+        <span>已连接</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Form -->
+  <main class="flex-1 w-full max-w-md mx-auto px-5 pt-4 pb-10 flex flex-col gap-7">
+
+    <!-- 1. Agent Selector -->
+    <section class="space-y-3">
+      <div class="flex items-center justify-between">
+        <label class="text-[12px] font-semibold text-muted tracking-wide uppercase">选择 Agent</label>
+        <span class="text-[12px] font-medium text-primary">必选</span>
+      </div>
+      <div class="grid grid-cols-2 gap-3" id="agent-selector">
+        <button class="agent-card flex flex-col items-start gap-3 p-4 rounded-2xl bg-surface-soft ring-1 ring-primary text-left transition-all active:scale-[0.98]" data-agent="claude" type="button">
+          <div class="flex items-center justify-between w-full">
+            <div class="w-9 h-9 rounded-xl bg-primary-container/20 text-primary flex items-center justify-center">
+              <span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">smart_toy</span>
+            </div>
+            <span class="agent-check material-symbols-outlined text-[20px] text-primary" style="font-variation-settings: 'FILL' 1;">check_circle</span>
+          </div>
+          <div>
+            <div class="font-display text-[16px] font-semibold text-ink">Claude Code</div>
+            <div class="text-[12px] text-muted mt-0.5">Anthropic CLI</div>
+          </div>
+        </button>
+
+        <button class="agent-card flex flex-col items-start gap-3 p-4 rounded-2xl bg-surface hover:bg-surface-soft/70 text-left transition-all active:scale-[0.98]" data-agent="codex" type="button">
+          <div class="flex items-center justify-between w-full">
+            <div class="w-9 h-9 rounded-xl bg-canvas text-muted flex items-center justify-center">
+              <span class="material-symbols-outlined text-[20px]">code</span>
+            </div>
+            <span class="agent-check material-symbols-outlined text-[20px] text-muted opacity-0">check_circle</span>
+          </div>
+          <div>
+            <div class="font-display text-[16px] font-semibold text-ink">Codex</div>
+            <div class="text-[12px] text-muted mt-0.5">OpenAI CLI</div>
+          </div>
+        </button>
+      </div>
+    </section>
+
+    <!-- 2. Working Directory -->
+    <section class="space-y-3">
+      <label class="block text-[12px] font-semibold text-muted tracking-wide uppercase" for="workdir-input">工作目录</label>
+      <div class="relative flex items-center">
+        <span class="material-symbols-outlined absolute left-4 text-primary text-[20px] pointer-events-none">folder_open</span>
+        <input class="w-full h-12 pl-12 pr-4 rounded-2xl bg-surface border-0 text-ink font-mono text-[13px] placeholder:text-muted focus:outline-none focus:ring-1 focus:ring-primary/60 transition-shadow" id="workdir-input" placeholder="输入项目绝对路径或 ~ 路径" type="text" value="~/playground/dodomux">
+      </div>
+      <div class="flex flex-wrap gap-2 pt-0.5">
+        <button class="recent-dir-chip inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface hover:bg-surface-soft text-body font-mono text-[12px] transition-colors active:scale-95" data-path="~/playground/api-server" type="button">
+          <span class="material-symbols-outlined text-muted text-[14px]">history</span>
+          <span>~/playground/api-server</span>
+        </button>
+        <button class="recent-dir-chip inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface hover:bg-surface-soft text-body font-mono text-[12px] transition-colors active:scale-95" data-path="~/workspace/blog" type="button">
+          <span class="material-symbols-outlined text-muted text-[14px]">history</span>
+          <span>~/workspace/blog</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- 3. Initial Task -->
+    <section class="space-y-3">
+      <label class="block text-[12px] font-semibold text-muted tracking-wide uppercase" for="task-input">初始任务描述（可选）</label>
+      <textarea class="w-full p-4 rounded-2xl bg-surface border-0 text-ink text-[14px] placeholder:text-muted focus:outline-none focus:ring-1 focus:ring-primary/60 resize-none transition-shadow" id="task-input" placeholder="例如：修复登录失败的 bug，或留空直接进入交互终端..." rows="3"></textarea>
+    </section>
+
+    <!-- 4. Launch Action & Subtle Footnote -->
+    <section class="mt-auto pt-2 space-y-4">
+      <button class="w-full h-12 rounded-2xl bg-primary-container hover:bg-primary text-on-primary-container text-[15px] font-semibold flex items-center justify-center gap-2 active:scale-[0.98] transition-all" id="launch-btn" type="button">
+        <span class="material-symbols-outlined text-[20px]">rocket_launch</span>
+        <span>启动会话</span>
+      </button>
+
+      <p class="flex items-center justify-center gap-1.5 text-[12px] text-muted text-center">
+        <span class="material-symbols-outlined text-[15px] text-secondary shrink-0">info</span>
+        <span>会话将在本机 <span class="font-mono text-ink">tmux</span> 中持续运行</span>
+      </p>
+    </section>
+
+  </main>
+
+  <script>
+    (function () {
+      const agentCards = document.querySelectorAll('.agent-card');
+      const workdirInput = document.getElementById('workdir-input');
+      const recentChips = document.querySelectorAll('.recent-dir-chip');
+
+      agentCards.forEach((card) => {
+        card.addEventListener('click', () => {
+          agentCards.forEach((c) => {
+            c.classList.remove('bg-surface-soft', 'ring-1', 'ring-primary');
+            c.classList.add('bg-surface');
+            const iconBox = c.querySelector('div > div');
+            iconBox.classList.remove('bg-primary-container/20', 'text-primary');
+            iconBox.classList.add('bg-canvas', 'text-muted');
+            const check = c.querySelector('.agent-check');
+            check.classList.add('opacity-0', 'text-muted');
+            check.classList.remove('text-primary');
+          });
+
+          card.classList.remove('bg-surface');
+          card.classList.add('bg-surface-soft', 'ring-1', 'ring-primary');
+          const iconBox = card.querySelector('div > div');
+          iconBox.classList.remove('bg-canvas', 'text-muted');
+          iconBox.classList.add('bg-primary-container/20', 'text-primary');
+          const check = card.querySelector('.agent-check');
+          check.classList.remove('opacity-0', 'text-muted');
+          check.classList.add('text-primary');
+        });
+      });
+
+      recentChips.forEach((chip) => {
+        chip.addEventListener('click', () => {
+          const path = chip.getAttribute('data-path');
+          if (path && workdirInput) {
+            workdirInput.value = path;
+            workdirInput.focus();
+          }
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

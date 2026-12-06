@@ -1,0 +1,130 @@
+{
+  "name": "dodomux",
+  "private": true,
+  "version": "2.0.0",
+  "productName": "DodoMux",
+  "description": "Mobile-first Passkey-secured PWA for taking over long-running tmux AI coding sessions across public HTTPS tunnels",
+  "type": "module",
+  "main": "dist-server/server/index.js",
+  "bin": {
+    "dodo": "dist-server/server/cli.js"
+  },
+  "files": [
+    "server/",
+    "shared/",
+    "dist/",
+    "dist-server/",
+    "scripts/",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "homepage": "https://github.com/Pixel-Chase/dodomux",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Pixel-Chase/dodomux.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Pixel-Chase/dodomux/issues"
+  },
+  "scripts": {
+    "dev": "tsx server.ts",
+    "dev:pair": "tsx scripts/dev-pair.mjs",
+    "build": "npm run build:client && npm run build:server",
+    "build:client": "vite build",
+    "prebuild:server": "node -e \"import('node:fs').then(fs => fs.rmSync('dist-server', { recursive: true, force: true }))\"",
+    "build:server": "tsc -p server/tsconfig.json && tsc-alias -p server/tsconfig.json",
+    "server:bundle": "node scripts/release/build-server-bundle.js",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p server/tsconfig.json",
+    "test": "tsx --test 'server/**/*.test.ts' 'server/**/*.test.js' 'shared/**/*.test.ts' 'scripts/**/*.test.mjs' 'src/**/*.test.ts'",
+    "lint": "eslint server shared scripts src",
+    "start": "node dist-server/server/cli.js start",
+    "postinstall": "node scripts/fix-node-pty.js",
+    "prepare": "node .husky/install.mjs",
+    "verify": "npm run typecheck && npm run lint && npm run check:identity && npm test && npm run build",
+    "check:identity": "node scripts/check-identity.mjs",
+    "icons:sync": "npx --yes @zerolinkspace/material-symbols-sync@0.1.0",
+    "icons:check": "npx --yes @zerolinkspace/material-symbols-sync@0.1.0 --check"
+  },
+  "keywords": [
+    "dodomux",
+    "tmux",
+    "passkey",
+    "webauthn",
+    "claude-code",
+    "codex",
+    "pwa",
+    "mobile-agent-console"
+  ],
+  "author": "DodoMux contributors (derived from devswha/chatmux)",
+  "license": "AGPL-3.0-or-later",
+  "engines": {
+    "node": ">=24.23.0"
+  },
+  "overrides": {
+    "brace-expansion": "^5.0.8",
+    "minimatch": "^11.0.10",
+    "undici": "^8.9.0",
+    "qs": "^6.16.0",
+    "js-yaml@3": "3.15.2",
+    "js-yaml@4": "4.3.2"
+  },
+  "dependencies": {
+    "@simplewebauthn/browser": "^14.0.0",
+    "@simplewebauthn/server": "^14.1.0",
+    "@tailwindcss/typography": "^0.5.20",
+    "@types/qrcode": "^1.5.6",
+    "@xterm/xterm": "^6.0.0",
+    "better-sqlite3": "^13.2.0",
+    "chokidar": "^6.0.0",
+    "compression": "^1.8.1",
+    "express": "^5.3.0",
+    "jsonwebtoken": "^9.0.2",
+    "node-pty": "^1.2.0-beta.12",
+    "qrcode": "^1.5.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.0",
+    "web-push": "^4.0.0",
+    "ws": "^8.14.2"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "^21.3.0",
+    "@commitlint/config-conventional": "^21.3.0",
+    "@eslint/js": "^9.39.3",
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/express": "^5.0.6",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@types/ws": "^8.18.1",
+    "@vitejs/plugin-react": "^6.3.1",
+    "eslint": "^9.39.3",
+    "eslint-import-resolver-typescript": "^4.4.4",
+    "eslint-plugin-boundaries": "^7.4.5",
+    "eslint-plugin-import-x": "^4.16.1",
+    "eslint-plugin-react": "^7.37.5",
+    "eslint-plugin-react-hooks": "^7.0.1",
+    "eslint-plugin-react-refresh": "^0.5.2",
+    "eslint-plugin-tailwindcss": "^4.4.0",
+    "eslint-plugin-unused-imports": "^4.4.1",
+    "globals": "^17.4.0",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.6.3",
+    "node-gyp": "^13.0.1",
+    "postcss": "^8.4.32",
+    "tailwindcss": "^4.3.5",
+    "tsc-alias": "^1.8.16",
+    "tsx": "^4.23.1",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.56.1",
+    "vite": "^8.4.1"
+  },
+  "lint-staged": {
+    "src/**/*.{ts,tsx,js,jsx}": "eslint",
+    "server/**/*.{js,ts}": "eslint",
+    "{shared,scripts}/**/*.{js,mjs,cjs,ts}": "eslint"
+  }
+}

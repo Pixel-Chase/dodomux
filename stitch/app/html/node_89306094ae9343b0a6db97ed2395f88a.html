@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html class="dark" lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport">
+  <title>DodoMux - 设置</title>
+  <link href="https://fonts.googleapis.com" rel="preconnect">
+  <link crossorigin href="https://fonts.gstatic.com" rel="preconnect">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "canvas": "#0B1220",
+            "surface": "#111C2E",
+            "surface-soft": "#1B2A41",
+            "border": "#27405F",
+            "primary": "#57f1db",
+            "primary-container": "#2dd4bf",
+            "on-primary-container": "#003731",
+            "secondary": "#54d8e8",
+            "ink": "#E6FFFB",
+            "body": "#B9D7E3",
+            "muted": "#7DA6B8",
+            "success": "#34D399",
+            "pending": "#FBBF24",
+            "error": "#FB7185"
+          },
+          fontFamily: {
+            display: ["Space Grotesk", "Inter", "sans-serif"],
+            sans: ["Inter", "sans-serif"],
+            mono: ["JetBrains Mono", "ui-monospace", "SFMono-Regular", "Menlo", "monospace"]
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body { min-height: max(884px, 100dvh); font-family: 'Inter', sans-serif; }
+  </style>
+</head>
+<body class="bg-canvas text-body min-h-screen flex flex-col antialiased selection:bg-primary-container selection:text-on-primary-container">
+
+  <!-- Minimalist TopAppBar -->
+  <header class="sticky top-0 z-40 bg-canvas/85 backdrop-blur-md w-full">
+    <div class="max-w-md mx-auto flex justify-between items-center px-5 h-16">
+      <h1 class="font-display text-[22px] font-bold tracking-tight text-ink">设置</h1>
+      <div class="flex items-center gap-1.5 text-[12px] font-medium text-muted">
+        <span class="w-1.5 h-1.5 rounded-full bg-success"></span>
+        <span>已连接</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content (iOS-style borderless grouped rows) -->
+  <main class="flex-1 w-full max-w-md mx-auto px-5 pt-2 pb-28 space-y-7">
+
+    <!-- 1. 推送通知 -->
+    <section class="space-y-2.5">
+      <div class="flex items-center justify-between px-1">
+        <h2 class="text-[12px] font-semibold text-muted tracking-wide uppercase">推送通知</h2>
+        <button class="text-[12px] font-medium text-primary hover:underline" type="button">授权浏览器通知</button>
+      </div>
+      <div class="bg-surface rounded-2xl overflow-hidden divide-y divide-border/30">
+        <div class="flex items-center justify-between px-4 py-3.5 gap-4">
+          <div class="min-w-0">
+            <p class="text-[15px] font-medium text-ink">agent 等待输入时提醒</p>
+            <p class="text-[12px] text-muted mt-0.5">任务挂起等待交互确认时推送</p>
+          </div>
+          <button aria-checked="true" class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent bg-primary-container transition-colors duration-150 focus:outline-none" onclick="toggleSwitch(this)" role="switch" type="button">
+            <span class="pointer-events-none inline-block h-5 w-5 transform rounded-full bg-on-primary-container transition duration-150 translate-x-5"></span>
+          </button>
+        </div>
+
+        <div class="flex items-center justify-between px-4 py-3.5 gap-4">
+          <div class="min-w-0">
+            <p class="text-[15px] font-medium text-ink">回合完成时提醒</p>
+            <p class="text-[12px] text-muted mt-0.5">AI agent 完成当前执行后通知</p>
+          </div>
+          <button aria-checked="true" class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent bg-primary-container transition-colors duration-150 focus:outline-none" onclick="toggleSwitch(this)" role="switch" type="button">
+            <span class="pointer-events-none inline-block h-5 w-5 transform rounded-full bg-on-primary-container transition duration-150 translate-x-5"></span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. 语言 -->
+    <section class="space-y-2.5">
+      <h2 class="text-[12px] font-semibold text-muted tracking-wide uppercase px-1">语言</h2>
+      <div class="bg-surface rounded-2xl px-4 py-3 flex items-center justify-between gap-4">
+        <span class="text-[15px] font-medium text-ink">界面语言</span>
+        <div aria-label="语言选择" class="inline-flex p-1 rounded-xl bg-canvas" role="group">
+          <button class="lang-btn px-3 py-1 rounded-lg text-[12px] font-semibold bg-surface-soft text-primary transition-all" onclick="selectLang(this)" type="button">中文</button>
+          <button class="lang-btn px-3 py-1 rounded-lg text-[12px] font-medium text-muted hover:text-ink transition-all" onclick="selectLang(this)" type="button">English</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. 已绑定设备 -->
+    <section class="space-y-2.5">
+      <div class="flex items-center justify-between px-1">
+        <h2 class="text-[12px] font-semibold text-muted tracking-wide uppercase">已绑定设备</h2>
+        <span class="text-[12px] text-muted">2 台</span>
+      </div>
+      <div class="bg-surface rounded-2xl overflow-hidden divide-y divide-border/30">
+        <div class="px-4 py-3.5 flex items-center justify-between gap-3">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-9 h-9 rounded-xl bg-surface-soft flex items-center justify-center text-primary shrink-0">
+              <span class="material-symbols-outlined text-[19px]">smartphone</span>
+            </div>
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <p class="text-[15px] font-medium text-ink truncate">我的 iPhone</p>
+                <span class="px-2 py-0.5 rounded-full bg-primary-container/15 text-primary text-[11px] font-semibold shrink-0">本机</span>
+              </div>
+              <p class="text-[12px] text-muted mt-0.5">最近使用：刚刚</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="px-4 py-3.5 flex items-center justify-between gap-3">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-9 h-9 rounded-xl bg-canvas flex items-center justify-center text-muted shrink-0">
+              <span class="material-symbols-outlined text-[19px]">phone_android</span>
+            </div>
+            <div class="min-w-0">
+              <p class="text-[15px] font-medium text-ink truncate">Pixel 8</p>
+              <p class="text-[12px] text-muted mt-0.5">最近使用：3 天前</p>
+            </div>
+          </div>
+          <button class="px-3 py-1.5 rounded-full bg-surface-soft hover:bg-error/20 text-error text-[12px] font-semibold active:scale-95 transition-all shrink-0" type="button">移除</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. 连接与版本 -->
+    <section class="space-y-2.5">
+      <h2 class="text-[12px] font-semibold text-muted tracking-wide uppercase px-1">关于</h2>
+      <div class="bg-surface rounded-2xl overflow-hidden divide-y divide-border/30">
+        <div class="px-4 py-3.5 flex items-center justify-between gap-4">
+          <span class="text-[14px] text-muted">服务器</span>
+          <span class="text-[13px] font-mono text-primary truncate">https://dodo.example.com</span>
+        </div>
+        <div class="px-4 py-3.5 flex items-center justify-between gap-4">
+          <span class="text-[14px] text-muted">版本</span>
+          <span class="text-[13px] font-mono text-ink">0.1.0</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. 退出登录 -->
+    <section class="pt-1">
+      <button class="w-full h-12 rounded-2xl bg-surface hover:bg-error/15 text-error text-[14px] font-semibold flex items-center justify-center gap-2 active:scale-[0.98] transition-all" type="button">
+        <span class="material-symbols-outlined text-[18px]">logout</span>
+        <span>退出登录</span>
+      </button>
+    </section>
+
+  </main>
+
+  <!-- Clean 2-Item BottomNavBar -->
+  <nav class="fixed bottom-0 left-0 right-0 z-50 bg-canvas/90 backdrop-blur-md border-t border-border/30">
+    <div class="max-w-md mx-auto flex justify-around items-center h-16 px-6">
+      <a class="flex flex-col items-center justify-center gap-1 text-muted hover:text-ink px-6 py-1.5 rounded-xl transition-colors" href="#sessions">
+        <span class="material-symbols-outlined text-[22px]">terminal</span>
+        <span class="text-[11px] font-medium">会话</span>
+      </a>
+      <a aria-current="page" class="flex flex-col items-center justify-center gap-1 text-primary px-6 py-1.5 rounded-xl transition-colors" href="#settings">
+        <span class="material-symbols-outlined text-[22px]" style="font-variation-settings: 'FILL' 1;">settings</span>
+        <span class="text-[11px] font-semibold">设置</span>
+      </a>
+    </div>
+  </nav>
+
+  <script>
+    function toggleSwitch(btn) {
+      const isChecked = btn.getAttribute('aria-checked') === 'true';
+      const knob = btn.querySelector('span');
+      if (isChecked) {
+        btn.setAttribute('aria-checked', 'false');
+        btn.classList.remove('bg-primary-container');
+        btn.classList.add('bg-surface-soft');
+        knob.classList.remove('translate-x-5', 'bg-on-primary-container');
+        knob.classList.add('translate-x-0', 'bg-muted');
+      } else {
+        btn.setAttribute('aria-checked', 'true');
+        btn.classList.remove('bg-surface-soft');
+        btn.classList.add('bg-primary-container');
+        knob.classList.remove('translate-x-0', 'bg-muted');
+        knob.classList.add('translate-x-5', 'bg-on-primary-container');
+      }
+    }
+
+    function selectLang(btn) {
+      document.querySelectorAll('.lang-btn').forEach(b => {
+        b.classList.remove('bg-surface-soft', 'text-primary', 'font-semibold');
+        b.classList.add('text-muted', 'font-medium');
+      });
+      btn.classList.remove('text-muted', 'font-medium');
+      btn.classList.add('bg-surface-soft', 'text-primary', 'font-semibold');
+    }
+  </script>
+</body>
+</html>

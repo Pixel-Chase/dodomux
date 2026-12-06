@@ -1,0 +1,133 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import type { NormalizedMessage } from '../shared/types';
+import { mapSessionStatus, summarizeToolInput, TOOL_LIMIT, toMobileTurns } from '../modules/dodo/mobile-transcript';
+
+const base = { sessionId: 's', timestamp: '2026-12-05T10:00:00.000Z', provider: 'claude' } as const;
+const msg = (partial: Partial<NormalizedMessage> & Pick<NormalizedMessage, 'id' | 'kind'>): NormalizedMessage =>
+  ({ ...base, ...partial }) as NormalizedMessage;
+
+test('text, thinking, tool and error messages become mobile turns; tool_result rows are folded away', () => {
+  const turns = toMobileTurns([
+    msg({ id: 'u1', kind: 'text', role: 'user', content: 'run the tests' }),
+    msg({ id: 'th', kind: 'thinking', content: 'Let me check package.json first.' }),
+    msg({
+      id: 't1',
+      kind: 'tool_use',
+      toolName: 'Bash',
+      toolInput: { command: 'npm test', description: 'Run tests' },
+      toolResult: { content: '42 passing', isError: false },
+    }),
+    msg({ id: 'r1', kind: 'tool_result', content: '42 passing' }),
+    msg({ id: 'a1', kind: 'text', role: 'assistant', content: 'All **42** tests pass.' }),
+    msg({ id: 'e1', kind: 'error', content: 'rate limited' }),
+    msg({ id: 's1', kind: 'status', content: 'compacting' }),
+    msg({ id: 'blank', kind: 'text', role: 'assistant', content: '   ' }),
+  ]);
+
+  assert.deepEqual(turns.map((t) => [t.id, t.kind, t.role]), [
+    ['u1', 'text', 'user'],
+    ['th', 'thinking', 'assistant'],
+    ['t1', 'tool', 'tool'],
+    ['a1', 'text', 'assistant'],
+    ['e1', 'error', 'assistant'],
+  ]);
+  const tool = turns[2]!;
+  assert.equal(tool.toolName, 'Bash');
+  assert.equal(tool.toolSummary, 'npm test');
+  assert.deepEqual(tool.toolResult, { content: '42 passing', isError: false, truncated: false });
+  assert.match(tool.toolInput ?? '', /"command": "npm test"/);
+});
+
+test('Codex string inputs and argv arrays are summarized into one readable line', () => {
+  assert.equal(summarizeToolInput('Bash', '{"command":"git status"}'), 'git status');
+  assert.equal(summarizeToolInput('exec_command', { cmd: ['bash', '-lc', 'rg -n TODO src'] }), 'rg -n TODO src');
+  assert.equal(summarizeToolInput('Edit', JSON.stringify({ file_path: '/repo/src/app.ts', old_string: 'a', new_string: 'b' })), '/repo/src/app.ts');
+  assert.equal(summarizeToolInput('apply_patch', '*** Begin Patch\n*** Update File: a.ts\n'), '*** Begin Patch');
+  assert.equal(summarizeToolInput('TodoWrite', { todos: [{}, {}, {}] }), '3 item(s)');
+  assert.equal(summarizeToolInput('Read', { file_path: `/x/${'a'.repeat(400)}` }).length, 160);
+});
+
+test('large tool payloads and failed results are clipped and flagged for the phone', () => {
+  const [turn] = toMobileTurns([
+    msg({
+      id: 't',
+      kind: 'tool_use',
+      toolName: 'Bash',
+      toolInput: { command: 'cat big.log' },
+      toolResult: { content: 'x'.repeat(TOOL_LIMIT * 3), isError: true },
+    }),
+  ]);
+  assert.equal(turn!.toolResult?.isError, true);
+  assert.equal(turn!.toolResult?.truncated, true);
+  assert.ok((turn!.toolResult?.content.length ?? 0) <= TOOL_LIMIT + 2);
+});
+
+test('image-only user turns are kept with an image count', () => {
+  const [turn] = toMobileTurns([msg({ id: 'img', kind: 'text', role: 'user', content: '', images: [{ data: 'x' }] })]);
+  assert.equal(turn!.imageCount, 1);
+});
+
+test('mapSessionStatus derives RUN / WAIT / READY / ERROR from activity and approvals', () => {
+  assert.equal(mapSessionStatus({ pendingPrompt: true, activity: 'running' }), 'WAIT');
+  assert.equal(mapSessionStatus({ pendingPrompt: false, activity: 'running' }), 'RUN');
+  assert.equal(mapSessionStatus({ pendingPrompt: false, activity: 'asking_user' }), 'WAIT');
+  assert.equal(mapSessionStatus({ pendingPrompt: false, activity: 'waiting_user', terminalOutcome: 'failed' }), 'ERROR');
+  assert.equal(mapSessionStatus({ pendingPrompt: false, activity: 'waiting_user', terminalOutcome: 'reply_ready' }), 'READY');
+  assert.equal(mapSessionStatus({ pendingPrompt: false }), 'READY');
+});
+
+test('tool images reach the phone as references, never as base64', () => {
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const messages: NormalizedMessage[] = [{
+    id: 'm1',
+    sessionId: 's',
+    timestamp: '2026-12-06T00:00:00.000Z',
+    provider: 'claude',
+    kind: 'tool_use',
+    toolName: 'Read',
+    toolId: 'toolu_1',
+    toolInput: { file_path: '/work/probe.png' },
+    toolResult: { content: '', isError: false, images: [{ mediaType: 'image/png', data: png }] },
+  }];
+  const [turn] = toMobileTurns(messages);
+  assert.equal(turn.toolSummary, '/work/probe.png');
+  assert.equal(turn.toolId, 'toolu_1');
+  assert.deepEqual(turn.toolImages, [{ index: 0, mediaType: 'image/png', bytes: 70 }]);
+  assert.equal(JSON.stringify(turn).includes(png), false);
+
+  const [plain] = toMobileTurns([{ ...messages[0], toolResult: { content: 'text', isError: false } }]);
+  assert.equal(plain.toolImages, undefined);
+  assert.equal(plain.toolId, undefined);
+});
+
+test('user turns expose commandName and renderable user image references without leaking base64 or arbitrary paths', () => {
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const uploadRootDir = '/tmp/dodomux-uploads-unit';
+  const turns = toMobileTurns(
+    [
+      msg({
+        id: 'u-inline',
+        kind: 'text',
+        role: 'user',
+        content: '/frontend-design inspect this',
+        commandName: '/frontend-design',
+        images: [
+          { data: `data:image/png;base64,${png}` },
+          { path: `${uploadRootDir}/bucket/shot.webp` },
+          { path: '/etc/outside.png' },
+        ],
+      }),
+    ],
+    { uploadRootDir },
+  );
+
+  assert.equal(turns[0]?.commandName, '/frontend-design');
+  assert.equal(turns[0]?.imageCount, 3);
+  assert.deepEqual(turns[0]?.userImages, [
+    { index: 0, mediaType: 'image/png' },
+    { index: 1, mediaType: 'image/webp' },
+  ]);
+  assert.equal(JSON.stringify(turns[0]).includes(png), false);
+});

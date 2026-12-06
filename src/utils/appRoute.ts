@@ -1,0 +1,37 @@
+import { sessionIdFromPath, sessionPath } from './sessionLink';
+
+/**
+ * Where the app is, derived from the address bar. Sessions keep their
+ * `/session/<id>` path (notification clicks open it); the status, settings
+ * and new-session pages live in the hash so no server route is needed for them.
+ */
+export type AppRoute =
+  | { name: 'list' }
+  | { name: 'session'; id: string }
+  | { name: 'new' }
+  | { name: 'status' }
+  | { name: 'settings' };
+
+export function parseRoute(pathname: string, hash: string): AppRoute {
+  const id = sessionIdFromPath(pathname);
+  if (id) return { name: 'session', id };
+  if (hash === '#/new') return { name: 'new' };
+  if (hash === '#/status') return { name: 'status' };
+  if (hash === '#/settings') return { name: 'settings' };
+  return { name: 'list' };
+}
+
+export function routeUrl(route: AppRoute): string {
+  switch (route.name) {
+    case 'session':
+      return sessionPath(route.id);
+    case 'new':
+      return '/#/new';
+    case 'status':
+      return '/#/status';
+    case 'settings':
+      return '/#/settings';
+    default:
+      return '/';
+  }
+}

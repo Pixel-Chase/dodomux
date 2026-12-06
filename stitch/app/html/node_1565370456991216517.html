@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport"/>
+<title>DodoMux - 状态</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Public+Sans:wght@400;500;600;700&amp;family=Space+Grotesk:wght@600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "primary": "#2dd4bf",
+            "background-light": "#f6f8f8",
+            "background-dark": "#12201e",
+          },
+          fontFamily: {
+            "display": ["Public Sans"]
+          },
+          borderRadius: {"DEFAULT": "0.125rem", "lg": "0.25rem", "xl": "0.5rem", "full": "0.75rem"},
+        },
+      },
+    }
+  </script>
+<style>
+    body {
+      font-family: 'Public Sans', 'Inter', -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .font-headline {
+      font-family: 'Space Grotesk', 'Public Sans', sans-serif;
+    }
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+    }
+    @keyframes spin-once {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    .animate-spin-once {
+      animation: spin-once 0.5s ease-out;
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-background-dark text-slate-100 min-h-screen flex flex-col antialiased selection:bg-primary/30 selection:text-primary">
+<!-- TopAppBar -->
+<header class="sticky top-0 z-30 w-full bg-background-dark/90 backdrop-blur-md shadow-sm">
+<div class="flex justify-between items-center w-full px-6 py-3">
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-primary text-2xl" data-icon="terminal">terminal</span>
+<h1 class="font-headline text-xl font-bold tracking-tight text-slate-50">状态</h1>
+</div>
+<div class="flex items-center gap-2">
+<span class="text-xs font-medium text-slate-400" id="last-refresh-text">最近刷新：刚刚</span>
+<button aria-label="手动刷新" class="p-1.5 rounded-lg text-slate-300 hover:bg-slate-800/80 hover:text-primary transition-all duration-150 ease-out active:scale-95" id="refresh-btn" type="button">
+<span class="material-symbols-outlined text-xl" data-icon="refresh" id="refresh-icon">refresh</span>
+</button>
+</div>
+</div>
+</header>
+<!-- Main Content -->
+<main class="flex-1 w-full max-w-md mx-auto px-4 pt-3 pb-28 space-y-3.5">
+<!-- Priority 1: Codex 额度已用尽告警卡片 -->
+<section class="relative overflow-hidden rounded-xl bg-red-500/10 border border-red-500/40 p-4 shadow-sm">
+<div class="flex items-center justify-between gap-2 mb-2.5">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-red-400 text-xl" data-icon="error" style="font-variation-settings: 'FILL' 1;">error</span>
+<h2 class="font-headline text-base font-bold text-slate-50">Codex 7 天窗口</h2>
+</div>
+<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-red-500/20 text-red-300 border border-red-500/30">
+          已用尽 100%
+        </span>
+</div>
+<!-- Red Full Progress Bar -->
+<div class="w-full h-2 bg-red-950/80 rounded-full overflow-hidden mb-3">
+<div class="h-full w-full bg-red-500 rounded-full"></div>
+</div>
+<!-- Core Alert Message -->
+<div class="bg-red-950/50 border border-red-500/25 rounded-lg px-3 py-2 mb-3">
+<p class="text-sm font-semibold text-red-200 leading-snug">
+          Codex 会话已暂停，直到额度重置
+        </p>
+</div>
+<!-- Reset & Aux Info -->
+<div class="flex flex-col gap-1 text-xs">
+<div class="flex items-center gap-1.5 text-slate-200 font-medium">
+<span class="material-symbols-outlined text-sm text-red-400" data-icon="schedule">schedule</span>
+<span>5 天 8 小时后重置（12月12日 02:27）</span>
+</div>
+<div class="text-slate-400 pl-5">
+          数据来自 6 分钟前
+        </div>
+</div>
+</section>
+<!-- Priority 2: 系统盘告警卡片 -->
+<section class="rounded-xl bg-red-500/10 border border-red-500/35 p-4 shadow-sm">
+<div class="flex items-center justify-between gap-2 mb-2.5">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-red-400 text-xl" data-icon="hard_drive">hard_drive</span>
+<h2 class="font-headline text-base font-bold text-slate-50">系统盘</h2>
+</div>
+<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-red-500/20 text-red-300 border border-red-500/30">
+          93% 告警
+        </span>
+</div>
+<!-- 93% Red Progress Bar -->
+<div class="w-full h-2 bg-red-950/80 rounded-full overflow-hidden mb-2.5">
+<div class="h-full bg-red-500 rounded-full" style="width: 93%;"></div>
+</div>
+<div class="flex items-center justify-between text-xs text-slate-200 font-medium mb-2.5">
+<span>已用 937 GB / 1007 GB</span>
+<span class="text-red-300">剩余 70 GB</span>
+</div>
+<div class="flex items-start gap-2 bg-slate-900/60 border border-red-500/20 rounded-lg px-3 py-2">
+<span class="material-symbols-outlined text-red-400 text-base shrink-0 mt-0.5" data-icon="warning">warning</span>
+<p class="text-xs text-slate-300 leading-relaxed">
+          agent 写文件或安装依赖可能失败，可以进入终端处理
+        </p>
+</div>
+</section>
+<!-- Priority 3: Claude 额度未开启卡片 -->
+<section class="rounded-xl bg-slate-800/50 border border-slate-700/70 p-4 shadow-sm">
+<div class="flex items-center justify-between gap-2 mb-2">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-slate-400 text-xl" data-icon="smart_toy">smart_toy</span>
+<h2 class="font-headline text-base font-semibold text-slate-100">Claude 额度</h2>
+</div>
+<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-700/80 text-slate-300 border border-slate-600/60">
+          未开启
+        </span>
+</div>
+<p class="text-xs text-slate-400 leading-relaxed mb-3.5">
+        Claude 的额度需要授权 DodoMux 通过 Claude Code 的状态栏接收用量数据。
+      </p>
+<div class="flex justify-end">
+<button class="inline-flex items-center justify-center gap-1.5 bg-primary hover:bg-primary/90 text-background-dark font-semibold text-sm px-4 py-2 rounded-lg transition-all duration-150 ease-out active:scale-95" id="open-claude-modal-btn" type="button">
+<span>开启</span>
+</button>
+</div>
+</section>
+<!-- Secondary Info: 其余系统资源监控 (Bento Grid) -->
+<section class="pt-1">
+<div class="flex items-center justify-between mb-2.5 px-1">
+<h3 class="text-xs font-semibold text-slate-400 tracking-wide">系统资源监控</h3>
+<span class="inline-flex items-center gap-1 text-xs text-primary font-medium">
+<span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+          运行正常
+        </span>
+</div>
+<div class="grid grid-cols-2 gap-2.5">
+<!-- CPU -->
+<div class="rounded-xl bg-slate-800/40 border border-slate-700/50 p-3">
+<div class="flex items-center justify-between mb-1.5">
+<span class="text-xs font-medium text-slate-400">CPU</span>
+<span class="material-symbols-outlined text-primary text-base" data-icon="memory">memory</span>
+</div>
+<div class="flex items-baseline gap-1.5 mb-1">
+<span class="font-headline text-lg font-bold text-slate-100">12%</span>
+<span class="text-xs text-slate-400">8 核</span>
+</div>
+<p class="text-[11px] text-slate-400 leading-tight">
+            负载 0.41 / 0.52 / 0.47
+          </p>
+</div>
+<!-- 内存 -->
+<div class="rounded-xl bg-slate-800/40 border border-slate-700/50 p-3">
+<div class="flex items-center justify-between mb-1.5">
+<span class="text-xs font-medium text-slate-400">内存</span>
+<span class="material-symbols-outlined text-primary text-base" data-icon="storage">storage</span>
+</div>
+<div class="flex items-baseline gap-1.5 mb-1">
+<span class="font-headline text-lg font-bold text-slate-100">39%</span>
+<span class="text-xs text-slate-400">可用 9.5 GB</span>
+</div>
+<p class="text-[11px] text-slate-400 leading-tight">
+            已用 6.0 GB / 15.5 GB
+          </p>
+</div>
+<!-- 网络 -->
+<div class="rounded-xl bg-slate-800/40 border border-slate-700/50 p-3">
+<div class="flex items-center justify-between mb-1.5">
+<span class="text-xs font-medium text-slate-400">网络</span>
+<span class="material-symbols-outlined text-primary text-base" data-icon="swap_vert">swap_vert</span>
+</div>
+<div class="space-y-0.5 text-xs">
+<div class="flex items-center justify-between text-slate-200">
+<span class="text-slate-400">上行</span>
+<span class="font-medium">8 KB/s</span>
+</div>
+<div class="flex items-center justify-between text-slate-200">
+<span class="text-slate-400">下行</span>
+<span class="font-medium">32 KB/s</span>
+</div>
+</div>
+</div>
+<!-- 运行时长 -->
+<div class="rounded-xl bg-slate-800/40 border border-slate-700/50 p-3">
+<div class="flex items-center justify-between mb-1.5">
+<span class="text-xs font-medium text-slate-400">运行时长</span>
+<span class="material-symbols-outlined text-primary text-base" data-icon="timer">timer</span>
+</div>
+<div class="font-headline text-lg font-bold text-slate-100 mt-1">
+            3 天 6 小时
+          </div>
+<p class="text-[11px] text-slate-400 mt-0.5">
+            持续稳定运行
+          </p>
+</div>
+</div>
+</section>
+</main>
+<!-- BottomNavBar (Mobile) -->
+<nav class="fixed bottom-0 left-0 w-full z-30 bg-background-dark/95 backdrop-blur-md shadow-md flex justify-around items-center px-4 py-2">
+<a class="flex flex-col items-center justify-center text-slate-400 hover:bg-slate-800/60 hover:text-slate-100 rounded-xl px-4 py-1.5 transition-all duration-150 ease-out active:scale-95" href="#sessions">
+<span class="material-symbols-outlined text-xl mb-0.5" data-icon="chat_bubble">chat_bubble</span>
+<span class="text-xs font-medium">会话</span>
+</a>
+<a class="flex flex-col items-center justify-center bg-primary/15 text-primary rounded-xl px-4 py-1.5 font-medium transition-all duration-150 ease-out active:scale-95" href="#status">
+<span class="material-symbols-outlined text-xl mb-0.5" data-icon="monitoring" style="font-variation-settings: 'FILL' 1;">monitoring</span>
+<span class="text-xs font-medium">状态</span>
+</a>
+<a class="flex flex-col items-center justify-center text-slate-400 hover:bg-slate-800/60 hover:text-slate-100 rounded-xl px-4 py-1.5 transition-all duration-150 ease-out active:scale-95" href="#settings">
+<span class="material-symbols-outlined text-xl mb-0.5" data-icon="settings">settings</span>
+<span class="text-xs font-medium">设置</span>
+</a>
+</nav>
+<!-- Key Interactive State: Bottom Sheet / Modal (Open by default for this state) -->
+<div class="fixed inset-0 z-50 flex items-end justify-center bg-black/65 backdrop-blur-sm transition-opacity duration-200" id="claude-modal-overlay">
+<div class="w-full max-w-md bg-slate-900 border-t border-slate-700/80 rounded-t-2xl p-5 pb-7 shadow-2xl transform transition-transform duration-250 ease-out" id="claude-modal-sheet">
+<!-- Handle Bar -->
+<div class="w-10 h-1 bg-slate-700 rounded-full mx-auto mb-4"></div>
+<!-- Modal Title -->
+<div class="flex items-center gap-2.5 mb-4">
+<span class="material-symbols-outlined text-primary text-2xl" data-icon="verified_user">verified_user</span>
+<h2 class="font-headline text-lg font-bold text-slate-50">开启 Claude 额度接入</h2>
+</div>
+<!-- Confirmation List -->
+<ul class="space-y-2.5 text-sm text-slate-300 mb-6">
+<li class="flex items-start gap-2.5">
+<span class="w-1.5 h-1.5 rounded-full bg-primary mt-2 shrink-0"></span>
+<span class="leading-relaxed">会修改 Claude Code 用户设置里的状态栏命令；</span>
+</li>
+<li class="flex items-start gap-2.5">
+<span class="w-1.5 h-1.5 rounded-full bg-primary mt-2 shrink-0"></span>
+<span class="leading-relaxed">如果您已有自定义状态栏，会保留并照常显示；</span>
+</li>
+<li class="flex items-start gap-2.5">
+<span class="w-1.5 h-1.5 rounded-full bg-primary mt-2 shrink-0"></span>
+<span class="leading-relaxed">只保存额度百分比和重置时间，不读取任何登录凭据；</span>
+</li>
+<li class="flex items-start gap-2.5">
+<span class="w-1.5 h-1.5 rounded-full bg-primary mt-2 shrink-0"></span>
+<span class="leading-relaxed">随时可以在设置中关闭，并恢复原来的配置；</span>
+</li>
+<li class="flex items-start gap-2.5">
+<span class="w-1.5 h-1.5 rounded-full bg-primary mt-2 shrink-0"></span>
+<span class="leading-relaxed">开启后，Claude 下一次回复时开始显示额度。</span>
+</li>
+</ul>
+<!-- Modal Actions -->
+<div class="grid grid-cols-2 gap-3">
+<button class="w-full py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium text-sm border border-slate-700 transition-all duration-150 ease-out active:scale-95" id="cancel-claude-btn" type="button">
+          取消
+        </button>
+<button class="w-full py-2.5 px-4 rounded-xl bg-primary hover:bg-primary/90 text-background-dark font-semibold text-sm transition-all duration-150 ease-out active:scale-95" id="confirm-claude-btn" type="button">
+          确认开启
+        </button>
+</div>
+</div>
+</div>
+<script>
+    const modalOverlay = document.getElementById('claude-modal-overlay');
+    const openModalBtn = document.getElementById('open-claude-modal-btn');
+    const cancelModalBtn = document.getElementById('cancel-claude-btn');
+    const confirmModalBtn = document.getElementById('confirm-claude-btn');
+    const refreshBtn = document.getElementById('refresh-btn');
+    const refreshIcon = document.getElementById('refresh-icon');
+    const lastRefreshText = document.getElementById('last-refresh-text');
+
+    function closeModal() {
+      modalOverlay.classList.add('hidden');
+    }
+
+    function openModal() {
+      modalOverlay.classList.remove('hidden');
+    }
+
+    openModalBtn.addEventListener('click', openModal);
+    cancelModalBtn.addEventListener('click', closeModal);
+    confirmModalBtn.addEventListener('click', closeModal);
+
+    modalOverlay.addEventListener('click', (e) => {
+      if (e.target === modalOverlay) {
+        closeModal();
+      }
+    });
+
+    refreshBtn.addEventListener('click', () => {
+      refreshIcon.classList.remove('animate-spin-once');
+      void refreshIcon.offsetWidth;
+      refreshIcon.classList.add('animate-spin-once');
+      lastRefreshText.textContent = '最近刷新：刚刚';
+    });
+  </script>
+</body></html>

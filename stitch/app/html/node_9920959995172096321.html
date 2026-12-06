@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport"/>
+<title>DodoMux - 会话列表</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "primary": "#2dd4bf",
+            "background-light": "#f6f8f8",
+            "background-dark": "#12201e",
+          },
+          fontFamily: {
+            "display": ["Public Sans"]
+          },
+          borderRadius: {"DEFAULT": "0.125rem", "lg": "0.25rem", "xl": "0.5rem", "full": "0.75rem"},
+        },
+      },
+    }
+  </script>
+<style>
+    body {
+      font-family: 'Public Sans', -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+    }
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-background-dark text-white min-h-screen pb-24 selection:bg-primary/30 selection:text-primary">
+<!-- TopAppBar -->
+<header class="sticky top-0 z-40 docked full-width top-0 bg-surface dark:bg-surface bg-background-dark/95 backdrop-blur-md shadow-sm">
+<div class="flex justify-between items-center w-full px-4 py-3">
+<div class="flex items-center gap-2.5">
+<div class="w-9 h-9 rounded-xl bg-primary/15 flex items-center justify-center text-primary">
+<span class="material-symbols-outlined text-[22px]" data-icon="terminal">terminal</span>
+</div>
+<div class="flex flex-col">
+<div class="flex items-center gap-2">
+<h1 class="font-headline text-xl font-bold text-on-surface dark:text-on-surface text-white tracking-tight leading-none">DodoMux</h1>
+<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-primary/15 text-primary text-[11px] font-medium">
+<span class="w-1.5 h-1.5 rounded-full bg-primary animate-pulse"></span>
+              已连接
+            </span>
+</div>
+</div>
+</div>
+<button aria-label="新建会话" class="w-9 h-9 rounded-xl bg-primary text-background-dark flex items-center justify-center shadow-sm hover:bg-primary/90 transition-all duration-150 ease-out active:scale-95" id="new-session-btn" type="button">
+<span class="material-symbols-outlined text-[22px]" data-icon="add">add</span>
+</button>
+</div>
+</header>
+<main class="px-4 pt-3 space-y-4 max-w-lg mx-auto">
+<!-- 顶部提示区 -->
+<section class="space-y-2.5">
+<!-- 新版本就绪提示条 -->
+<div class="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-primary/10 border border-primary/25" id="update-banner">
+<div class="flex items-center gap-2.5 min-w-0">
+<span class="material-symbols-outlined text-primary text-[20px] shrink-0" data-icon="system_update">system_update</span>
+<p class="text-xs font-medium text-white truncate">发现新版本已就绪</p>
+</div>
+<button class="shrink-0 px-3 py-1 rounded-lg bg-primary text-background-dark text-xs font-semibold transition-all duration-150 ease-out active:scale-95" id="update-now-btn" type="button">
+          一键更新
+        </button>
+</div>
+<!-- 可关闭的应用安装引导条 -->
+<div class="flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10" id="pwa-banner">
+<div class="flex items-center gap-2.5 min-w-0">
+<span class="material-symbols-outlined text-primary text-[20px] shrink-0" data-icon="install_mobile">install_mobile</span>
+<p class="text-xs text-white/80 truncate">添加到桌面，体验更流畅的 PWA 终端管理</p>
+</div>
+<div class="flex items-center gap-1.5 shrink-0">
+<button class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-primary text-xs font-semibold transition-all duration-150 ease-out active:scale-95" id="pwa-install-btn" type="button">
+            安装
+          </button>
+<button aria-label="关闭提示" class="w-6 h-6 rounded-lg flex items-center justify-center text-white/50 hover:text-white hover:bg-white/10 transition-all duration-150 ease-out" id="pwa-close-btn" type="button">
+<span class="material-symbols-outlined text-[16px]" data-icon="close">close</span>
+</button>
+</div>
+</div>
+</section>
+<!-- 搜索与筛选区 -->
+<section class="space-y-3">
+<!-- 搜索输入框 -->
+<div class="relative">
+<span class="material-symbols-outlined text-white/40 text-[20px] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" data-icon="search">search</span>
+<input class="w-full pl-10 pr-4 py-2.5 rounded-xl bg-white/5 border border-white/10 text-sm text-white placeholder:text-white/40 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors" id="session-search" placeholder="按项目或目录搜索会话..." type="text"/>
+</div>
+<!-- 运行状态筛选胶囊（横向排列） -->
+<div aria-label="运行状态筛选" class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5" role="tablist">
+<button class="status-pill shrink-0 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-primary text-background-dark transition-all duration-150 ease-out active:scale-95" data-status-filter="all" type="button">
+          全部
+        </button>
+<button class="status-pill shrink-0 px-3.5 py-1.5 rounded-full text-xs font-medium bg-white/5 text-white/70 border border-white/10 hover:bg-white/10 transition-all duration-150 ease-out active:scale-95" data-status-filter="waiting" type="button">
+          等待输入
+        </button>
+<button class="status-pill shrink-0 px-3.5 py-1.5 rounded-full text-xs font-medium bg-white/5 text-white/70 border border-white/10 hover:bg-white/10 transition-all duration-150 ease-out active:scale-95" data-status-filter="running" type="button">
+          运行中
+        </button>
+<button class="status-pill shrink-0 px-3.5 py-1.5 rounded-full text-xs font-medium bg-white/5 text-white/70 border border-white/10 hover:bg-white/10 transition-all duration-150 ease-out active:scale-95" data-status-filter="idle" type="button">
+          空闲
+        </button>
+</div>
+<!-- Agent 类型快速筛选 -->
+<div class="flex items-center gap-2">
+<span class="text-[11px] text-white/40 font-medium shrink-0">Agent:</span>
+<div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+<button class="agent-pill px-2.5 py-1 rounded-lg text-xs font-medium bg-primary/15 text-primary border border-primary/30 transition-all duration-150 ease-out" data-agent-filter="all" type="button">
+            全部
+          </button>
+<button class="agent-pill px-2.5 py-1 rounded-lg text-xs font-medium bg-white/5 text-white/70 border border-white/10 hover:bg-white/10 transition-all duration-150 ease-out" data-agent-filter="claude" type="button">
+            Claude Code
+          </button>
+<button class="agent-pill px-2.5 py-1 rounded-lg text-xs font-medium bg-white/5 text-white/70 border border-white/10 hover:bg-white/10 transition-all duration-150 ease-out" data-agent-filter="codex" type="button">
+            Codex
+          </button>
+</div>
+</div>
+</section>
+<!-- 会话列表卡片 -->
+<section class="space-y-3" id="session-list">
+<!-- 卡片 1：等待输入 + Claude Code -->
+<article class="session-card group rounded-xl bg-white/[0.04] border border-primary/35 p-4 space-y-3 hover:bg-white/[0.06] transition-all duration-150 cursor-pointer" data-agent="claude" data-search="dodomux ~/playground/dodomux feat/pwa-mobile-ux" data-status="waiting">
+<!-- 顶部行 -->
+<div class="flex items-start justify-between gap-2">
+<div class="flex items-center gap-2 flex-wrap min-w-0">
+<!-- Claude Code 专属身份徽章（薄荷绿/青色系） -->
+<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-primary/15 text-primary border border-primary/30 text-[11px] font-semibold shrink-0">
+<span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+              Claude Code
+            </span>
+<h2 class="text-base font-bold text-white truncate">dodomux</h2>
+<!-- 状态标签：等待输入 -->
+<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/30 text-[11px] font-semibold shrink-0">
+<span class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"></span>
+              等待输入
+            </span>
+</div>
+<!-- 右侧操作：单会话通知开关 + 更多 -->
+<div class="flex items-center gap-1 shrink-0" onclick="event.stopPropagation()">
+<button aria-label="切换通知" class="notify-toggle w-8 h-8 rounded-lg flex items-center justify-center bg-primary/15 text-primary hover:bg-primary/25 transition-all duration-150 active:scale-95" data-muted="false" type="button">
+<span class="material-symbols-outlined text-[18px]" data-icon="notifications_active" style="font-variation-settings: 'FILL' 1;">notifications_active</span>
+</button>
+<button aria-label="更多操作" class="more-btn w-8 h-8 rounded-lg flex items-center justify-center text-white/60 hover:text-white hover:bg-white/10 transition-all duration-150 active:scale-95" data-session="dodomux" type="button">
+<span class="material-symbols-outlined text-[18px]" data-icon="more_vert">more_vert</span>
+</button>
+</div>
+</div>
+<!-- 元信息行 -->
+<div class="flex items-center gap-3 text-xs text-white/60 flex-wrap">
+<span class="inline-flex items-center gap-1 font-mono truncate">
+<span class="material-symbols-outlined text-[14px] text-white/40" data-icon="folder">folder</span>
+            ~/playground/dodomux
+          </span>
+<span class="inline-flex items-center gap-1 font-mono text-primary/90 truncate">
+<span class="material-symbols-outlined text-[14px]" data-icon="account_tree">account_tree</span>
+            feat/pwa-mobile-ux
+          </span>
+</div>
+<!-- 摘要区 -->
+<div class="px-3 py-2.5 rounded-lg bg-amber-500/10 border border-amber-400/25">
+<p class="text-xs font-medium text-amber-200 leading-relaxed">
+            等待输入：是否允许运行 <code class="px-1.5 py-0.5 rounded bg-black/30 font-mono text-amber-300">npm test</code>？
+          </p>
+</div>
+<!-- 底部行 -->
+<div class="flex items-center justify-between text-[11px] text-white/45 pt-0.5">
+<span class="inline-flex items-center gap-1">
+<span class="material-symbols-outlined text-[14px]" data-icon="schedule">schedule</span>
+            2 分钟前
+          </span>
+<span class="text-primary/80 font-medium inline-flex items-center gap-0.5">
+            进入终端
+            <span class="material-symbols-outlined text-[14px]" data-icon="chevron_right">chevron_right</span>
+</span>
+</div>
+</article>
+<!-- 卡片 2：运行中 + Codex -->
+<article class="session-card group rounded-xl bg-white/[0.04] border border-white/10 p-4 space-y-3 hover:bg-white/[0.06] transition-all duration-150 cursor-pointer" data-agent="codex" data-search="api-server ~/projects/api-server main" data-status="running">
+<!-- 顶部行 -->
+<div class="flex items-start justify-between gap-2">
+<div class="flex items-center gap-2 flex-wrap min-w-0">
+<!-- Codex 专属身份徽章（紫/蓝系区分） -->
+<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-indigo-500/20 text-indigo-300 border border-indigo-400/30 text-[11px] font-semibold shrink-0">
+<span class="w-1.5 h-1.5 rounded-full bg-indigo-400"></span>
+              Codex
+            </span>
+<h2 class="text-base font-bold text-white truncate">api-server</h2>
+<!-- 状态标签：运行中 -->
+<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/15 text-primary border border-primary/25 text-[11px] font-semibold shrink-0">
+<span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+              运行中
+            </span>
+</div>
+<!-- 右侧操作：单会话通知开关（已静音） + 更多 -->
+<div class="flex items-center gap-1 shrink-0" onclick="event.stopPropagation()">
+<button aria-label="已静音" class="notify-toggle w-8 h-8 rounded-lg flex items-center justify-center bg-white/5 text-white/40 hover:bg-white/10 hover:text-white/70 transition-all duration-150 active:scale-95" data-muted="true" type="button">
+<span class="material-symbols-outlined text-[18px]" data-icon="notifications_off">notifications_off</span>
+</button>
+<button aria-label="更多操作" class="more-btn w-8 h-8 rounded-lg flex items-center justify-center text-white/60 hover:text-white hover:bg-white/10 transition-all duration-150 active:scale-95" data-session="api-server" type="button">
+<span class="material-symbols-outlined text-[18px]" data-icon="more_vert">more_vert</span>
+</button>
+</div>
+</div>
+<!-- 元信息行 -->
+<div class="flex items-center gap-3 text-xs text-white/60 flex-wrap">
+<span class="inline-flex items-center gap-1 font-mono truncate">
+<span class="material-symbols-outlined text-[14px] text-white/40" data-icon="folder">folder</span>
+            ~/projects/api-server
+          </span>
+<span class="inline-flex items-center gap-1 font-mono text-white/70 truncate">
+<span class="material-symbols-outlined text-[14px] text-white/40" data-icon="account_tree">account_tree</span>
+            main
+          </span>
+</div>
+<!-- 摘要区 -->
+<div class="px-3 py-2.5 rounded-lg bg-white/[0.03] border border-white/5 space-y-1.5">
+<p class="text-xs text-white/75 leading-relaxed">
+            正在重构 <code class="px-1 py-0.5 rounded bg-black/30 font-mono text-white/90">auth.middleware.ts</code> 并校验 JWT 过期策略...
+          </p>
+<div class="flex items-center gap-1 text-[11px] text-white/40">
+<span class="material-symbols-outlined text-[13px]" data-icon="notifications_off">notifications_off</span>
+<span>已静音通知</span>
+</div>
+</div>
+<!-- 底部行 -->
+<div class="flex items-center justify-between text-[11px] text-white/45 pt-0.5">
+<span class="inline-flex items-center gap-1">
+<span class="material-symbols-outlined text-[14px]" data-icon="schedule">schedule</span>
+            刚刚
+          </span>
+<span class="text-white/60 font-medium inline-flex items-center gap-0.5">
+            进入终端
+            <span class="material-symbols-outlined text-[14px]" data-icon="chevron_right">chevron_right</span>
+</span>
+</div>
+</article>
+</section>
+<!-- 空状态提示（筛选无结果时显示） -->
+<div class="hidden py-12 text-center space-y-2" id="empty-state">
+<span class="material-symbols-outlined text-4xl text-white/25" data-icon="terminal">terminal</span>
+<p class="text-sm text-white/50">没有找到匹配的会话</p>
+</div>
+</main>
+<!-- 更多操作底部弹窗 -->
+<div class="fixed inset-0 z-50 hidden" id="action-sheet">
+<div class="absolute inset-0 bg-black/60 backdrop-blur-xs" id="action-sheet-backdrop"></div>
+<div class="absolute bottom-0 left-0 right-0 bg-background-dark border-t border-white/10 rounded-t-2xl p-4 pb-8 space-y-2 max-w-lg mx-auto shadow-xl">
+<div class="w-10 h-1 rounded-full bg-white/20 mx-auto mb-3"></div>
+<p class="text-xs font-semibold text-white/50 px-2 pb-1" id="action-sheet-title">会话操作</p>
+<button class="w-full flex items-center gap-3 px-3 py-3 rounded-xl text-sm text-white hover:bg-white/5 transition-colors" id="action-alias" type="button">
+<span class="material-symbols-outlined text-[20px] text-primary" data-icon="edit">edit</span>
+        设置别名
+      </button>
+<button class="w-full flex items-center gap-3 px-3 py-3 rounded-xl text-sm text-red-400 hover:bg-red-500/10 transition-colors" id="action-close-session" type="button">
+<span class="material-symbols-outlined text-[20px]" data-icon="power_settings_new">power_settings_new</span>
+        安全关闭
+      </button>
+</div>
+</div>
+<!-- BottomNavBar -->
+<nav class="fixed bottom-0 left-0 w-full z-50 flex justify-around items-center px-4 py-2 docked full-width bottom-0 bg-surface dark:bg-surface bg-background-dark/95 backdrop-blur-md shadow-md">
+<a class="flex flex-col items-center justify-center bg-accent dark:bg-accent bg-primary/15 text-primary dark:text-primary rounded-xl px-4 py-1.5 transition-all duration-150 ease-out active:scale-95" href="#sessions">
+<span class="material-symbols-outlined text-[22px]" data-icon="terminal" style="font-variation-settings: 'FILL' 1;">terminal</span>
+<span class="font-label text-xs font-medium mt-0.5">会话</span>
+</a>
+<a class="flex flex-col items-center justify-center text-on-surface-variant dark:text-on-surface-variant text-white/60 px-4 py-1.5 hover:bg-surface-container dark:hover:bg-surface-container hover:text-on-surface dark:hover:text-on-surface transition-all duration-150 ease-out active:scale-95" href="#status">
+<span class="material-symbols-outlined text-[22px]" data-icon="monitoring">monitoring</span>
+<span class="font-label text-xs font-medium mt-0.5">状态</span>
+</a>
+<a class="flex flex-col items-center justify-center text-on-surface-variant dark:text-on-surface-variant text-white/60 px-4 py-1.5 hover:bg-surface-container dark:hover:bg-surface-container hover:text-on-surface dark:hover:text-on-surface transition-all duration-150 ease-out active:scale-95" href="#settings">
+<span class="material-symbols-outlined text-[22px]" data-icon="settings">settings</span>
+<span class="font-label text-xs font-medium mt-0.5">设置</span>
+</a>
+</nav>
+<script>
+    // PWA 引导条关闭
+    const pwaBanner = document.getElementById('pwa-banner');
+    const pwaCloseBtn = document.getElementById('pwa-close-btn');
+    if (pwaCloseBtn && pwaBanner) {
+      pwaCloseBtn.addEventListener('click', () => {
+        pwaBanner.classList.add('hidden');
+      });
+    }
+
+    // 状态与 Agent 筛选
+    let currentStatus = 'all';
+    let currentAgent = 'all';
+    const searchInput = document.getElementById('session-search');
+    const cards = document.querySelectorAll('.session-card');
+    const emptyState = document.getElementById('empty-state');
+
+    function filterSessions() {
+      const query = (searchInput.value || '').trim().toLowerCase();
+      let visibleCount = 0;
+
+      cards.forEach(card => {
+        const status = card.dataset.status;
+        const agent = card.dataset.agent;
+        const searchStr = (card.dataset.search || '').toLowerCase();
+
+        const matchStatus = currentStatus === 'all' || status === currentStatus;
+        const matchAgent = currentAgent === 'all' || agent === currentAgent;
+        const matchQuery = !query || searchStr.includes(query);
+
+        if (matchStatus && matchAgent && matchQuery) {
+          card.classList.remove('hidden');
+          visibleCount++;
+        } else {
+          card.classList.add('hidden');
+        }
+      });
+
+      if (emptyState) {
+        emptyState.classList.toggle('hidden', visibleCount > 0);
+      }
+    }
+
+    document.querySelectorAll('.status-pill').forEach(btn => {
+      btn.addEventListener('click', () => {
+        currentStatus = btn.dataset.statusFilter;
+        document.querySelectorAll('.status-pill').forEach(b => {
+          b.className = 'status-pill shrink-0 px-3.5 py-1.5 rounded-full text-xs font-medium bg-white/5 text-white/70 border border-white/10 hover:bg-white/10 transition-all duration-150 ease-out active:scale-95';
+        });
+        btn.className = 'status-pill shrink-0 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-primary text-background-dark transition-all duration-150 ease-out active:scale-95';
+        filterSessions();
+      });
+    });
+
+    document.querySelectorAll('.agent-pill').forEach(btn => {
+      btn.addEventListener('click', () => {
+        currentAgent = btn.dataset.agentFilter;
+        document.querySelectorAll('.agent-pill').forEach(b => {
+          b.className = 'agent-pill px-2.5 py-1 rounded-lg text-xs font-medium bg-white/5 text-white/70 border border-white/10 hover:bg-white/10 transition-all duration-150 ease-out';
+        });
+        btn.className = 'agent-pill px-2.5 py-1 rounded-lg text-xs font-medium bg-primary/15 text-primary border border-primary/30 transition-all duration-150 ease-out';
+        filterSessions();
+      });
+    });
+
+    searchInput.addEventListener('input', filterSessions);
+
+    // 单会话通知开关
+    document.querySelectorAll('.notify-toggle').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const isMuted = btn.dataset.muted === 'true';
+        const icon = btn.querySelector('.material-symbols-outlined');
+        if (isMuted) {
+          btn.dataset.muted = 'false';
+          btn.className = 'notify-toggle w-8 h-8 rounded-lg flex items-center justify-center bg-primary/15 text-primary hover:bg-primary/25 transition-all duration-150 active:scale-95';
+          icon.textContent = 'notifications_active';
+          icon.style.fontVariationSettings = "'FILL' 1";
+        } else {
+          btn.dataset.muted = 'true';
+          btn.className = 'notify-toggle w-8 h-8 rounded-lg flex items-center justify-center bg-white/5 text-white/40 hover:bg-white/10 hover:text-white/70 transition-all duration-150 active:scale-95';
+          icon.textContent = 'notifications_off';
+          icon.style.fontVariationSettings = "'FILL' 0";
+        }
+      });
+    });
+
+    // 更多操作弹窗
+    const actionSheet = document.getElementById('action-sheet');
+    const actionSheetTitle = document.getElementById('action-sheet-title');
+    const actionSheetBackdrop = document.getElementById('action-sheet-backdrop');
+
+    document.querySelectorAll('.more-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        actionSheetTitle.textContent = `会话操作 · ${btn.dataset.session}`;
+        actionSheet.classList.remove('hidden');
+      });
+    });
+
+    function closeActionSheet() {
+      actionSheet.classList.add('hidden');
+    }
+
+    actionSheetBackdrop.addEventListener('click', closeActionSheet);
+    document.getElementById('action-alias').addEventListener('click', closeActionSheet);
+    document.getElementById('action-close-session').addEventListener('click', closeActionSheet);
+  </script>
+</body></html>
