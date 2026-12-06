@@ -14,6 +14,7 @@ import { AppHeader } from '../components/AppHeader';
 import { BottomNav, type NavTarget } from '../components/BottomNav';
 import { ClaudeQuotaConsentSheet } from '../components/ClaudeQuotaConsentSheet';
 import { MaterialIcon } from '../components/MaterialIcon';
+import { ProviderIcon } from '../components/ProviderIcon';
 import { useServerStatus } from '../hooks/useServerStatus';
 import { useI18n } from '../i18n/useI18n';
 import { apiFetch } from '../utils/dodoApi';
@@ -175,14 +176,12 @@ const QuotaCard: React.FC<{
     <section aria-label={title} className={`rounded-3xl p-4 ${level === 'critical' ? LEVEL_CARD.critical : 'bg-surface'}`}>
       <div className="flex items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
-          <span
-            aria-hidden="true"
-            className={`flex size-9 shrink-0 items-center justify-center rounded-xl font-display text-base font-bold ${
-              level === 'critical' ? 'bg-danger/15 text-danger' : 'bg-soft text-mint'
-            }`}
-          >
-            {quota.provider === 'claude' ? 'C' : 'X'}
-          </span>
+          <ProviderIcon
+            provider={quota.provider}
+            variant="badge"
+            size={18}
+            className="size-9"
+          />
           <h3 className="truncate font-display text-[17px] font-bold text-ink">{title}</h3>
         </div>
         {age && <span className="shrink-0 rounded-full bg-canvas px-2.5 py-1 text-[11px] text-muted">{age}</span>}
