@@ -16,9 +16,23 @@ export type ClaudePaneReceiptCandidate = {
   receipt: ClaudeRuntimeReceipt;
 };
 
-/** The pane identity a Claude receipt declares: `<session>:@<window>.%<pane>`. */
-export function claudeReceiptPaneTag(pane: Pick<ExternalPane, 'name' | 'tmux'>): string {
-  return `${pane.name}:${pane.tmux.windowId}.${pane.tmux.paneId}`;
+/**
+ * The part of a Claude receipt's pane name that identifies the pane:
+ * `@<window>.%<pane>` out of `<session>:@<window>.%<pane>`. Claude records
+ * the name once, at startup, so its session part goes stale. The session can
+ * be renamed later, and DodoMux's own rename does that. If the phone's full
+ * terminal is open at startup, tmux names the pane through DodoMux's grouped
+ * view session instead. Window and pane ids are unique within a tmux server.
+ * A receipt is only read for a process in this pane's own tree, so it cannot
+ * come from another server's pane with the same ids.
+ */
+export function claudeReceiptPaneLocation(pane: Pick<ExternalPane, 'tmux'>): string {
+  return `${pane.tmux.windowId}.${pane.tmux.paneId}`;
+}
+
+/** The `@<window>.%<pane>` of a receipt pane name (CLAUDE_RECEIPT_PANE_TAG_RE). */
+function receiptPaneLocation(paneName: string): string {
+  return paneName.slice(paneName.lastIndexOf(':') + 1);
 }
 
 /**
@@ -30,11 +44,13 @@ export function claudeReceiptPaneTag(pane: Pick<ExternalPane, 'name' | 'tmux'>):
  * so existing bindings do not change.
  */
 export function selectClaudePaneReceipt(args: {
-  paneTag: string;
+  paneLocation: string;
   runtimePidCount: number;
   candidates: readonly ClaudePaneReceiptCandidate[];
 }): ClaudePaneReceiptCandidate | null {
-  const claimed = args.candidates.filter((candidate) => candidate.receipt.tmux === args.paneTag);
+  const claimed = args.candidates.filter((candidate) => (
+    candidate.receipt.tmux !== null && receiptPaneLocation(candidate.receipt.tmux) === args.paneLocation
+  ));
   if (claimed.length > 0) {
     const interactive = claimed.filter((candidate) => candidate.receipt.kind === 'interactive');
     const owners = interactive.length > 0 ? interactive : claimed;
@@ -154,7 +170,7 @@ export async function inferClaudeSessionIds(args: {
     children.set(proc.ppid, siblings);
   }
 
-  const candidates = new Map<string, { paneTag: string; cwd: string; pids: number[] }>();
+  const candidates = new Map<string, { paneLocation: string; cwd: string; pids: number[] }>();
   for (const pane of args.panes) {
     const targetKey = tmuxPaneIdentityKey(pane.tmux);
     if (!claudeTargets.has(targetKey) || !pane.cwd) continue;
@@ -163,7 +179,7 @@ export async function inferClaudeSessionIds(args: {
       return proc ? isClaudeRuntimeProcess(proc) : false;
     });
     if (pids.length > 0) {
-      candidates.set(targetKey, { paneTag: claudeReceiptPaneTag(pane), cwd: pane.cwd, pids });
+      candidates.set(targetKey, { paneLocation: claudeReceiptPaneLocation(pane), cwd: pane.cwd, pids });
     }
   }
 
@@ -174,7 +190,7 @@ export async function inferClaudeSessionIds(args: {
     )).filter((candidate): candidate is ClaudePaneReceiptCandidate => candidate !== null);
 
     const owner = selectClaudePaneReceipt({
-      paneTag: pane.paneTag,
+      paneLocation: pane.paneLocation,
       runtimePidCount: pane.pids.length,
       candidates: receipts,
     });

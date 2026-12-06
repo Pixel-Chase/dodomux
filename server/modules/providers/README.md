@@ -23,6 +23,14 @@ import it through `index.ts` only.
 - A pane's transcript binding is `tagged` (DodoMux spawn tag), `observed`
   (process-bound evidence) or `inferred` (cwd and time only). An inferred
   binding is never shown as the pane's conversation and never turned into input.
+- A Claude runtime receipt (`~/.claude/sessions/<pid>.json`) names its pane
+  as `<session>:@<window>.%<pane>`, and Claude records it once, at startup
+  (checked with Claude Code 2.1.337). The session part goes stale: the session
+  can be renamed later (DodoMux's rename does that), and if the phone's full
+  terminal is open at startup, tmux names the pane through DodoMux's view
+  session. A receipt is therefore matched on `@<window>.%<pane>` only. It is
+  read only for processes in the pane's own tree, and its process generation
+  and working directory must still match.
 - A pane running GJC is skipped entirely (`isGjcProcessArgs`), so a Claude or
   Codex child of GJC is never offered as a target.
 - Screen parsers fail closed: an unrecognized screen yields no prompt, and the

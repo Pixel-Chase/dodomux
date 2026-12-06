@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 
 import {
@@ -8,7 +11,7 @@ import {
   assignFreshIndexedProviderSessionIds,
   assignUniqueIndexedProviderSessionIds,
   classifyExternalSessions,
-  claudeReceiptPaneTag,
+  claudeReceiptPaneLocation,
   buildExternalCliTmuxSpawnArgs,
   externalCliFullAccessArgs,
   spawnExternalCliSession,
@@ -34,6 +37,7 @@ import {
   resolveExternalCliExecutable,
   withoutNodeModulesBins,
 } from '@/modules/providers/services/external-cli-sessions.service.js';
+import { inferClaudeSessionIds } from '@/modules/providers/services/external-cli-sessions/provider-runtime-inference.js';
 
 const TMUX_SOCKET_PATH = '/tmp/tmux-1000/default';
 
@@ -840,11 +844,9 @@ test('parseClaudeRuntimeSession keeps the pane identity, generation and parked j
   );
 });
 
-test('claudeReceiptPaneTag reproduces the pane identity Claude writes into its receipt', () => {
-  assert.equal(
-    claudeReceiptPaneTag({ name: 'Topk-Design', tmux: tmux('$19', '@19', '%19') }),
-    'Topk-Design:@19.%19',
-  );
+test('claudeReceiptPaneLocation is the window and pane part of the name Claude writes into its receipt', () => {
+  // Claude writes `Topk-Design:@19.%19`; the session part is a startup snapshot.
+  assert.equal(claudeReceiptPaneLocation({ tmux: tmux('$19', '@19', '%19') }), '@19.%19');
 });
 
 function claudeReceipt(
@@ -879,7 +881,7 @@ test('selectClaudePaneReceipt picks the pane owner out of a subtree of backgroun
   // the daemon, and every background pty host. Only the TUI names the pane.
   const owner = claudeReceipt(3864372, { tmux: 'Topk-Design:@19.%19', parkedJobId: 'b5f0de92' });
   const selected = selectClaudePaneReceipt({
-    paneTag: 'Topk-Design:@19.%19',
+    paneLocation: '@19.%19',
     runtimePidCount: 7,
     candidates: [
       claudeReceipt(3871559, { kind: 'bg', jobId: 'b5f0de92', sessionId: '149bf64c-47ff-4ffd-af56-7476b7d91681' }),
@@ -893,14 +895,14 @@ test('selectClaudePaneReceipt picks the pane owner out of a subtree of backgroun
 test('selectClaudePaneReceipt keeps the single-runtime rule for receipts without a pane identity', () => {
   const legacy = claudeReceipt(1443735);
   assert.equal(
-    selectClaudePaneReceipt({ paneTag: 'Solo:@1.%1', runtimePidCount: 1, candidates: [legacy] }),
+    selectClaudePaneReceipt({ paneLocation: '@1.%1', runtimePidCount: 1, candidates: [legacy] }),
     legacy,
   );
   // More than one runtime and nothing claiming the pane stays unresolved, so
   // the pane falls back to verified terminal attach.
   assert.equal(
     selectClaudePaneReceipt({
-      paneTag: 'Solo:@1.%1',
+      paneLocation: '@1.%1',
       runtimePidCount: 2,
       candidates: [legacy, claudeReceipt(1443736)],
     }),
@@ -909,7 +911,7 @@ test('selectClaudePaneReceipt keeps the single-runtime rule for receipts without
   // A readable receipt cannot stand in for a second runtime whose receipt is
   // missing: the pane owner is uncertain, so it fails closed.
   assert.equal(
-    selectClaudePaneReceipt({ paneTag: 'Solo:@1.%1', runtimePidCount: 3, candidates: [legacy] }),
+    selectClaudePaneReceipt({ paneLocation: '@1.%1', runtimePidCount: 3, candidates: [legacy] }),
     null,
   );
 });
@@ -917,7 +919,7 @@ test('selectClaudePaneReceipt keeps the single-runtime rule for receipts without
 test('selectClaudePaneReceipt fails closed when two interactive receipts claim one pane', () => {
   assert.equal(
     selectClaudePaneReceipt({
-      paneTag: 'Topk-Design:@19.%19',
+      paneLocation: '@19.%19',
       runtimePidCount: 2,
       candidates: [
         claudeReceipt(3864372, { tmux: 'Topk-Design:@19.%19' }),
@@ -929,11 +931,107 @@ test('selectClaudePaneReceipt fails closed when two interactive receipts claim o
   // A receipt claiming a different pane never resolves this one.
   assert.equal(
     selectClaudePaneReceipt({
-      paneTag: 'Topk-Design:@19.%19',
+      paneLocation: '@19.%19',
       runtimePidCount: 1,
       candidates: [claudeReceipt(3887427, { tmux: 'Codex-Mobile:@20.%20' })],
     }),
     null,
+  );
+});
+
+test('selectClaudePaneReceipt ignores the session name Claude recorded at startup', () => {
+  // The pane is now in session `代码重构` ($0). Claude recorded the name once,
+  // at startup, and the session may have been renamed since (DodoMux's own
+  // rename does that), or tmux may have named the pane through DodoMux's view
+  // session because the phone's full terminal was open.
+  const paneLocation = claudeReceiptPaneLocation({ tmux: tmux('$0', '@0', '%0') });
+  for (const tag of [
+    '代码重构:@0.%0',
+    'claude-dodomux-9sl7ar:@0.%0', // the name before a rename
+    'dodomux-view-0-0-v:@0.%0', // the phone's full-terminal view session
+    'mirror:@0.%0', // a session grouped by hand
+  ]) {
+    const owner = claudeReceipt(2165321, { tmux: tag });
+    assert.equal(selectClaudePaneReceipt({ paneLocation, runtimePidCount: 1, candidates: [owner] }), owner, tag);
+    // Background runtimes in the same pane still lose to the TUI's receipt.
+    assert.equal(
+      selectClaudePaneReceipt({
+        paneLocation,
+        runtimePidCount: 2,
+        candidates: [claudeReceipt(2165400, { kind: 'bg', jobId: 'b5f0de92' }), owner],
+      }),
+      owner,
+      tag,
+    );
+  }
+});
+
+test('selectClaudePaneReceipt rejects a receipt naming another window or pane', () => {
+  const paneLocation = claudeReceiptPaneLocation({ tmux: tmux('$3', '@7', '%9') });
+  for (const tag of ['work:@7.%8', 'work:@8.%9', 'work:@7.%90', 'work:@70.%9']) {
+    assert.equal(
+      selectClaudePaneReceipt({ paneLocation, runtimePidCount: 1, candidates: [claudeReceipt(51, { tmux: tag })] }),
+      null,
+      tag,
+    );
+  }
+});
+
+test('selectClaudePaneReceipt fails closed when two receipts claim the pane under different session names', () => {
+  assert.equal(
+    selectClaudePaneReceipt({
+      paneLocation: claudeReceiptPaneLocation({ tmux: tmux('$3', '@7', '%9') }),
+      runtimePidCount: 2,
+      candidates: [
+        claudeReceipt(61, { tmux: 'work:@7.%9' }),
+        claudeReceipt(62, { tmux: 'dodomux-view-3-9-v:@7.%9' }),
+      ],
+    }),
+    null,
+  );
+});
+
+test('inferClaudeSessionIds binds panes whose receipt names an old or grouped session', async (t) => {
+  const home = await mkdtemp(path.join(tmpdir(), 'dodomux-claude-receipt-'));
+  const previousHome = process.env.HOME;
+  process.env.HOME = home;
+  t.after(async () => {
+    if (previousHome === undefined) delete process.env.HOME;
+    else process.env.HOME = previousHome;
+    await rm(home, { recursive: true, force: true });
+  });
+  const cwd = path.join(home, 'project');
+  await mkdir(cwd);
+  await mkdir(path.join(home, '.claude', 'sessions'), { recursive: true });
+  const writeReceipt = (pid: number, sessionId: string, tmuxTag: string) => writeFile(
+    path.join(home, '.claude', 'sessions', `${pid}.json`),
+    JSON.stringify({ pid, sessionId, cwd, kind: 'interactive', tmux: tmuxTag }),
+  );
+
+  // Spawned panes run Claude as the pane process itself.
+  const panes = [
+    // Spawned while the phone's full terminal was open.
+    { name: 'claude-dodomux-9sl7ar', tmux: tmux('$0', '@0', '%0'), pid: 4242, command: 'claude', cwd },
+    // Renamed after Claude started.
+    { name: '代码重构', tmux: tmux('$1', '@1', '%1'), pid: 4343, command: 'claude', cwd },
+    // Its receipt names another pane, so it stays unbound.
+    { name: 'notes', tmux: tmux('$2', '@2', '%2'), pid: 4444, command: 'claude', cwd },
+  ];
+  await writeReceipt(4242, 'db4ff45b-c374-4be9-85dd-c76e77095fed', 'dodomux-view-0-0-v:@0.%0');
+  await writeReceipt(4343, '423c8f5f-26f3-4f94-8488-7f84e00eeead', 'claude-dodomux-x1y2z3:@1.%1');
+  await writeReceipt(4444, '149bf64c-47ff-4ffd-af56-7476b7d91681', 'notes:@2.%3');
+
+  const resolved = await inferClaudeSessionIds({
+    sessions: panes.map((pane) => ({ tmuxName: pane.name, tmux: pane.tmux, kind: 'claude' as const })),
+    panes,
+    procs: panes.map((pane) => ({ pid: pane.pid, ppid: 1, comm: 'claude', args: 'claude' })),
+  });
+  assert.deepEqual(
+    new Map(resolved),
+    new Map([
+      [tmuxTargetKey(panes[0].tmux), 'db4ff45b-c374-4be9-85dd-c76e77095fed'],
+      [tmuxTargetKey(panes[1].tmux), '423c8f5f-26f3-4f94-8488-7f84e00eeead'],
+    ]),
   );
 });
 
