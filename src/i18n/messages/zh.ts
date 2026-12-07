@@ -40,6 +40,7 @@ export const zh = {
 
   // Session list
   'task.group': 'Codex 共享任务',
+  'task.codexTerminals': 'Codex 终端（{count}）',
   'task.terminals': 'tmux 窗格',
   'task.title': 'Codex 任务',
   'task.offline': '无法连接 Codex 共享后台。',
@@ -304,7 +305,7 @@ export const zh = {
   'new.runtime.standalone': '独立模式',
   'new.runtime.shared': '使用 Codex 默认后台',
   'new.runtime.standaloneHelp': '支持此选项的 Codex 会独立运行，便于在手机上查看对话。',
-  'new.runtime.sharedHelp': '在首页的「Codex 共享任务」里打开同一任务，或进入 tmux 窗格操作终端。',
+  'new.runtime.sharedHelp': '在首页的「Codex 共享任务」中接手任务，或从「Codex 终端」进入原窗格。',
   'close.mode.codexTitle': '退出 Codex 前端',
   'close.mode.codexBody': '保留 tmux 终端。共享后台中的任务可能继续运行。',
   'new.fullAccess.title': '跳过权限确认（Full Access）',

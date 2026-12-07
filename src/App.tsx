@@ -830,7 +830,10 @@ export const App: React.FC = () => {
           onToggleSessionWatch={(id) => void toggleWatch(id)}
           onRefresh={handleManualRefresh}
           onOpenTask={id => navigate({ name: 'codex-task', id })}
-          onOpenSession={handleSelectSession}
+          onOpenSession={(id, view) => {
+            setActiveTab(view);
+            handleSelectSession(id);
+          }}
           onEditAlias={(session) => openAliasDialog(session)}
           onRequestCloseSession={(session) => openCloseDialog(session)}
           onNewSession={() => navigate({ name: 'new' })}

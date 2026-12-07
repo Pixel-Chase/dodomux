@@ -43,6 +43,7 @@ export const en = {
 
   // Session list
   'task.group': 'Shared Codex tasks',
+  'task.codexTerminals': 'Codex terminals ({count})',
   'task.terminals': 'tmux panes',
   'task.title': 'Codex task',
   'task.offline': 'Codex shared server is unavailable.',
@@ -307,7 +308,7 @@ export const en = {
   'new.runtime.standalone': 'Standalone',
   'new.runtime.shared': 'Use the Codex default runtime',
   'new.runtime.standaloneHelp': 'Runs independently when supported so the phone can follow the conversation.',
-  'new.runtime.sharedHelp': 'Open the same task under Shared Codex tasks, or use its tmux terminal.',
+  'new.runtime.sharedHelp': 'Open the task under Shared Codex tasks, or open its pane under Codex terminals.',
   'close.mode.codexTitle': 'Exit the Codex frontend',
   'close.mode.codexBody': 'Keeps the tmux terminal open. Work on the shared server may continue.',
   'new.fullAccess.title': 'Skip permission prompts',
