@@ -1,7 +1,7 @@
 {
   "name": "dodomux",
   "private": true,
-  "version": "2.3.2",
+  "version": "2.3.3",
   "productName": "DodoMux",
   "description": "Mobile-first Passkey-secured PWA for taking over long-running tmux AI coding sessions across public HTTPS tunnels",
   "type": "module",
