@@ -1,12 +1,16 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 
 import type { TaskDetail, TaskMessage, TaskPage, TaskPrompt } from '../../shared/codex-tasks';
 import { AppHeader, BackButton } from '../components/AppHeader';
-import { StatusBadge } from '../components/StatusBadge';
-import { TranscriptTurnView } from '../components/TranscriptTurnView';
+import { ConversationComposer } from '../components/ConversationComposer';
+import { ConversationStatusDot } from '../components/ConversationStatusDot';
+import { ConversationView } from '../components/ConversationView';
+import { PromptCard, promptButtonTone } from '../components/PromptCard';
+import { ProviderIcon } from '../components/ProviderIcon';
+import { useVisualViewportHeight } from '../hooks/useVisualViewportHeight';
 import { useCodexResource } from '../hooks/useCodexResource';
 import { useI18n } from '../i18n/useI18n';
-import { loadComposerDraft, saveComposerDraft } from '../utils/composerDraftStore';
+import type { MessageKey } from '../i18n/messages/en';
 import { apiFetch } from '../utils/dodoApi';
 
 const button = 'min-h-10 rounded-xl bg-soft px-4 py-2 text-sm font-semibold text-mint disabled:opacity-50';
@@ -24,30 +28,35 @@ function Decision({
   const [answers, setAnswers] = useState<Record<string, string>>({});
   if (prompt.kind === 'unsupported') return <p className="text-sm text-pending">{t('task.unsupported')}</p>;
   return (
-    <section className="space-y-3 rounded-2xl border-l-4 border-pending bg-surface p-4">
+    <PromptCard
+      title={t(prompt.kind === 'questions' ? 'prompt.question' : `task.${prompt.kind}`)}
+      icon={prompt.kind === 'questions' ? 'help' : 'warning'}
+    >
       {prompt.kind === 'questions' ? (
         <>
           {prompt.questions.map((q) => (
             <fieldset key={q.id} disabled={disabled} className="space-y-2">
               <legend className="font-semibold text-ink">{q.question}</legend>
               {q.options.map((o) => (
-                <label key={o.label} className="flex items-baseline gap-2 text-sm text-body">
-                  <input
-                    type="radio"
-                    name={prompt.token + q.id}
-                    checked={answers[q.id] === o.label}
-                    onChange={() => setAnswers({ ...answers, [q.id]: o.label })}
-                  />
-                  <span>
-                    {o.label} {o.description}
-                  </span>
-                </label>
+                <button
+                  type="button"
+                  key={o.label}
+                  aria-pressed={answers[q.id] === o.label}
+                  className={`min-h-11 w-full rounded-xl px-4 py-2.5 text-left text-sm font-semibold ${answers[q.id] === o.label ? promptButtonTone.primary : promptButtonTone.neutral}`}
+                  onClick={() => setAnswers({ ...answers, [q.id]: o.label })}
+                >
+                  {o.label}
+                  {o.description && (
+                    <span className="block text-xs font-normal opacity-80">{o.description}</span>
+                  )}
+                </button>
               ))}
               {q.freeText && (
-                <input
+                <textarea
+                  rows={1}
                   aria-label={q.question}
                   maxLength={8000}
-                  className="w-full rounded-xl bg-canvas p-2 text-ink"
+                  className="min-h-11 w-full resize-y rounded-xl bg-canvas px-3.5 py-3 text-sm text-ink"
                   value={answers[q.id] ?? ''}
                   onChange={(e) => setAnswers({ ...answers, [q.id]: e.target.value })}
                 />
@@ -64,21 +73,37 @@ function Decision({
         </>
       ) : (
         <>
-          <h2 className="font-semibold text-pending">{t(`task.${prompt.kind}`)}</h2>
           <pre className="max-h-64 overflow-auto font-mono text-sm wrap-anywhere whitespace-pre-wrap text-ink">
             {prompt.description}
           </pre>
           <div className="flex flex-wrap gap-2">
             {prompt.choices.map((choice) => (
-              <button key={choice} className={button} disabled={disabled} onClick={() => onAnswer(choice)}>
+              <button
+                key={choice}
+                className={`min-h-11 flex-1 rounded-xl px-4 text-sm font-semibold disabled:opacity-50 ${promptButtonTone[choice === 'accept' ? 'primary' : choice === 'decline' ? 'danger' : 'neutral']}`}
+                disabled={disabled}
+                onClick={() => onAnswer(choice)}
+              >
                 {t(prompt.kind === 'permissions' && choice === 'accept' ? 'task.allowTurn' : `task.${choice}`)}
               </button>
             ))}
           </div>
         </>
       )}
-    </section>
+    </PromptCard>
   );
+}
+
+function actionError(err: unknown): MessageKey {
+  const { code, status } = (err ?? {}) as { code?: string; status?: number };
+  if (code === 'CODEX_STALE' || status === 409) return 'task.stale';
+  if (code === 'CODEX_OFFLINE' || status === 503) return 'task.offline';
+  if (status === 413) return 'task.requestTooLarge';
+  if (code === 'UNKNOWN_SKILL') return 'task.unknownSkill';
+  if (code === 'TOO_MANY_IMAGES') return 'task.tooManyImages';
+  if (code === 'INVALID_IMAGE_PAYLOAD') return 'task.invalidImage';
+  if (code === 'INVALID_TASK_INPUT' || status === 400) return 'task.invalidInput';
+  return 'task.actionError';
 }
 
 export function CodexTaskScreen({ id, back }: { id: string; back: () => void }) {
@@ -86,162 +111,184 @@ export function CodexTaskScreen({ id, back }: { id: string; back: () => void }) 
   const url = '/api/dodo/codex-tasks/' + encodeURIComponent(id);
   const { data, error, refresh } = useCodexResource<TaskDetail>(url, 2300);
   const [older, setOlder] = useState<(TaskPage & { attachment: string }) | null>(null);
-  const [draft, setDraft] = useState(() => loadComposerDraft('codex/' + id).draft);
   const draftTarget = useRef<Pick<TaskDetail, 'attachment' | 'activeTurnId' | 'lastStoredTurnId'> | null>(null);
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
-  const [failure, setFailure] = useState<'task.actionError' | 'task.reviewDraft' | null>(null);
-  const scroll = useRef<HTMLDivElement>(null);
-  const follow = useRef(true);
-  const previousHeight = useRef(0);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [failure, setFailure] = useState<MessageKey | null>(null);
+  const height = useVisualViewportHeight();
   const olderPage = older?.attachment === data?.attachment ? older : null;
   const cursor = olderPage ? olderPage.nextCursor : data?.nextCursor;
-  const messages = new Map<string, TaskMessage>();
-  for (const msg of [...(olderPage?.messages ?? []), ...(data?.messages ?? [])]) messages.set(msg.id, msg);
-  useLayoutEffect(() => {
-    if (scroll.current && follow.current) scroll.current.scrollTop = scroll.current.scrollHeight;
-  }, [data]);
-  useLayoutEffect(() => {
-    if (scroll.current && previousHeight.current) {
-      scroll.current.scrollTop += scroll.current.scrollHeight - previousHeight.current;
-      previousHeight.current = 0;
-    }
-  }, [older]);
-  const updateDraft = (value: string) => {
-    if (!value.trim()) draftTarget.current = null;
-    else if (!draftTarget.current && data) {
-      const { attachment, activeTurnId, lastStoredTurnId } = data;
-      draftTarget.current = { attachment, activeTurnId, lastStoredTurnId };
-    }
-    setDraft(value);
-    saveComposerDraft('codex/' + id, { draft: value, selectedSkills: [] });
-  };
-  async function run(action: () => Promise<void>) {
-    if (lock.current) return;
+  const messages = useMemo(() => {
+    const all = new Map<string, TaskMessage>();
+    for (const msg of [...(olderPage?.messages ?? []), ...(data?.messages ?? [])]) all.set(msg.id, msg);
+    return Array.from(all.values());
+  }, [data, olderPage]);
+
+  function rememberTarget(detail: TaskDetail) {
+    const { attachment, activeTurnId, lastStoredTurnId } = detail;
+    draftTarget.current = { attachment, activeTurnId, lastStoredTurnId };
+  }
+
+  async function run(action: () => Promise<boolean>) {
+    if (lock.current) return false;
     lock.current = true;
     setBusy(true);
     setFailure(null);
     try {
-      await action();
-    } catch {
-      setFailure('task.actionError');
+      return await action();
+    } catch (err) {
+      setFailure(actionError(err));
+      return false;
     } finally {
       await refresh();
       lock.current = false;
       setBusy(false);
     }
   }
-  function submit(path: string, payload: object) {
-    return apiFetch<void>(url + path, {
-      method: 'POST',
-      body: JSON.stringify({ attachment: data?.attachment, ...payload }),
+
+  async function loadOlder() {
+    if (!cursor || !data || loadingOlder) return;
+    setLoadingOlder(true);
+    try {
+      const query = new URLSearchParams({ cursor, attachment: data.attachment });
+      const page = await apiFetch<TaskPage>(url + '/history?' + query);
+      const all = new Map(page.messages.map((m) => [m.id, m]));
+      for (const m of messages) all.set(m.id, m);
+      setOlder({ ...page, messages: [...all.values()], attachment: data.attachment });
+    } catch (err) {
+      setFailure(actionError(err));
+    } finally {
+      setLoadingOlder(false);
+    }
+  }
+
+  function sendDraft(text: string) {
+    return run(async () => {
+      // A desktop turn can start and finish entirely between two phone polls.
+      const latest = await refresh(true);
+      if (!latest) return false;
+      const target = draftTarget.current;
+      if (latest.task.id !== id) throw Object.assign(new Error(), { status: 409 });
+      if (
+        !target ||
+        target.attachment !== latest.attachment ||
+        target.activeTurnId !== latest.activeTurnId ||
+        target.lastStoredTurnId !== latest.lastStoredTurnId
+      ) {
+        rememberTarget(latest);
+        setFailure('task.reviewDraft');
+        return false;
+      }
+      await apiFetch<void>(url + '/messages', {
+        method: 'POST',
+        body: JSON.stringify({
+          text,
+          attachment: target.attachment,
+          expectedTurnId: target.activeTurnId,
+          lastStoredTurnId: target.lastStoredTurnId,
+        }),
+      });
+      return true;
     });
   }
-  const disabled = busy || !!error || !data;
-  const canSend = !disabled && !!draft.trim() && (data?.task.status === 'READY' || !!data?.activeTurnId);
-  async function loadOlder() {
-    if (!cursor || !data) return;
-    const query = new URLSearchParams({ cursor, attachment: data.attachment });
-    const page = await apiFetch<TaskPage>(url + '/history?' + query);
-    follow.current = false;
-    previousHeight.current = scroll.current?.scrollHeight ?? 0;
-    const all = new Map(page.messages.map((m) => [m.id, m]));
-    for (const [id, message] of messages) all.set(id, message);
-    setOlder({ ...page, messages: Array.from(all.values()), attachment: data.attachment });
-  }
-  async function sendDraft() {
-    if (!data) return;
-    const target = draftTarget.current;
-    const { attachment, activeTurnId, lastStoredTurnId } = data;
-    if (target && (target.attachment !== attachment || target.activeTurnId !== activeTurnId ||
-        target.lastStoredTurnId !== lastStoredTurnId)) {
-      draftTarget.current = { attachment, activeTurnId, lastStoredTurnId };
-      setFailure('task.reviewDraft');
-      return;
-    }
-    await submit('/messages', { text: draft, expectedTurnId: activeTurnId, lastStoredTurnId });
-    updateDraft('');
-    follow.current = true;
-  }
+
+  const disabled = busy || error !== null || !data;
   return (
-    <div className="flex h-dvh flex-col bg-canvas">
+    <div className="flex h-dvh flex-col bg-canvas" style={height ? { height } : undefined}>
       <AppHeader
-        compact
         left={
-          <div className="flex min-w-0 items-center gap-3">
+          <div className="flex min-w-0 items-center gap-2.5">
             <BackButton onClick={back} label={t('task.back')} />
-            <h1 className="truncate font-semibold text-ink">{data?.task.title || t('task.title')}</h1>
+            <ProviderIcon provider="codex" variant="badge" size={16} className="size-8" label="Codex" />
+            <div className="flex min-w-0 items-center gap-1.5">
+              {data?.task.unloaded ? (
+                <span className="shrink-0 text-xs text-muted">{t('task.saved')}</span>
+              ) : (
+                data && <ConversationStatusDot status={data.task.status} />
+              )}
+              <h1 className="truncate font-display text-body-md leading-tight font-bold text-ink">
+                {data?.task.title || t('task.title')}
+              </h1>
+            </div>
           </div>
         }
-        right={data?.task.unloaded ? <span className="text-sm text-muted">{t('task.saved')}</span>
-          : data && <StatusBadge status={data.task.status} />}
       />
-      <div
-        ref={scroll}
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 100;
-        }}
-        className="mx-auto w-full max-w-md flex-1 space-y-4 overflow-y-auto px-4 py-4 md:max-w-2xl"
+      <ConversationView
+        provider="codex"
+        messages={messages}
+        hasMore={!!cursor}
+        loadingOlder={loadingOlder}
+        disabled={disabled}
+        onLoadOlder={loadOlder}
+        showEmpty={!!data && error === null}
+        pendingKey={data?.prompts.map((p) => p.token).join('/')}
+        notice={
+          error !== null ? (
+            <p role="alert" className="text-pending">
+              {t(actionError({ status: error }))}
+              <button className={button} onClick={() => void refresh()}>
+                {t('boot.retry')}
+              </button>
+            </p>
+          ) : (
+            !data && <p role="status">{t('common.loading')}</p>
+          )
+        }
+        footer={
+          <>
+            {failure && (
+              <p
+                role="alert"
+                className="rounded-2xl border-l-4 border-danger bg-surface p-4 text-sm text-danger"
+              >
+                {t(failure)}
+              </p>
+            )}
+            {data?.task.status === 'RUN' && (
+              <p className="px-1.5 text-xs font-medium text-success">{t('convo.running')}</p>
+            )}
+            <ConversationComposer
+              draftKey={'codex/' + id}
+              agentLabel="Codex"
+              inputLabel={t('convo.placeholder', { agent: 'Codex' })}
+              skills={[]}
+              skillsLoading={false}
+              skillMode="structured"
+              skillsEnabled={false}
+              imagesEnabled={false}
+              busy={busy}
+              maxLength={16000}
+              sendDisabled={disabled || (data?.task.status !== 'READY' && !data?.activeTurnId)}
+              onDraftPresenceChange={(present) => {
+                if (!present) draftTarget.current = null;
+                else if (data && !error) rememberTarget(data);
+              }}
+              onSend={({ message }) => sendDraft(message)}
+            />
+          </>
+        }
       >
-        {error ? (
-          <p role="alert" className="text-pending">
-            {t(error === 409 ? 'task.gone' : 'task.offline')}{' '}
-            <button className={button} onClick={() => void refresh()}>
-              {t('boot.retry')}
-            </button>
-          </p>
-        ) : (
-          !data && <p role="status">{t('common.loading')}</p>
-        )}
-        {cursor && data && (
-          <button className={button} disabled={disabled} onClick={() => void run(loadOlder)}>
-            {t('convo.loadEarlier')}
-          </button>
-        )}
-        {[...messages.values()].map((m) => (
-          <TranscriptTurnView key={m.id} turn={m} provider="codex" />
-        ))}
         {data?.prompts.map((prompt) => (
           <Decision
             key={prompt.token}
             prompt={prompt}
             disabled={disabled}
-            onAnswer={(answer) => void run(() => submit('/prompts/' + prompt.token, { answer }))}
+            onAnswer={(answer) =>
+              void run(async () => {
+                await apiFetch<void>(url + '/prompts/' + prompt.token, {
+                  method: 'POST',
+                  body: JSON.stringify({ attachment: data.attachment, answer }),
+                });
+                return true;
+              })
+            }
           />
         ))}
         {data?.task.status === 'WAIT' && !data.prompts.length && (
           <p className="text-sm text-pending">{t('task.wait')}</p>
         )}
-      </div>
-      <form
-        className="pb-safe mx-auto w-full max-w-md space-y-2 px-4 pt-2 md:max-w-2xl"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (canSend) void run(sendDraft);
-        }}
-      >
-        {failure && (
-          <p role="alert" className="text-sm text-pending">
-            {t(failure)}
-          </p>
-        )}
-        <div className="mb-2 flex items-end gap-2">
-          <textarea
-            aria-label={t('convo.placeholder', { agent: 'Codex' })}
-            rows={2}
-            placeholder={t('convo.placeholder', { agent: 'Codex' })}
-            disabled={busy}
-            maxLength={16000}
-            className="min-w-0 flex-1 rounded-2xl bg-surface px-4 py-2 text-ink"
-            value={draft}
-            onChange={(e) => updateDraft(e.target.value)}
-          />
-          <button className={button} disabled={!canSend}>
-            {t('common.send')}
-          </button>
-        </div>
-      </form>
+      </ConversationView>
     </div>
   );
 }

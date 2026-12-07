@@ -72,7 +72,7 @@ export function taskMessage(turnId: string, item: Fields): TaskMessage | null {
       break;
     case 'commandExecution':
     case 'fileChange':
-    case 'mcpToolCall':
+    case 'mcpToolCall': {
       base.role = 'tool';
       base.kind = 'tool';
       base.toolName = string(item.tool) || string(item.type);
@@ -83,13 +83,18 @@ export function taskMessage(turnId: string, item: Fields): TaskMessage | null {
             .join('\n') ||
           base.toolName,
       );
+      if (!['completed', 'failed', 'declined'].includes(string(item.status))) return base;
+      const result = fields(item.result);
+      base.imageCount = array(result.content).map(fields).filter(part => part.type === 'image').length;
       text = string(item.aggregatedOutput) || string(fields(item.error).message);
       base.toolResult = {
         content: clip(text),
-        isError: item.status === 'failed',
+        isError: item.status !== 'completed' || result.isError === true ||
+          (typeof item.exitCode === 'number' && item.exitCode !== 0),
         truncated: text.length > 12_000,
       };
       return base;
+    }
     default:
       return null;
   }

@@ -9,6 +9,7 @@ function isCollapsibleCompletedTool(turn: TranscriptTurn): boolean {
     turn.kind === 'tool'
     && Boolean(turn.toolResult)
     && !turn.toolResult?.isError
+    && !turn.imageCount
     && (!turn.toolImages || turn.toolImages.length === 0)
   );
 }

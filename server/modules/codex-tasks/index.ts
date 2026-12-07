@@ -165,10 +165,11 @@ class Attachment {
     let task = await this.currentTask();
     if (this.stored) {
       if (expectedTurnId !== null || expectedLastTurnId === undefined) throw stale();
+      if (((await this.latestTurn())?.id ?? null) !== expectedLastTurnId) throw stale();
       await this.subscribe();
       task = await this.currentTask();
       // Another client may have run a whole turn since the phone read this conversation.
-      if (task.status !== 'READY' || ((await this.latestTurn())?.id ?? null) !== expectedLastTurnId) throw stale();
+      if (task.status !== 'READY') throw stale();
     }
     const params = { threadId: this.id, input: [{ type: 'text', text }] };
     if (task.status === 'RUN' || task.status === 'WAIT') {
@@ -176,6 +177,7 @@ class Attachment {
       await this.connection.call('turn/steer', { ...params, expectedTurnId });
     } else {
       if (task.status !== 'READY' || expectedTurnId !== null) throw stale();
+      if (expectedLastTurnId !== undefined && ((await this.latestTurn())?.id ?? null) !== expectedLastTurnId) throw stale();
       await this.connection.call('turn/start', params);
     }
   }
@@ -255,9 +257,14 @@ class Attachment {
       for (const [id, message] of this.live) {
         // The persisted copy can still be streaming. Only discard an overlay once it caught up.
         const saved = tail.get(id);
-        if (
+        if (saved?.toolResult && !message.toolResult) {
+          this.live.delete(id);
+          this.completed.delete(id);
+        } else if (
           saved &&
           saved.content.length >= message.content.length &&
+          saved.imageCount === message.imageCount &&
+          saved.toolResult?.isError === message.toolResult?.isError &&
           saved.toolResult?.content === message.toolResult?.content
         ) {
           if (this.completed.delete(id)) this.live.delete(id);
@@ -280,14 +287,14 @@ class Attachment {
     const task = await this.currentTask();
     const [page, latest] = await Promise.all([
       this.page(null),
-      task.unloaded || task.status === 'RUN' || task.status === 'WAIT' ? this.latestTurn() : undefined,
+      this.latestTurn(),
     ]);
     if (token !== this.token) throw stale();
     return {
       ...page,
       task,
-      activeTurnId: latest?.status === 'inProgress' && !task.unloaded ? latest.id : null,
-      lastStoredTurnId: task.unloaded ? latest?.id ?? null : undefined,
+      activeTurnId: latest?.status === 'inProgress' && (task.status === 'RUN' || task.status === 'WAIT') ? latest.id : null,
+      lastStoredTurnId: latest?.id ?? null,
       attachment: this.token,
       prompts: [...this.pending.values()].map((p) => p.prompt),
     };
