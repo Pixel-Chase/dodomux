@@ -5,8 +5,16 @@ export type CodexTask = {
   id: string;
   title: string;
   cwd: string;
+  projectId?: string;
+  unloaded?: boolean;
   status: 'RUN' | 'READY' | 'ERROR' | 'WAIT';
   updatedAt: number;
+};
+
+export type CodexCatalogPage = {
+  tasks: CodexTask[];
+  projects: Record<string, string>;
+  nextCursor: string | null;
 };
 
 export type TaskMessage = {
@@ -42,4 +50,5 @@ export type TaskDetail = TaskPage & {
   prompts: TaskPrompt[];
   attachment: string;
   activeTurnId: string | null;
+  lastStoredTurnId?: string | null;
 };

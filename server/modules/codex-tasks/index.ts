@@ -7,6 +7,7 @@ import { AppError } from '@/shared/utils.js';
 import {
   isCodexThreadId,
   type CodexTask,
+  type CodexCatalogPage,
   type TaskDetail,
   type TaskPage,
   type TaskPrompt,
@@ -41,14 +42,47 @@ async function readTask(connection: CodexConnection, id: string) {
   return thread.id === id ? taskSummary(thread) : null;
 }
 
+const catalogScope = {
+  archived: false,
+  currentAccountOnly: true,
+  modelProviders: [],
+  sourceKinds: ['cli', 'vscode', 'appServer'],
+};
+
+type ThreadPage = { data: Fields[]; nextCursor: string | null };
+
+async function storedThread(connection: CodexConnection, id: string) {
+  const { data } = await connection.call<ThreadPage>('thread/list', {
+    ...catalogScope, includedThreadIds: [id], limit: 1, useStateDbOnly: true,
+  });
+  const row = data.find(thread => thread.id === id);
+  const task = row && taskSummary(row);
+  if (!task) throw stale();
+  return { task, legacy: row.historyMode === 'legacy' };
+}
+
+async function projectNames(connection: CodexConnection) {
+  const names: Record<string, string> = Object.create(null);
+  let cursor: string | null = null;
+  do {
+    const page: { data: { id: string; name: string }[]; nextCursor: string | null } =
+      await connection.call('project/list', { cursor, limit: 100 });
+    for (const project of page.data) names[project.id] = project.name;
+    cursor = page.nextCursor;
+  } while (cursor);
+  return names;
+}
+
 class Attachment {
-  readonly token = randomUUID();
+  token = randomUUID();
   readonly connection: CodexConnection;
   readonly ready: Promise<void>;
   private pending = new Map<Packet['id'], Pending>();
   private live = new Map<string, TaskMessage>();
   private completed = new Set<string>();
   private legacyHistory = false;
+  private stored = false;
+  private sending?: Promise<void>;
   private timer: NodeJS.Timeout | undefined;
 
   constructor(
@@ -68,23 +102,82 @@ class Attachment {
     );
     this.ready = this.connection.ready
       .then(async () => {
-        // `thread/resume` loads a saved thread from disk when it is not running.
-        // Opening a task must never do that: only a thread the daemon already
-        // has loaded can be attached to.
-        if (!(await loadedThreadIds(this.connection)).includes(id)) throw stale();
-        if (!(await readTask(this.connection, id))) throw stale();
-        const { thread } = await this.connection.call<{ thread: Fields }>('thread/resume', {
-          threadId: id,
-          excludeTurns: true,
-        });
-        if (thread.id !== id) throw stale();
-        this.legacyHistory = thread.historyMode === 'legacy';
+        if ((await loadedThreadIds(this.connection)).includes(id)) {
+          const task = await readTask(this.connection, id);
+          if (!task || task.unloaded) throw stale();
+          await this.subscribe();
+        } else {
+          const { task, legacy } = await storedThread(this.connection, id);
+          if (!task.unloaded) throw stale();
+          this.stored = true;
+          this.legacyHistory = legacy;
+        }
       })
       .catch((error) => {
         this.connection.close();
         throw error;
       });
     this.touch();
+  }
+
+  private async subscribe() {
+    const { thread } = await this.connection.call<{ thread: Fields }>('thread/resume', {
+      threadId: this.id, excludeTurns: true,
+    });
+    if (thread.id !== this.id) {
+      this.connection.close();
+      throw stale();
+    }
+    this.stored = false;
+    this.legacyHistory = thread.historyMode === 'legacy';
+    this.token = randomUUID();
+  }
+
+  private async currentTask() {
+    const stored = this.stored;
+    const task = stored
+      ? (await storedThread(this.connection, this.id)).task
+      : await readTask(this.connection, this.id);
+    if (stored !== this.stored) throw stale();
+    if (!task || !!task.unloaded !== stored) {
+      this.connection.close();
+      throw stale();
+    }
+    return task;
+  }
+
+  send(text: string, expectedTurnId: unknown, expectedLastTurnId: unknown) {
+    if (this.sending) throw stale();
+    this.sending = this.sendMessage(text, expectedTurnId, expectedLastTurnId).finally(() => {
+      this.sending = undefined;
+    });
+    return this.sending;
+  }
+
+  private async latestTurn() {
+    const turns = await this.connection.call<{ data: { id: string; status: string }[] }>('thread/turns/list', {
+      threadId: this.id, limit: 1, sortDirection: 'desc', itemsView: 'notLoaded',
+    });
+    return turns.data[0];
+  }
+
+  private async sendMessage(text: string, expectedTurnId: unknown, expectedLastTurnId: unknown) {
+    let task = await this.currentTask();
+    if (this.stored) {
+      if (expectedTurnId !== null || expectedLastTurnId === undefined) throw stale();
+      await this.subscribe();
+      task = await this.currentTask();
+      // Another client may have run a whole turn since the phone read this conversation.
+      if (task.status !== 'READY' || ((await this.latestTurn())?.id ?? null) !== expectedLastTurnId) throw stale();
+    }
+    const params = { threadId: this.id, input: [{ type: 'text', text }] };
+    if (task.status === 'RUN' || task.status === 'WAIT') {
+      if (typeof expectedTurnId !== 'string' || !expectedTurnId) throw stale();
+      await this.connection.call('turn/steer', { ...params, expectedTurnId });
+    } else {
+      if (task.status !== 'READY' || expectedTurnId !== null) throw stale();
+      await this.connection.call('turn/start', params);
+    }
   }
 
   touch() {
@@ -176,23 +269,25 @@ class Attachment {
     return { messages, nextCursor: page.nextCursor };
   }
 
+  async older(cursor: string) {
+    if (this.stored) await this.currentTask();
+    return this.page(cursor);
+  }
+
   async detail(): Promise<TaskDetail> {
-    const [task, page] = await Promise.all([readTask(this.connection, this.id), this.page(null)]);
-    if (!task) throw stale();
-    let activeTurnId: string | null = null;
-    if (task.status === 'RUN' || task.status === 'WAIT') {
-      const turns = await this.connection.call<{ data: { id: string; status: string }[] }>('thread/turns/list', {
-        threadId: this.id,
-        limit: 1,
-        sortDirection: 'desc',
-        itemsView: 'notLoaded',
-      });
-      activeTurnId = turns.data.find((turn) => turn.status === 'inProgress')?.id ?? null;
-    }
+    await this.sending?.catch(() => {});
+    const token = this.token;
+    const task = await this.currentTask();
+    const [page, latest] = await Promise.all([
+      this.page(null),
+      task.unloaded || task.status === 'RUN' || task.status === 'WAIT' ? this.latestTurn() : undefined,
+    ]);
+    if (token !== this.token) throw stale();
     return {
       ...page,
       task,
-      activeTurnId,
+      activeTurnId: latest?.status === 'inProgress' && !task.unloaded ? latest.id : null,
+      lastStoredTurnId: task.unloaded ? latest?.id ?? null : undefined,
       attachment: this.token,
       prompts: [...this.pending.values()].map((p) => p.prompt),
     };
@@ -242,6 +337,22 @@ export class CodexTasks {
     return this.listing;
   }
 
+  async catalog(cursor: string | null): Promise<CodexCatalogPage> {
+    const connection = new CodexConnection(this.socket, () => {}, () => {});
+    try {
+      await connection.ready;
+      const [page, projects] = await Promise.all([
+        connection.call<ThreadPage>('thread/list', { ...catalogScope, sortKey: 'updated_at', limit: 40, cursor }),
+        cursor ? {} : projectNames(connection),
+      ]);
+      const tasks = page.data.filter(row => isCodexThreadId(String(row.id))).map(taskSummary)
+        .filter((task): task is CodexTask => task !== null);
+      return { tasks, projects, nextCursor: page.nextCursor };
+    } finally {
+      connection.close();
+    }
+  }
+
   private async fetchList() {
     const connection = new CodexConnection(
       this.socket,
@@ -262,7 +373,7 @@ export class CodexTasks {
             }),
           ),
         );
-        for (const row of rows) if (row) tasks.push(row);
+        for (const row of rows) if (row && !row.unloaded) tasks.push(row);
       }
       return tasks.sort((a, b) => b.updatedAt - a.updatedAt);
     } finally {
@@ -294,24 +405,14 @@ export class CodexTasks {
   }
 
   page(id: string, token: unknown, cursor: string) {
-    return this.selected(id, token).page(cursor);
+    return this.selected(id, token).older(cursor);
   }
   answer(id: string, attachment: unknown, prompt: string, answer: unknown) {
     return this.selected(id, attachment).answer(prompt, answer);
   }
-  async send(id: string, attachment: unknown, text: unknown, expectedTurnId: unknown) {
+  async send(id: string, attachment: unknown, text: unknown, expectedTurnId: unknown, expectedLastTurnId: unknown) {
     if (typeof text !== 'string' || !text.trim() || text.length > 16000) throw badInput();
-    const { connection } = this.selected(id, attachment);
-    const task = await readTask(connection, id);
-    if (!task) throw stale();
-    const params = { threadId: id, input: [{ type: 'text', text }] };
-    if (task.status === 'RUN' || task.status === 'WAIT') {
-      if (typeof expectedTurnId !== 'string' || !expectedTurnId) throw stale();
-      await connection.call('turn/steer', { ...params, expectedTurnId });
-    } else {
-      if (task.status !== 'READY' || expectedTurnId !== null) throw stale();
-      await connection.call('turn/start', params);
-    }
+    await this.selected(id, attachment).send(text, expectedTurnId, expectedLastTurnId);
   }
 
   close() {

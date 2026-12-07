@@ -4,7 +4,7 @@ import test from 'node:test';
 import type { CodexTask } from '../../shared/codex-tasks';
 import type { DodoSession } from '../types/dodo';
 
-import { getSessionList } from './sessionList';
+import { getSessionList, groupCodexTasks, mergeCodexTasks } from './sessionList';
 
 const pane: DodoSession = {
   id: 'pane1', provider: 'codex', title: 'Codex CLI', projectPath: '/work', branch: 'main', status: 'WAIT',
@@ -48,4 +48,20 @@ test('search and status filters apply to the selected tab', () => {
   assert.deepEqual(codex.visibleTasks, [task]);
   assert.deepEqual(getSessionList('codex', panes, [task], 'READY', 'review').visibleTasks, []);
   assert.deepEqual(getSessionList('codex', panes, [task], 'all', 'desk').visibleTasks, []);
+});
+
+test('project assignment groups worktrees and preserves distinct fallback directories', () => {
+  const rows = [
+    { ...task, id: 'a', projectId: 'p', cwd: '/one/app' },
+    { ...task, id: 'b', projectId: 'p', cwd: '/trees/worktree' },
+    { ...task, id: 'c', cwd: '/two/app' },
+    { ...task, id: 'd', cwd: '/three/app' },
+  ];
+  const projects = { p: 'App' };
+  const tasks = mergeCodexTasks([rows[1]], { tasks: rows, projects, nextCursor: null });
+  assert.deepEqual(tasks.map(row => row.id), ['b', 'a', 'c', 'd']);
+  assert.deepEqual(groupCodexTasks(tasks, projects).map(g => [g.title, g.tasks.length]), [
+    ['App', 2], ['/two/app', 1], ['/three/app', 1],
+  ]);
+  assert.equal(getSessionList('codex', [], tasks, 'all', 'app', projects).visibleTasks.length, 4);
 });

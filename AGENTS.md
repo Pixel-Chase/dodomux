@@ -26,7 +26,7 @@ DodoMux is derived from [devswha/chatmux](https://github.com/devswha/chatmux) (s
 
 ## Safety invariants
 
-- Shared Codex task views select a loaded app-server thread directly. Bind decisions to the live connection and pending request. A thread does not establish tmux pane identity.
+- Shared Codex task views select the exact app-server thread. Saved conversations are read without resuming; explicit input may resume that same eligible thread. Bind decisions to the live connection and pending request. A thread does not establish tmux pane identity.
 - A matching working directory never authorizes input, termination, or another destructive action.
 - Revalidate the exact tmux pane identity (socket, session, window, pane) and the agent's process generation (pid + start time) at the action boundary. Fail closed when identity is stale or uncertain.
 - Show a pane's conversation only from a process-bound transcript binding (runtime receipt, resume id, open file). Nothing is guessed from a working directory or a time window: a pane without that evidence has no conversation.

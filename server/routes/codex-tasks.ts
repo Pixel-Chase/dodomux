@@ -16,6 +16,14 @@ export function createCodexTaskRouter(tasks: CodexTasks) {
   router.get('/', async (_req, res) => {
     res.json({ tasks: await tasks.list() });
   });
+  router.get('/catalog', async (req, res) => {
+    const cursor = req.query.cursor;
+    if (cursor !== undefined && (typeof cursor !== 'string' || !cursor || cursor.length > 4096)) {
+      res.sendStatus(400);
+      return;
+    }
+    res.json(await tasks.catalog(cursor ?? null));
+  });
   router.get('/:id', async (req, res) => {
     res.json(await tasks.detail(req.params.id));
   });
@@ -28,7 +36,7 @@ export function createCodexTaskRouter(tasks: CodexTasks) {
     res.json(await tasks.page(req.params.id, attachment, cursor));
   });
   router.post('/:id/messages', async (req, res) => {
-    await tasks.send(req.params.id, req.body?.attachment, req.body?.text, req.body?.expectedTurnId);
+    await tasks.send(req.params.id, req.body?.attachment, req.body?.text, req.body?.expectedTurnId, req.body?.lastStoredTurnId);
     res.sendStatus(204);
   });
   router.post('/:id/prompts/:prompt', async (req, res) => {

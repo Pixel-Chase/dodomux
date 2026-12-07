@@ -1,4 +1,4 @@
-import type { CodexTask } from '../../shared/codex-tasks';
+import type { CodexCatalogPage, CodexTask } from '../../shared/codex-tasks';
 import type { DodoSession, SessionStatus } from '../types/dodo';
 
 export type SessionListFilter = 'all' | Exclude<SessionStatus, 'ERROR'>;
@@ -11,6 +11,7 @@ export function getSessionList(
   tasks: CodexTask[] | undefined,
   filter: SessionListFilter,
   query: string,
+  projects: Record<string, string> = {},
 ) {
   const availableTasks = section === 'codex' ? tasks ?? [] : [];
   const panes = section === 'list' ? sessions : [];
@@ -30,6 +31,31 @@ export function getSessionList(
   return {
     counts,
     visiblePanes: panes.filter(matchesPane),
-    visibleTasks: availableTasks.filter(t => matches(t.status, [t.title, t.cwd])),
+    visibleTasks: availableTasks.filter(t => matches(t.status, [t.title, t.cwd, t.projectId && projects[t.projectId]])),
   };
+}
+
+export function mergeCodexTasks(live: CodexTask[], catalog: CodexCatalogPage | null) {
+  const byId = new Map<string, CodexTask>();
+  for (const task of catalog?.tasks ?? []) {
+    byId.set(task.id, { ...task, unloaded: true, status: 'READY' });
+  }
+  for (const task of live) byId.set(task.id, task);
+  const priority = (task: CodexTask) => task.status === 'WAIT' ? 0 : task.status === 'RUN' ? 1 : 2;
+  return [...byId.values()].sort((a, b) => priority(a) - priority(b) || b.updatedAt - a.updatedAt);
+}
+
+export function groupCodexTasks(tasks: CodexTask[], projects: Record<string, string>) {
+  const groups = new Map<string, { key: string; title: string; tasks: CodexTask[] }>();
+  for (const task of tasks) {
+    const key = task.projectId ? 'project:' + task.projectId : 'cwd:' + task.cwd;
+    let group = groups.get(key);
+    if (!group) {
+      const title = task.projectId ? projects[task.projectId] || task.projectId : task.cwd;
+      group = { key, title, tasks: [] };
+      groups.set(key, group);
+    }
+    group.tasks.push(task);
+  }
+  return [...groups.values()];
 }

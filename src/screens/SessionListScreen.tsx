@@ -10,6 +10,7 @@ import { PwaInstallBanner } from '../components/PwaBanners';
 import { StatusAlertBanner } from '../components/StatusAlertBanner';
 import { StatusBadge } from '../components/StatusBadge';
 import { SwipeableSessionCard } from '../components/SwipeableSessionCard';
+import { useCodexCatalog } from '../hooks/useCodexCatalog';
 import { useCodexResource } from '../hooks/useCodexResource';
 import type { SocketConnectionState } from '../hooks/useDodoSocket';
 import type { SessionWatchEntry } from '../hooks/useSessionNotificationWatch';
@@ -17,7 +18,7 @@ import { useI18n } from '../i18n/useI18n';
 import type { DodoSession } from '../types/dodo';
 import { paneView, type SessionView } from '../utils/appRoute';
 import { formatRelativeTime } from '../utils/relativeTime';
-import { getSessionList, type ListSection, type SessionListFilter as Filter } from '../utils/sessionList';
+import { getSessionList, groupCodexTasks, mergeCodexTasks, type ListSection, type SessionListFilter as Filter } from '../utils/sessionList';
 
 const FILTERS: readonly Filter[] = ['all', 'WAIT', 'RUN', 'READY'];
 
@@ -315,7 +316,7 @@ const CodexTaskCard: React.FC<{ task: CodexTask; onOpen: () => void }> = ({ task
         </div>
         <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] ${statusPill}`}>
           {task.status === 'RUN' && <span className="size-1.5 animate-pulse rounded-full bg-mint-strong" aria-hidden="true" />}
-          <span>{t(`status.${task.status}`)}</span>
+          <span>{task.unloaded ? t('task.saved') : t(`status.${task.status}`)}</span>
         </span>
       </div>
       <div className="mt-3.5 flex items-center justify-between border-t border-[#334155]/60 pt-3 text-xs text-[#94a3b8]">
@@ -365,9 +366,11 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
   const { t } = useI18n();
   const isCodex = section === 'codex';
   const taskList = useCodexResource<{ tasks: CodexTask[] }>(isCodex ? '/api/dodo/codex-tasks' : null, 6000);
-  const tasks = taskList.error === null ? taskList.data?.tasks : undefined;
-  const refresh = isCodex ? taskList.refresh : onRefresh;
-  const loading = isCodex ? !taskList.data && taskList.error === null : !sessionsLoaded;
+  const catalog = useCodexCatalog(isCodex);
+  const tasks = useMemo(() => taskList.error === null && taskList.data
+    ? mergeCodexTasks(taskList.data.tasks, catalog.page) : undefined, [taskList.data, taskList.error, catalog.page]);
+  const refresh = isCodex ? () => Promise.all([taskList.refresh(), catalog.load(null)]) : onRefresh;
+  const loading = isCodex ? (!taskList.data || (!catalog.page && catalog.loading)) && taskList.error === null : !sessionsLoaded;
   const offline = isCodex && taskList.error !== null;
   const [filter, setFilter] = useState<Filter>(() =>
     typeof window !== 'undefined' ? parseInitialFilter(window.location.search) : 'all',
@@ -426,9 +429,10 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
   };
 
   const { counts, visiblePanes, visibleTasks } = useMemo(
-    () => getSessionList(section, sessions, tasks, filter, query),
-    [section, sessions, tasks, filter, query],
+    () => getSessionList(section, sessions, tasks, filter, query, catalog.page?.projects),
+    [section, sessions, tasks, filter, query, catalog.page?.projects],
   );
+  const groups = useMemo(() => groupCodexTasks(visibleTasks, catalog.page?.projects ?? {}), [visibleTasks, catalog.page?.projects]);
   const emptyText = isCodex
     ? t(tasks?.length ? 'task.emptyFiltered' : 'task.empty')
     : t(sessions.length ? 'list.emptyFiltered' : tmuxRuntime === 'unavailable' ? 'list.emptyNoTmux' : 'list.emptyNone');
@@ -620,13 +624,18 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
           />
 
           {visibleTasks.length > 0 ? (
-            <ul className="space-y-3">
-              {visibleTasks.map((task) => (
-                <li key={task.id}>
-                  <CodexTaskCard task={task} onOpen={() => onOpenTask(task.id)} />
-                </li>
-              ))}
-            </ul>
+            groups.map(group => (
+              <section key={group.key} className="space-y-2">
+                <h2 className="px-1 text-sm font-semibold break-all text-body">
+                  {group.title || t('task.noProject')}
+                </h2>
+                <ul className="space-y-3">
+                  {group.tasks.map(task => (
+                    <li key={task.id}><CodexTaskCard task={task} onOpen={() => onOpenTask(task.id)} /></li>
+                  ))}
+                </ul>
+              </section>
+            ))
           ) : (
             <div className="space-y-2 py-12 text-center" role="status">
               <MaterialIcon name="inbox" size={36} className="text-[#64748b]" />
@@ -640,6 +649,15 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
                   {t('task.openTerminals')}
                 </button>
               )}
+            </div>
+          )}
+          {(catalog.failure || catalog.page?.nextCursor) && (
+            <div className="text-center">
+              {catalog.failure && <p role="alert" className="text-sm text-pending">{t('task.catalogError')}</p>}
+              <button type="button" className="min-h-11 px-4 text-sm font-semibold text-mint-strong"
+                disabled={catalog.loading} onClick={() => void catalog.load(catalog.failure ? catalog.failure.cursor : catalog.page?.nextCursor ?? null)}>
+                {t(catalog.failure ? 'boot.retry' : 'task.more')}
+              </button>
             </div>
           )}
         </main>

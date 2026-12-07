@@ -8,15 +8,17 @@ nothing here discovers, binds or controls a pane. Pane sessions stay in
 | File | Role |
 | --- | --- |
 | `connection.ts` | One JSON-RPC WebSocket over the daemon's control socket; maps failures to `CODEX_OFFLINE` (503), `CODEX_UNSUPPORTED` (502), `CODEX_FAILED` (502) and `CODEX_STALE` (409) |
-| `index.ts` | `CodexTasks`: the loaded-task list, and one `Attachment` (a subscribed connection) per open task |
+| `index.ts` | `CodexTasks`: the live list, saved catalog, and one connection per open task |
 | `presentation.ts` | Thread → task summary, item → message, server request → prompt, answer → response |
 | `../../routes/codex-tasks.ts` | `/api/dodo/codex-tasks` |
 
 ## Rules
 
-- Only a thread the daemon has **already loaded** can be opened. `thread/resume`
-  loads a saved thread from disk, so an attachment checks `thread/loaded/list`
-  first; a read never loads, archives or starts anything.
+- The catalog pages non-archived interactive threads visible to the current account.
+  Group by the daemon's project assignment, falling back to the full working directory.
+  Reading a saved thread leaves it unloaded. Sending from that view revalidates its
+  catalog membership, resumes the selected thread ID and checks its live state
+  before starting a turn. A changed active turn requires a fresh decision.
 - Every write names the attachment token it was shown with. A reconnect mints a
   new token, so a stale screen gets `409` instead of acting on a new connection.
 - Input to a running turn goes through `turn/steer` with the turn id the phone
