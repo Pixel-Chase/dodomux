@@ -1,0 +1,53 @@
+name: Guard manual releases
+
+# Releases come only from "Release DodoMux Server" (release.yml), which
+# publishes with GITHUB_TOKEN. GitHub starts no workflow for an event that
+# token causes, so this runs only for a release published some other way: the
+# web page, or the API with a personal token. Such a release has no verified
+# server archive, yet it would become "Latest" and break install.sh and
+# `dodo update`. It is turned back into a draft; nothing is deleted.
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dodomux-release-guard-${{ github.event.release.id }}
+  cancel-in-progress: false
+
+jobs:
+  demote:
+    name: Turn a manual release back into a draft
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Demote the release to a draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ github.event.release.id }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_AUTHOR: ${{ github.event.release.author.login }}
+        run: |
+          set -euo pipefail
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" -F draft=true > /dev/null
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" --jq '.draft')" != "true" ]; then
+            echo "::error title=Manual release not demoted::$RELEASE_TAG is still published; delete it by hand." >&2
+            exit 1
+          fi
+          echo "::warning title=Manual release demoted::$RELEASE_TAG by $RELEASE_AUTHOR was turned back into a draft. Releases are published only by the Release DodoMux Server workflow."
+          {
+            echo "## $RELEASE_TAG was turned back into a draft"
+            echo
+            echo "It was published by \`$RELEASE_AUTHOR\` outside the **Release DodoMux Server** workflow, so it has no verified server archive. Left published, it would be the latest release and \`install.sh\` and \`dodo update\` would fail to download it."
+            echo
+            echo "To publish this version:"
+            echo
+            echo "1. Delete the draft and its tag: \`gh release delete $RELEASE_TAG --cleanup-tag --yes\`"
+            echo "2. Make sure \`package.json\` on \`main\` has the version (\`npm version X.Y.Z --no-git-tag-version\` in a PR)."
+            echo "3. Run the workflow: \`gh workflow run \"Release DodoMux Server\" --ref main\`"
+          } >> "$GITHUB_STEP_SUMMARY"
