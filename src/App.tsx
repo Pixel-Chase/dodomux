@@ -23,7 +23,7 @@ import type {
   SessionDetailResponse,
   TranscriptTurn,
 } from './types/dodo';
-import { parseRoute, routeUrl, type AppRoute } from './utils/appRoute';
+import { pairCodeFromSearch, parseRoute, routeUrl, urlWithoutPairCode, type AppRoute } from './utils/appRoute';
 import { clearAllComposerDrafts } from './utils/composerDraftStore';
 import { apiFetch } from './utils/dodoApi';
 import { disablePush, enablePush, isPushActive } from './utils/pushSubscription';
@@ -140,10 +140,9 @@ export const App: React.FC = () => {
     sessions,
   });
 
-  const initialPairCode = useMemo(() => {
-    const params = new URLSearchParams(window.location.search);
-    return params.get('code');
-  }, []);
+  // A pairing link keeps the passkey screen open even for a signed-in browser,
+  // so it can add a passkey; once a passkey is added or used, the link is spent.
+  const [pairLinkCode, setPairLinkCode] = useState(() => pairCodeFromSearch(window.location.search));
 
   const refreshAuthStatus = useCallback(async () => {
     try {
@@ -154,6 +153,14 @@ export const App: React.FC = () => {
       setBootError(err instanceof Error ? err.message : tRef.current('boot.unreachable'));
     }
   }, []);
+
+  const handleAuthenticated = useCallback(async () => {
+    const { pathname, search, hash } = window.location;
+    const cleaned = urlWithoutPairCode(pathname, search, hash);
+    if (cleaned !== null) window.history.replaceState({}, '', cleaned);
+    setPairLinkCode(null);
+    await refreshAuthStatus();
+  }, [refreshAuthStatus]);
 
   useEffect(() => {
     void refreshAuthStatus();
@@ -573,20 +580,6 @@ export const App: React.FC = () => {
     }
   };
 
-  // Read-only tmux scrollback for the terminal's history view, addressed like
-  // input: only the pane and process the user chose are read.
-  const handleLoadTerminalHistory = async (): Promise<string> => {
-    if (!actionTarget) throw new Error(tRef.current('terminal.err.history'));
-    const res = await apiFetch<{ output: string }>(
-      `/api/dodo/sessions/${encodeURIComponent(actionTarget.id)}/history`,
-      {
-        method: 'POST',
-        body: JSON.stringify({ tmux: actionTarget.tmux, generation: actionTarget.generation }),
-      },
-    );
-    return typeof res.output === 'string' ? res.output : '';
-  };
-
   const openAliasDialog = (session: DodoSession, target?: SelectedTarget | null) => {
     setAliasError(null);
     setAliasDialog({ session, target: target ?? snapshotTarget(session) });
@@ -803,12 +796,12 @@ export const App: React.FC = () => {
     );
   }
 
-  if (!authStatus.isAuthenticated || initialPairCode) {
+  if (!authStatus.isAuthenticated || pairLinkCode) {
     return (
       <PasskeyGate
         status={authStatus}
-        initialPairCode={initialPairCode}
-        onAuthenticated={refreshAuthStatus}
+        initialPairCode={pairLinkCode}
+        onAuthenticated={handleAuthenticated}
       />
     );
   }
@@ -880,7 +873,6 @@ export const App: React.FC = () => {
           onSubmitCustomAnswer={handleSubmitCustomAnswer}
           cliOutput={cliOutput}
           onRawInput={handleRawInput}
-          onLoadTerminalHistory={handleLoadTerminalHistory}
         />
       )}
 

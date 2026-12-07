@@ -48,8 +48,6 @@ type SessionScreenProps = {
   onSubmitCustomAnswer: (message: string) => Promise<void>;
   cliOutput: string;
   onRawInput: (input: RawTerminalInput) => Promise<void>;
-  /** The pane's tmux scrollback for the terminal's read-only history view. */
-  onLoadTerminalHistory: () => Promise<string>;
 };
 
 const TONE_STYLES: Record<TerminalHeaderMeta['tone'], { dot: string; text: string }> = {
@@ -344,7 +342,6 @@ export const SessionScreen: React.FC<SessionScreenProps> = (props) => {
             busy={props.busyAction}
             actionError={props.actionError}
             onSendInput={props.onRawInput}
-            onLoadHistory={props.onLoadTerminalHistory}
             onChooseAgainProcess={props.onChooseAgainProcess}
             onMetaChange={setTerminalMeta}
           />

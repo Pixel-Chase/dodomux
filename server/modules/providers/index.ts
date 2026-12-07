@@ -44,7 +44,6 @@ export {
 export {
   assertTmuxPaneIdentity,
   captureTmuxPane,
-  captureTmuxPaneHistory,
   killTmuxPane,
   killTmuxSession,
   readTmuxPaneIdentity,

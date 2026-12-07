@@ -66,7 +66,10 @@ policy reports sustained failure after 30 failed ticks. Healthy-socket display
 updates and fresh agent actions can therefore be delayed until every configured
 socket is readable again. Missing sockets are not reported as confirmed session
 termination. A successful empty capture is different: normal missing-row grace
-can remove old rows.
+can remove old rows. A socket whose tmux server is not running (the file is
+still there, but tmux reports `no server running` because nothing listens on
+it, as after its last session is closed) is such an empty capture, in both the
+unqualified and the explicit selection.
 
 Retained rows cannot authorize fresh actions or mint new shell/SSH attach
 capabilities. Actions recheck exact inventory membership and current socket

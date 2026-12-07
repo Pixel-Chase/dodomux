@@ -10,10 +10,12 @@ import {
 } from '@/modules/providers/services/external-cli-sessions.service.js';
 import {
   captureHostDiscoveryPanes,
+  captureHostDiscoverySnapshot,
   createHostDiscoverySnapshotSource,
   hostDiscoverySnapshotSource,
   parseHostDiscoveryPanes,
   parseHostDiscoveryProcesses,
+  TmuxServerNotRunningError,
 } from '@/modules/providers/services/host-discovery-snapshot.service.js';
 import {
   resetHostCommandCounters,
@@ -375,6 +377,27 @@ test('partial socket failure preserves unrelated fresh evidence but refuses aggr
   assert.deepEqual(await external.getExternalCliSessionsFresh(), [], 'failed aggregates cannot authorize retained targets');
   const display = createExternalCliSessionDiscovery({ hostSnapshot: async () => ({ ...result, processes: [] }) });
   assert.equal((await display.getExternalCliSessionsDetailed()).ok, false);
+});
+
+test('a socket whose tmux server is not running is a confirmed empty capture', async () => {
+  const explicit = await captureHostDiscoveryPanes(async (_command, args) => {
+    if (args[1] === '/tmp/two.sock') throw new TmuxServerNotRunningError();
+    return socketOutput(args[1]);
+  }, Date.now, { env: EXPLICIT_ENV, socketInspector });
+  assert.equal(explicit.ok, true);
+  assert.deepEqual(explicit.panes.map((pane) => pane.tmux.socketPath), ['/tmp/one.sock']);
+  assert.deepEqual(explicit.sockets?.map(({ ok, panes }) => ({ ok, count: panes.length })), [
+    { ok: true, count: 1 }, { ok: true, count: 0 },
+  ]);
+
+  const unqualified = await captureHostDiscoverySnapshot(async (command) => {
+    if (command === 'tmux') throw new TmuxServerNotRunningError();
+    return PS_OUTPUT;
+  }, Date.now, { env: {} });
+  assert.equal(unqualified.ok, true);
+  assert.deepEqual(unqualified.panes, []);
+  const external = createExternalCliSessionDiscovery({ freshHostSnapshot: async () => unqualified });
+  assert.deepEqual(await external.getExternalCliSessionsDetailedFresh(), { ok: true, sessions: [] });
 });
 
 test('wrong reported socket, replaced socket, malformed output and owner inspection failure are unavailable', async () => {
