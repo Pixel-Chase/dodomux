@@ -9,8 +9,7 @@ import type { SessionWatchEntry } from '../hooks/useSessionNotificationWatch';
 import { useVisualViewportHeight } from '../hooks/useVisualViewportHeight';
 import { useI18n } from '../i18n/useI18n';
 import type { DodoSession, DodoSkillItem, RawTerminalKey, SendTurnInput, SessionStatus, TranscriptTurn } from '../types/dodo';
-
-export type SessionView = 'conversation' | 'terminal';
+import { paneView, type SessionView } from '../utils/appRoute';
 
 type SessionScreenProps = {
   /** The session being shown; null when it is not in the list (ended, or a stale link). */
@@ -21,7 +20,7 @@ type SessionScreenProps = {
   /** `replaced`: the pane now runs another agent process than the one the user opened. */
   selection: 'none' | 'current' | 'replaced';
   lineageSafe: boolean;
-  view: SessionView;
+  view?: SessionView;
   onViewChange: (view: SessionView) => void;
   onBack: () => void;
   onChooseAgainProcess: () => void;
@@ -94,7 +93,8 @@ const PowerOffSvg: React.FC = () => (
 export const SessionScreen: React.FC<SessionScreenProps> = (props) => {
   const { t } = useI18n();
   const { session, view, onViewChange, onBack } = props;
-  const inTerminal = view === 'terminal';
+  const { view: effectiveView, hasConversation } = paneView(session, view);
+  const inTerminal = effectiveView === 'terminal';
   const [terminalMeta, setTerminalMeta] = useState<TerminalHeaderMeta | null>(null);
   const visualViewportHeight = useVisualViewportHeight();
   const rootHeightStyle = visualViewportHeight ? { height: `${visualViewportHeight}px` } : undefined;
@@ -110,10 +110,7 @@ export const SessionScreen: React.FC<SessionScreenProps> = (props) => {
       compact={inTerminal}
       left={
         <div className="flex min-w-0 items-center gap-2.5">
-          <BackButton
-            onClick={inTerminal ? () => onViewChange('conversation') : onBack}
-            label={inTerminal ? t('session.backToChat') : t('session.back')}
-          />
+          <BackButton onClick={onBack} label={t('session.back')} />
           {session && (
             <div className="flex min-w-0 items-center gap-2.5">
               <ProviderIcon
@@ -178,14 +175,16 @@ export const SessionScreen: React.FC<SessionScreenProps> = (props) => {
                   {terminalMeta.copyMode && <span>{t('terminal.backToLive')}</span>}
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => onViewChange('conversation')}
-                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-surface px-3 text-xs font-semibold whitespace-nowrap text-ink transition-all hover:bg-soft hover:text-mint active:scale-95"
-              >
-                <MaterialIcon name="chat" size={15} className="text-mint" />
-                <span>{t('session.tab.conversation')}</span>
-              </button>
+              {hasConversation && (
+                <button
+                  type="button"
+                  onClick={() => onViewChange('conversation')}
+                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-surface px-3 text-xs font-semibold whitespace-nowrap text-ink transition-all hover:bg-soft hover:text-mint active:scale-95"
+                >
+                  <MaterialIcon name="chat" size={15} className="text-mint" />
+                  <span>{t('session.tab.conversation')}</span>
+                </button>
+              )}
             </div>
           ) : (
             <div className="flex shrink-0 items-center gap-1.5">
@@ -347,7 +346,6 @@ export const SessionScreen: React.FC<SessionScreenProps> = (props) => {
           />
         ) : (
           <ConversationPane
-            onChooseSharedTask={onBack}
             key={session.conversationKey ?? session.id}
             session={session}
             messages={props.messages}

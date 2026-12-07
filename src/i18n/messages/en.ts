@@ -28,7 +28,7 @@ export const en = {
 
   // Navigation
   'nav.label': 'Main navigation',
-  'nav.sessions': 'Sessions',
+  'nav.terminals': 'Terminals',
   'nav.settings': 'Settings',
   'nav.status': 'Status',
   'nav.back': 'Back',
@@ -42,10 +42,12 @@ export const en = {
   'agent.codex': 'Codex',
 
   // Session list
-  'task.group': 'Shared Codex tasks',
-  'task.codexTerminals': 'Codex terminals ({count})',
-  'task.terminals': 'tmux panes',
+  'task.search': 'Search tasks or directories…',
+  'task.empty': 'No tasks are loaded. Open a task in a Codex client connected to this server.',
+  'task.emptyFiltered': 'No matching tasks',
+  'task.back': 'Back to Codex tasks',
   'task.title': 'Codex task',
+  'task.openTerminals': 'Open terminals',
   'task.offline': 'Codex shared server is unavailable.',
   'task.gone': 'This task is no longer loaded. Return to the task list.',
   'task.unsupported': 'Handle this request in the original Codex client.',
@@ -117,8 +119,7 @@ export const en = {
   'list.alert.open': 'Open the status page',
 
   // Session screen
-  'session.back': 'Back to sessions',
-  'session.backToChat': 'Back to conversation',
+  'session.back': 'Back to terminals',
   'session.tab.conversation': 'Chat',
   'session.rawTerminal': 'Terminal',
   'session.gone': 'This session is no longer running, or the link is out of date.',
@@ -308,7 +309,7 @@ export const en = {
   'new.runtime.standalone': 'Standalone',
   'new.runtime.shared': 'Use the Codex default runtime',
   'new.runtime.standaloneHelp': 'Runs independently when supported so the phone can follow the conversation.',
-  'new.runtime.sharedHelp': 'Open the task under Shared Codex tasks, or open its pane under Codex terminals.',
+  'new.runtime.sharedHelp': 'Continue the task in Codex or open its tmux pane in Terminals.',
   'close.mode.codexTitle': 'Exit the Codex frontend',
   'close.mode.codexBody': 'Keeps the tmux terminal open. Work on the shared server may continue.',
   'new.fullAccess.title': 'Skip permission prompts',

@@ -154,7 +154,7 @@ export function CodexTaskScreen({ id, back }: { id: string; back: () => void }) 
         compact
         left={
           <div className="flex min-w-0 items-center gap-3">
-            <BackButton onClick={back} />
+            <BackButton onClick={back} label={t('task.back')} />
             <h1 className="truncate font-semibold text-ink">{data?.task.title || t('task.title')}</h1>
           </div>
         }

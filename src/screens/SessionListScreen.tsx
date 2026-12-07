@@ -15,8 +15,9 @@ import type { SocketConnectionState } from '../hooks/useDodoSocket';
 import type { SessionWatchEntry } from '../hooks/useSessionNotificationWatch';
 import { useI18n } from '../i18n/useI18n';
 import type { DodoSession, ProviderKind } from '../types/dodo';
+import { paneView, type SessionView } from '../utils/appRoute';
 import { formatRelativeTime } from '../utils/relativeTime';
-import { getSessionList, type SessionListFilter as Filter } from '../utils/sessionList';
+import { getSessionList, type ListSection, type SessionListFilter as Filter } from '../utils/sessionList';
 
 const FILTERS: readonly Filter[] = ['all', 'WAIT', 'RUN', 'READY'];
 const PROVIDERS: readonly ProviderKind[] = ['claude', 'codex'];
@@ -30,6 +31,8 @@ function parseInitialFilter(search: string): Filter {
 }
 
 type SessionListScreenProps = {
+  section: ListSection;
+  sessionsLoaded: boolean;
   sessions: DodoSession[];
   tmuxRuntime: 'host' | 'unavailable';
   /** tmux could not be read: the list shown is the last known one, not a verdict. */
@@ -45,9 +48,9 @@ type SessionListScreenProps = {
   watchBySessionId?: Record<string, SessionWatchEntry>;
   globalNotificationsPaused?: boolean;
   onToggleSessionWatch?: (sessionId: string) => void;
-  onRefresh?: () => Promise<void> | void;
+  onRefresh: () => Promise<void>;
   onOpenTask: (id: string) => void;
-  onOpenSession: (id: string, view: 'conversation' | 'terminal') => void;
+  onOpenSession: (id: string, view: SessionView) => void;
   onEditAlias?: (session: DodoSession) => void;
   onRequestCloseSession?: (session: DodoSession) => void;
   onNewSession: () => void;
@@ -266,6 +269,8 @@ const SessionCard: React.FC<{
 };
 
 export const SessionListScreen: React.FC<SessionListScreenProps> = ({
+  section,
+  sessionsLoaded,
   sessions,
   tmuxRuntime,
   discoveryUnknown,
@@ -288,8 +293,12 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
   onNavigate,
 }) => {
   const { t, locale } = useI18n();
-  const taskList = useCodexResource<{ tasks: CodexTask[] }>('/api/dodo/codex-tasks', 6000);
-  const tasks = taskList.data?.tasks;
+  const isCodex = section === 'codex';
+  const taskList = useCodexResource<{ tasks: CodexTask[] }>(isCodex ? '/api/dodo/codex-tasks' : null, 6000);
+  const tasks = taskList.error === null ? taskList.data?.tasks : undefined;
+  const refresh = isCodex ? taskList.refresh : onRefresh;
+  const loading = isCodex ? !taskList.data && taskList.error === null : !sessionsLoaded;
+  const offline = isCodex && taskList.error !== null;
   const [filter, setFilter] = useState<Filter>(() =>
     typeof window !== 'undefined' ? parseInitialFilter(window.location.search) : 'all',
   );
@@ -303,7 +312,7 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
   const PULL_TRIGGER_PX = 64;
 
   const onMainTouchStart = (event: React.TouchEvent) => {
-    if (!onRefresh || refreshing || event.touches.length !== 1) return;
+    if (refreshing || event.touches.length !== 1) return;
     if (window.scrollY > 2) return;
     const touch = event.touches[0];
     pullGestureRef.current = { startX: touch.clientX, startY: touch.clientY, active: false };
@@ -335,28 +344,27 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
       setPullPx(0);
       return;
     }
-    const shouldRefresh = pullPx >= PULL_TRIGGER_PX && Boolean(onRefresh);
+    const shouldRefresh = pullPx >= PULL_TRIGGER_PX;
     setPullPx(0);
-    if (shouldRefresh && onRefresh) {
+    if (shouldRefresh) {
       setRefreshing(true);
       try {
-        await Promise.all([onRefresh(), taskList.refresh()]);
+        await refresh();
       } finally {
         setRefreshing(false);
       }
     }
   };
 
-  const { counts, claudePanes, codexPanes, visibleTasks, terminalFallback } = useMemo(
-    () => getSessionList(sessions, tasks, taskList.error !== null, providerFilter, filter, query),
-    [sessions, tasks, taskList.error, providerFilter, filter, query],
+  const { counts, visiblePanes, visibleTasks } = useMemo(
+    () => getSessionList(section, sessions, tasks, providerFilter, filter, query),
+    [section, sessions, tasks, providerFilter, filter, query],
   );
-  const emptyText =
-    sessions.length > 0 || (!taskList.error && tasks?.length)
-      ? t('list.emptyFiltered')
-      : tmuxRuntime === 'unavailable'
-        ? t('list.emptyNoTmux')
-        : t('list.emptyNone');
+  const emptyText = isCodex
+    ? t(tasks?.length ? 'task.emptyFiltered' : 'task.empty')
+    : t(sessions.length ? 'list.emptyFiltered' : tmuxRuntime === 'unavailable' ? 'list.emptyNoTmux' : 'list.emptyNone');
+  const searchLabel = t(isCodex ? 'task.search' : 'list.search');
+  const taskConnection = offline ? 'offline' : loading ? 'reconnecting' : 'connected';
 
   const renderPane = (session: DodoSession) => {
     const isOpen = swipedSessionId === session.id;
@@ -376,7 +384,7 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
         onToggleSwipe={() => setSwipedSessionId((curr) => (curr === session.id ? null : session.id))}
         onOpen={() => {
           setSwipedSessionId(null);
-          onOpenSession(session.id, session.provider === 'codex' ? 'terminal' : 'conversation');
+          onOpenSession(session.id, paneView(session).view);
         }}
       />
     );
@@ -404,8 +412,13 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
   return (
     <div className="flex min-h-dvh flex-col bg-canvas">
       <AppHeader
-        left={<BrandMark subtitle={<ConnectionPill state={connectionState} variant="sub" onRefresh={onRefresh} />} />}
-        right={
+        left={
+          <BrandMark
+            suffix={t(isCodex ? 'agent.codex' : 'nav.terminals')}
+            subtitle={<ConnectionPill state={isCodex ? taskConnection : connectionState} variant="sub" onRefresh={refresh} />}
+          />
+        }
+        right={!isCodex && (
           <button
             type="button"
             onClick={onNewSession}
@@ -414,7 +427,7 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
             <MaterialIcon name="add" size={18} />
             <span>{t('list.newShort')}</span>
           </button>
-        }
+        )}
       />
 
       <main
@@ -442,7 +455,7 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
             </span>
           </div>
         )}
-        {discoveryUnknown && (
+        {!isCodex && discoveryUnknown && (
           <div role="status" className="rounded-2xl border-l-4 border-pending bg-surface px-4 py-3 text-sm text-pending">
             {t('list.unknown')}
           </div>
@@ -463,7 +476,7 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
 
         <section className="space-y-3.5">
           <div className="relative">
-            <label htmlFor="dodo-session-search" className="sr-only">{t('list.search')}</label>
+            <label htmlFor="dodo-session-search" className="sr-only">{searchLabel}</label>
             <MaterialIcon
               name="search"
               size={19}
@@ -474,7 +487,7 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
               type="search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder={t('list.search')}
+              placeholder={searchLabel}
               autoComplete="off"
               className="h-11 w-full rounded-2xl border-0 bg-surface pr-4 pl-11 text-sm text-ink placeholder:text-muted focus:ring-1 focus:ring-mint/60 focus:outline-hidden"
             />
@@ -499,8 +512,8 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
                 </button>
               );
             })}
-            <span className="mx-0.5 h-4 w-px shrink-0 bg-line/60" aria-hidden="true" />
-            {PROVIDERS.map((provider) => {
+            {!isCodex && <span className="mx-0.5 h-4 w-px shrink-0 bg-line/60" aria-hidden="true" />}
+            {!isCodex && PROVIDERS.map((provider) => {
               const selected = providerFilter === provider;
               return (
                 <button
@@ -531,48 +544,50 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
           onInstall={onInstallPwa}
         />
 
-        {taskList.error && providerFilter !== 'claude' && <p role="status" className="px-1 text-sm text-muted">{t('task.offline')}</p>}
-        {visibleTasks.length > 0 && <section className="space-y-3">
-          <h2 className="font-display text-sm font-semibold text-body">{t('task.group')}</h2>
-          <ul className="space-y-3">{visibleTasks.map(task => <li key={task.id}>
-            <button type="button" onClick={() => onOpenTask(task.id)}
-              className={`w-full rounded-2xl bg-surface p-4 text-left ${task.status === 'WAIT' ? 'border-l-4 border-pending' : ''}`}>
-              <div className="flex items-center gap-3"><ProviderIcon provider="codex" size={18} />
-                <span className="min-w-0 flex-1 truncate font-semibold text-ink">{task.title || t('task.title')}</span>
-                <StatusBadge status={task.status} /></div>
-              <p className="mt-2 truncate text-xs text-muted">{task.cwd}</p>
-              <p className="mt-2 flex justify-between text-xs text-muted"><span>{formatRelativeTime(new Date(task.updatedAt * 1000).toISOString(), locale)}</span>
-                <span className="font-mono">{task.id.slice(-8)}</span></p>
-            </button>
-          </li>)}</ul>
-        </section>}
-        {!claudePanes.length && !codexPanes.length && !visibleTasks.length && (
-          <div className="py-16 text-center">
-            <MaterialIcon name="terminal" size={36} className="mb-2 text-muted" />
-            <p className="text-sm text-muted">{emptyText}</p>
-          </div>
+        {visibleTasks.length > 0 && (
+          <ul className="space-y-3">
+            {visibleTasks.map(task => (
+              <li key={task.id}>
+                <button
+                  type="button"
+                  onClick={() => onOpenTask(task.id)}
+                  className={`w-full rounded-2xl bg-surface p-4 text-left ${task.status === 'WAIT' ? 'border-l-4 border-pending' : ''}`}
+                >
+                  <div className="flex items-center gap-3">
+                    <ProviderIcon provider="codex" size={18} />
+                    <span className="min-w-0 flex-1 truncate font-semibold text-ink">{task.title || t('task.title')}</span>
+                    <StatusBadge status={task.status} />
+                  </div>
+                  <p className="mt-2 truncate text-xs text-muted">{task.cwd}</p>
+                  <p className="mt-2 flex justify-between text-xs text-muted">
+                    <span>{formatRelativeTime(new Date(task.updatedAt * 1000).toISOString(), locale)}</span>
+                    <span className="font-mono">{task.id.slice(-8)}</span>
+                  </p>
+                </button>
+              </li>
+            ))}
+          </ul>
         )}
-        {claudePanes.length > 0 && (
+        {visiblePanes.length > 0 && (
           <section className="space-y-3">
-            <h2 className="font-display text-sm font-semibold text-body">{t('task.terminals')}</h2>
             {(onEditAlias || onRequestCloseSession) && <p className="px-1 text-[11px] text-muted">{t('list.swipeHint')}</p>}
-            <ul className="space-y-4">{claudePanes.map(renderPane)}</ul>
+            <ul className="space-y-4">{visiblePanes.map(renderPane)}</ul>
           </section>
         )}
-        {codexPanes.length > 0 && (
-          <details key={terminalFallback ? 'fallback' : 'shared'} open={terminalFallback} className="group/terminals">
-            <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-xl bg-surface px-4 text-sm font-semibold text-body [&::-webkit-details-marker]:hidden">
-              <MaterialIcon name="terminal" size={18} />
-              {t('task.codexTerminals', { count: codexPanes.length })}
-              <MaterialIcon name="expand_more" size={20} className="ml-auto transition-transform group-open/terminals:rotate-180" />
-            </summary>
-            {(onEditAlias || onRequestCloseSession) && <p className="mt-3 px-1 text-[11px] text-muted">{t('list.swipeHint')}</p>}
-            <ul className="mt-3 space-y-4">{codexPanes.map(renderPane)}</ul>
-          </details>
+        {!visiblePanes.length && !visibleTasks.length && (
+          <div className="space-y-2 py-16 text-center" role="status">
+            <MaterialIcon name={isCodex ? 'chat' : 'terminal'} size={36} className="text-muted" />
+            <p className="text-sm text-muted">{offline ? t('task.offline') : loading ? t('common.loading') : emptyText}</p>
+            {isCodex && !loading && !tasks?.length && (
+              <button type="button" onClick={() => onNavigate('list')} className="min-h-11 px-3 text-sm font-semibold text-mint">
+                {t('task.openTerminals')}
+              </button>
+            )}
+          </div>
         )}
       </main>
 
-      <BottomNav active="list" onNavigate={onNavigate} />
+      <BottomNav active={section} onNavigate={onNavigate} />
     </div>
   );
 };

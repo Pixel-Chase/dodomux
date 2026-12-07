@@ -17,37 +17,35 @@ const claude: DodoSession = { ...pane, id: 'pane2', provider: 'claude', title: '
 const task: CodexTask = { id: 'thread1', title: 'Review', cwd: '/work', updatedAt: 1, status: 'WAIT' };
 const panes = [pane, claude];
 
-test('shared tasks and Claude panes count once each; all Codex terminals remain reachable', () => {
-  const extraPane = { ...pane, id: 'pane3', projectPath: '/standalone' };
-  const list = getSessionList([...panes, extraPane], [task], false, 'all', 'all', '');
-  assert.equal(list.terminalFallback, false);
-  assert.deepEqual(list.counts, { all: 2, WAIT: 1, RUN: 0, READY: 1 });
-  assert.deepEqual(list.visibleTasks, [task]);
-  assert.deepEqual(list.claudePanes, [claude]);
-  assert.deepEqual(list.codexPanes, [pane, extraPane]);
+test('each tab counts and lists its own identities even in the same directory', () => {
+  const sibling = { ...task, id: 'thread2', status: 'RUN' as const };
+  const tasks = [task, sibling];
+  const terminal = getSessionList('list', panes, tasks, 'all', 'all', '');
+  assert.deepEqual(terminal.visiblePanes, panes);
+  assert.deepEqual(terminal.visibleTasks, []);
+  assert.deepEqual(terminal.counts, { all: 2, WAIT: 1, RUN: 0, READY: 1 });
+
+  const codex = getSessionList('codex', panes, tasks, 'all', 'all', '');
+  assert.deepEqual(codex.visiblePanes, []);
+  assert.deepEqual(codex.visibleTasks, tasks);
+  assert.deepEqual(codex.counts, { all: 2, WAIT: 1, RUN: 1, READY: 0 });
 });
 
-test('an empty or offline backend falls back to pane counts even with cached tasks', () => {
-  for (const [tasks, offline] of [[[], false], [[task], true], [undefined, true]] as const) {
-    const list = getSessionList(panes, tasks && [...tasks], offline, 'codex', 'all', '');
-    assert.equal(list.terminalFallback, true);
-    assert.deepEqual(list.counts, { all: 1, WAIT: 1, RUN: 0, READY: 0 });
-    assert.deepEqual(list.visibleTasks, []);
-    assert.deepEqual(list.codexPanes, [pane]);
-    assert.deepEqual(list.claudePanes, []);
+test('an offline or empty Codex list never substitutes a terminal', () => {
+  for (const tasks of [undefined, []]) {
+    const codex = getSessionList('codex', panes, tasks, 'all', 'all', '');
+    assert.deepEqual(codex, { counts: { all: 0, WAIT: 0, RUN: 0, READY: 0 }, visiblePanes: [], visibleTasks: [] });
+    assert.deepEqual(getSessionList('list', panes, tasks, 'all', 'all', '').visiblePanes, panes);
   }
-  assert.equal(getSessionList(panes, undefined, false, 'all', 'all', '').terminalFallback, false);
 });
 
-test('filters narrow the terminal disclosure without making it the primary source', () => {
+test('search, provider and status filters apply to the selected tab', () => {
   const standalone = { ...pane, alias: 'Older CLI', status: 'READY' as const };
-  const list = getSessionList([standalone, claude], [task], false, 'codex', 'READY', '  older  ');
-  assert.equal(list.terminalFallback, false);
-  assert.deepEqual(list.counts, { all: 1, WAIT: 1, RUN: 0, READY: 0 });
-  assert.deepEqual(list.visibleTasks, []);
-  assert.deepEqual(list.codexPanes, [standalone]);
-  const claudeOnly = getSessionList(panes, [task], false, 'claude', 'all', '');
-  assert.deepEqual(claudeOnly.codexPanes, []);
-  assert.deepEqual(claudeOnly.visibleTasks, []);
-  assert.equal(claudeOnly.counts.all, 1);
+  const terminal = getSessionList('list', [standalone, claude], [task], 'codex', 'READY', '  older  ');
+  assert.deepEqual(terminal.visiblePanes, [standalone]);
+  assert.deepEqual(terminal.counts, { all: 1, WAIT: 0, RUN: 0, READY: 1 });
+  const codex = getSessionList('codex', panes, [task], 'all', 'WAIT', '  /WORK  ');
+  assert.deepEqual(codex.visibleTasks, [task]);
+  assert.deepEqual(getSessionList('codex', panes, [task], 'all', 'READY', 'review').visibleTasks, []);
+  assert.deepEqual(getSessionList('codex', panes, [task], 'all', 'all', 'desk').visibleTasks, []);
 });

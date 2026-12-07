@@ -27,7 +27,6 @@ type ConversationPaneProps = {
   onSubmitCustomAnswer: (message: string) => Promise<void>;
   onInterruptRun?: (key: Extract<RawTerminalKey, 'Escape' | 'CtrlC'>) => Promise<void>;
   onSwitchToCliTab: () => void;
-  onChooseSharedTask: () => void;
 };
 
 const NEAR_BOTTOM_PX = 120;
@@ -49,7 +48,6 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({
   onSubmitCustomAnswer,
   onInterruptRun,
   onSwitchToCliTab,
-  onChooseSharedTask,
 }) => {
   const { t } = useI18n();
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -132,8 +130,6 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({
           {session.transcript === 'unverified' && (
             <div role="note" className="rounded-2xl border-l-4 border-pending bg-surface p-4 text-sm text-body">
               {t('convo.unverified')}{' '}
-              {session.provider === 'codex' && <button type="button" onClick={onChooseSharedTask}
-                className="mr-2 font-semibold text-mint underline">{t('task.group')}</button>}
               <button type="button" onClick={onSwitchToCliTab} className="font-semibold text-mint underline">
                 {t('convo.useTerminal')}
               </button>

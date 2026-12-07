@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { pairCodeFromSearch, parseRoute, routeUrl, urlWithoutPairCode, type AppRoute } from './appRoute';
+import { pairCodeFromSearch, paneView, parseRoute, routeUrl, urlWithoutPairCode, type AppRoute } from './appRoute';
 
 test('the root is the session list', () => {
   assert.deepEqual(parseRoute('/', ''), { name: 'list' });
@@ -28,13 +28,37 @@ test('every route survives a round trip through its URL', () => {
   const routes: AppRoute[] = [
     { name: 'codex-task', id: '00000000-0000-4000-8000-000000000001' },
     { name: 'list' },
+    { name: 'codex' },
+    { name: 'session', id: '%3', view: 'terminal' },
+    { name: 'session', id: '%3', view: 'conversation' },
     { name: 'session', id: '%3' },
     { name: 'new' },
     { name: 'settings' },
   ];
   for (const route of routes) {
     const url = new URL(routeUrl(route), 'https://dodo.example.com');
-    assert.deepEqual(parseRoute(url.pathname, url.hash), route);
+    assert.deepEqual(parseRoute(url.pathname, url.hash, url.search), route);
+  }
+});
+
+test('a pane link accepts only a known view, independent of the hash', () => {
+  assert.deepEqual(parseRoute('/session/a', '#/codex', '?tab=terminal'), { name: 'session', id: 'a', view: 'terminal' });
+  assert.deepEqual(parseRoute('/session/a', '', '?tab=unknown'), { name: 'session', id: 'a' });
+});
+
+test('an invalid Codex task link returns to the Codex list', () => {
+  assert.deepEqual(parseRoute('/', '#/codex/invalid'), { name: 'codex' });
+});
+
+test('Claude can switch either way and Codex panes default to terminal', () => {
+  const claude = { provider: 'claude', transcript: 'unverified' } as const;
+  assert.deepEqual(paneView(claude), { view: 'conversation', hasConversation: true });
+  assert.deepEqual(paneView(claude, 'terminal'), { view: 'terminal', hasConversation: true });
+  const codex = { provider: 'codex', transcript: 'verified', conversationKey: 'bound' } as const;
+  assert.deepEqual(paneView(codex), { view: 'terminal', hasConversation: true });
+  assert.deepEqual(paneView(codex, 'conversation'), { view: 'conversation', hasConversation: true });
+  for (const unbound of [{ ...codex, transcript: 'unverified' as const }, { ...codex, conversationKey: null }]) {
+    assert.deepEqual(paneView(unbound, 'conversation'), { view: 'terminal', hasConversation: false });
   }
 });
 

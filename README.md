@@ -2,7 +2,9 @@
 
 **DodoMux** 是基于 [devswha/chatmux](https://github.com/devswha/chatmux) 定制的手机接管工具。你可以在手机上接手办公机或 WSL 上运行的 Codex 共享任务，以及 tmux 中的 Claude Code 和 Codex 会话。
 
-在首页打开「Codex 共享任务」，可以查看同一后台已加载的会话、回答待处理的命令审批或问题，并继续发指令。DodoMux 使用当前服务用户的 Codex 控制 socket（跟随 `CODEX_HOME`，已验证 Codex 0.174.0）。同一目录中的多项任务按各自的 thread ID 区分。需要原始 Codex 终端时，展开「Codex 终端」并选择窗格。共享后台离线或没有已加载的任务时，首页会自动展开终端列表。DodoMux 只连接已有共享后台，停止或升级 DodoMux 时任务仍由 Codex 管理。
+「终端」列出 tmux 中的 Claude Code 和 Codex 窗格。打开 Claude 窗格后，可以用右上角按钮在对话与原始终端之间切换。Codex 窗格默认打开原始终端。左上角返回窗格列表。
+
+「Codex」列出同一共享后台已加载的任务，包括没有 tmux 窗格的任务。选择任务后可以查看对话、回答审批或问题，并继续发指令。返回会回到 Codex 任务列表。同一目录中的多项任务按各自的 thread ID 区分。DodoMux 通过当前服务用户的 Codex 控制 socket 连接已有后台（跟随 `CODEX_HOME`，已验证 Codex 0.174.0）。停止或升级 DodoMux 时，任务仍由 Codex 管理。
 
 ---
 

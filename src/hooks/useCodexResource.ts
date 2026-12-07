@@ -3,13 +3,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch } from '../utils/dodoApi';
 
 // Each mounted screen owns its selection and aborts its reads when the user leaves.
-export function useCodexResource<T>(url: string, interval: number) {
+export function useCodexResource<T>(url: string | null, interval: number) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<number | null>(null);
   const mounted = useRef(false);
   const current = useRef<AbortController | null>(null);
   const refresh = useCallback(async () => {
-    if (!mounted.current) return;
+    if (!mounted.current || !url) return;
     current.current?.abort();
     const controller = new AbortController();
     current.current = controller;
@@ -26,6 +26,7 @@ export function useCodexResource<T>(url: string, interval: number) {
     }
   }, [url]);
   useEffect(() => {
+    if (!url) return;
     mounted.current = true;
     void refresh();
     const poll = () => {
@@ -39,6 +40,6 @@ export function useCodexResource<T>(url: string, interval: number) {
       document.removeEventListener('visibilitychange', poll);
       current.current?.abort();
     };
-  }, [refresh, interval]);
+  }, [url, refresh, interval]);
   return { data, error, refresh };
 }

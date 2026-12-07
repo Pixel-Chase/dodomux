@@ -25,7 +25,7 @@ export const zh = {
 
   // Navigation
   'nav.label': '主导航',
-  'nav.sessions': '会话',
+  'nav.terminals': '终端',
   'nav.settings': '设置',
   'nav.status': '状态',
   'nav.back': '返回',
@@ -39,10 +39,12 @@ export const zh = {
   'agent.codex': 'Codex',
 
   // Session list
-  'task.group': 'Codex 共享任务',
-  'task.codexTerminals': 'Codex 终端（{count}）',
-  'task.terminals': 'tmux 窗格',
+  'task.search': '搜索任务或目录…',
+  'task.empty': '共享后台暂无已加载的任务。可以从连接到这台机器的 Codex 客户端打开任务。',
+  'task.emptyFiltered': '未找到匹配的任务',
+  'task.back': '返回 Codex 任务列表',
   'task.title': 'Codex 任务',
+  'task.openTerminals': '查看终端',
   'task.offline': '无法连接 Codex 共享后台。',
   'task.gone': '此任务已离开共享后台，请返回任务列表。',
   'task.unsupported': '请在原来的 Codex 客户端处理这项请求。',
@@ -114,8 +116,7 @@ export const zh = {
   'list.alert.open': '查看状态页',
 
   // Session screen
-  'session.back': '返回会话列表',
-  'session.backToChat': '返回会话详情',
+  'session.back': '返回终端列表',
   'session.tab.conversation': '对话',
   'session.rawTerminal': '终端',
   'session.gone': '该会话已不在运行，或链接已过期。',
@@ -305,7 +306,7 @@ export const zh = {
   'new.runtime.standalone': '独立模式',
   'new.runtime.shared': '使用 Codex 默认后台',
   'new.runtime.standaloneHelp': '支持此选项的 Codex 会独立运行，便于在手机上查看对话。',
-  'new.runtime.sharedHelp': '在首页的「Codex 共享任务」中接手任务，或从「Codex 终端」进入原窗格。',
+  'new.runtime.sharedHelp': '在「Codex」中接手任务，或在「终端」中打开它的 tmux 窗格。',
   'close.mode.codexTitle': '退出 Codex 前端',
   'close.mode.codexBody': '保留 tmux 终端。共享后台中的任务可能继续运行。',
   'new.fullAccess.title': '跳过权限确认（Full Access）',
