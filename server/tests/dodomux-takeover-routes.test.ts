@@ -10,7 +10,7 @@ import express from 'express';
 
 process.env.DATABASE_PATH = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'dodomux-routes-')), 'db.sqlite');
 const { AppError } = await import('../shared/utils.js');
-const { createDodoTakeoverRouter, trimPaneHistory } = await import('../routes/dodo-takeover.js');
+const { createDodoTakeoverRouter } = await import('../routes/dodo-takeover.js');
 const { dodoSessionId } = await import('../modules/dodo/session-id.js');
 const { createVerifiedTmuxActionTarget } = await import('../modules/providers/services/tmux-fresh-verifier.service.js');
 
@@ -50,10 +50,6 @@ async function fixture(t: test.TestContext, overrides: Partial<Deps> = {}) {
       calls.captures.push(target.tmux.paneId);
       return `screen of ${target.tmux.paneId}`;
     }) as Deps['capturePane'],
-    capturePaneHistory: (async (target: { tmux: Pane }) => {
-      calls.captures.push(`${target.tmux.paneId}:history`);
-      return `older lines of ${target.tmux.paneId}\nscreen of ${target.tmux.paneId}`;
-    }) as Deps['capturePaneHistory'],
     readWindowSize: async () => ({ cols: 120, rows: 40 }),
     readPrompt: (async (target: { tmux: Pane }, _run: unknown, screen?: string) => {
       calls.prompts.push({ pane: target.tmux.paneId, reusedScreen: screen === `screen of ${target.tmux.paneId}` });
@@ -196,39 +192,6 @@ test('an action for a replaced agent process sends nothing', async (t) => {
     assert.equal(response.body.code, 'TMUX_PROCESS_GENERATION_MISMATCH', action);
   }
   assert.deepEqual(calls.sent, []);
-});
-
-test('the terminal history is read only for the exact pane and process, and sends nothing', async (t) => {
-  const { calls, request } = await fixture(t);
-  const ok = await request(`/sessions/${idA}/history`, { tmux: paneA, generation });
-  assert.equal(ok.status, 200);
-  assert.equal(ok.body.output, 'older lines of %1\nscreen of %1');
-  assert.equal(typeof ok.body.capturedAt, 'string');
-
-  const otherSession = await request(`/sessions/${idB}/history`, { tmux: paneA, generation });
-  assert.equal(otherSession.status, 409);
-  assert.equal(otherSession.body.code, 'SESSION_TARGET_MISMATCH');
-
-  const replaced = await request(`/sessions/${idA}/history`, {
-    tmux: paneA, generation: { ...generation, startedAtMs: generation.startedAtMs + 1 },
-  });
-  assert.equal(replaced.status, 409);
-  assert.equal(replaced.body.code, 'TMUX_PROCESS_GENERATION_MISMATCH');
-
-  assert.deepEqual(calls.captures, ['%1:history']);
-  assert.deepEqual(calls.sent, []);
-});
-
-test('pane history strips control characters and drops whole oldest lines past the size cap', () => {
-  assert.equal(trimPaneHistory('\u001b[31mred\u001b[0m\u0007\r\nnext\n\n'), '\u001b[31mred\u001b[0m\nnext');
-
-  const line = `${'x'.repeat(1023)}\n`;
-  const huge = `${line.repeat(1100)}last`;
-  const trimmed = trimPaneHistory(huge);
-  assert.ok(trimmed.length <= 1_048_576);
-  assert.ok(trimmed.endsWith('\nlast'));
-  assert.ok(trimmed.startsWith('x'.repeat(1023)));
-  assert.equal(trimmed.split('\n').slice(0, -1).every((part) => part.length === 1023), true);
 });
 
 test('a tool image is served only from a verified transcript, as checked raster bytes', async (t) => {

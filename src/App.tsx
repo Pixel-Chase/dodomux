@@ -550,20 +550,6 @@ export const App: React.FC = () => {
     }
   };
 
-  // Read-only tmux scrollback for the terminal's history view, addressed like
-  // input: only the pane and process the user chose are read.
-  const handleLoadTerminalHistory = async (): Promise<string> => {
-    if (!actionTarget) throw new Error(tRef.current('terminal.err.history'));
-    const res = await apiFetch<{ output: string }>(
-      `/api/dodo/sessions/${encodeURIComponent(actionTarget.id)}/history`,
-      {
-        method: 'POST',
-        body: JSON.stringify({ tmux: actionTarget.tmux, generation: actionTarget.generation }),
-      },
-    );
-    return typeof res.output === 'string' ? res.output : '';
-  };
-
   const openAliasDialog = (session: DodoSession, target?: SelectedTarget | null) => {
     setAliasError(null);
     setAliasDialog({ session, target: target ?? snapshotTarget(session) });
@@ -857,7 +843,6 @@ export const App: React.FC = () => {
           onSubmitCustomAnswer={handleSubmitCustomAnswer}
           cliOutput={cliOutput}
           onRawInput={handleRawInput}
-          onLoadTerminalHistory={handleLoadTerminalHistory}
         />
       )}
 
