@@ -12,7 +12,7 @@
 | `dodomux-server-<版本>-linux-x64-node24.tar.gz.sha256` | 发布包的 SHA-256 |
 | `install.sh` | 安装器 |
 
-发布包只由 `.github/workflows/release.yml` 在 `main` 上构建（Ubuntu 22.04 / glibc 2.35），发布前会在 Ubuntu 22.04 与 24.04 上用 `install.sh` 真实安装、启动并检查 `/health`。npm 仓库、容器镜像、源码目录都不是发布物。
+发布包只由 `.github/workflows/release.yml` 在 `main` 上构建（Ubuntu 22.04 / glibc 2.35），发布前会在 Ubuntu 22.04 与 24.04 上用 `install.sh` 真实安装、启动并检查 `/health`。不要在 GitHub 网页上手动创建或发布 Release：它没有发布包，却会成为 Latest，导致 `install.sh` 和 `dodo update` 下载失败。`.github/workflows/release-guard.yml` 会把这样的 Release 改回草稿。npm 仓库、容器镜像、源码目录都不是发布物。
 
 ## 零侵入约定
 

@@ -88,7 +88,8 @@ Real-tmux tests (`*.e2e.test.ts`) start their own tmux server under a temporary 
 
 ## Release changes
 
-- `.github/workflows/release.yml`, run on `main`, is the only publisher. It refuses a version that is not greater than the latest published release.
+- `.github/workflows/release.yml`, run on `main`, is the only publisher. It refuses a version that is not greater than the latest published release, and a version whose tag or release already exists.
+- `.github/workflows/release-guard.yml` turns a release published any other way (the web page, a personal token) back into a draft, so it never becomes "Latest" without assets.
 - Assets: `dodomux-server-<version>-linux-x64-node24.tar.gz`, its `.sha256`, and the root `install.sh`.
 - A version change keeps `package.json` and both version fields of `package-lock.json` aligned.
 - Never treat a source checkout, an npm registry package, a container image, or upstream ChatMux as the DodoMux release payload.
