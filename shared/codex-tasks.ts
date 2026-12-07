@@ -17,6 +17,26 @@ export type CodexCatalogPage = {
   nextCursor: string | null;
 };
 
+export const MAX_TASK_SKILLS = 8;
+export const MAX_TASK_REQUEST_BYTES = 25 * 1024 * 1024;
+
+export type TaskSkill = {
+  id: string;
+  name: string;
+  description: string;
+  scope: 'project' | 'user' | 'builtin';
+  trigger: '$';
+};
+
+export type TaskSendRequest = {
+  attachment: string;
+  expectedTurnId: string | null;
+  lastStoredTurnId?: string | null;
+  text: string;
+  skillIds?: string[];
+  images?: { mediaType: string; data: string }[];
+};
+
 export type TaskMessage = {
   id: string;
   role: 'assistant' | 'user' | 'tool';

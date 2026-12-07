@@ -158,11 +158,20 @@ export async function persistValidatedImages(
 
   const now = Date.now();
   const writtenPaths: string[] = [];
-  for (const image of images) {
-    const fileName = `${now}-${randomUUID()}.${image.extension}`;
-    const filePath = path.join(bucketDir, fileName);
-    await fs.writeFile(filePath, image.bytes, { mode: 0o600 });
-    writtenPaths.push(filePath);
+  try {
+    for (const image of images) {
+      const filePath = path.join(bucketDir, `${now}-${randomUUID()}.${image.extension}`);
+      const file = await fs.open(filePath, 'wx', 0o600);
+      writtenPaths.push(filePath);
+      try {
+        await file.writeFile(image.bytes);
+      } finally {
+        await file.close();
+      }
+    }
+  } catch (error) {
+    await Promise.all(writtenPaths.map(file => fs.rm(file, { force: true })));
+    throw error;
   }
 
   if (now - lastPruneAtMs >= PRUNE_MIN_INTERVAL_MS) {

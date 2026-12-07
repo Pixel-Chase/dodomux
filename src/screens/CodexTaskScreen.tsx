@@ -1,12 +1,6 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
-import type {
-  TaskDetail,
-  TaskInterruptRequest,
-  TaskMessage,
-  TaskPage,
-  TaskPrompt,
-} from '../../shared/codex-tasks';
+import { MAX_TASK_REQUEST_BYTES, type TaskInterruptRequest, type TaskDetail, type TaskMessage, type TaskPage, type TaskPrompt, type TaskSkill, type TaskSendRequest } from '../../shared/codex-tasks';
 import { AppHeader, BackButton } from '../components/AppHeader';
 import { ConversationComposer } from '../components/ConversationComposer';
 import { ConversationStatusDot } from '../components/ConversationStatusDot';
@@ -17,6 +11,7 @@ import { useVisualViewportHeight } from '../hooks/useVisualViewportHeight';
 import { useCodexResource } from '../hooks/useCodexResource';
 import { useI18n } from '../i18n/useI18n';
 import type { MessageKey } from '../i18n/messages/en';
+import type { SendTurnInput } from '../types/dodo';
 import { apiFetch } from '../utils/dodoApi';
 
 const button = 'min-h-10 rounded-xl bg-soft px-4 py-2 text-sm font-semibold text-mint disabled:opacity-50';
@@ -149,6 +144,8 @@ function actionError(err: unknown): MessageKey {
   if (code === 'CODEX_STALE' || status === 409) return 'task.stale';
   if (code === 'CODEX_OFFLINE' || status === 503) return 'task.offline';
   if (status === 413) return 'task.requestTooLarge';
+  if (code === 'SKILL_DIRECTORY_UNAVAILABLE') return 'task.skillDirectory';
+  if (code === 'IMAGE_UPLOAD_FAILED') return 'task.imageUploadFailed';
   if (code === 'UNKNOWN_SKILL') return 'task.unknownSkill';
   if (code === 'TOO_MANY_IMAGES') return 'task.tooManyImages';
   if (code === 'INVALID_IMAGE_PAYLOAD') return 'task.invalidImage';
@@ -160,6 +157,19 @@ export function CodexTaskScreen({ id, back }: { id: string; back: () => void }) 
   const { t } = useI18n();
   const url = '/api/dodo/codex-tasks/' + encodeURIComponent(id);
   const { data, error, refresh } = useCodexResource<TaskDetail>(url, 2300);
+  const attachment = data?.attachment;
+  const [skillReload, setSkillReload] = useState(0);
+  const [catalog, setCatalog] = useState<{ attachment: string; skills: TaskSkill[]; error?: MessageKey }>();
+  const currentCatalog = catalog?.attachment === attachment ? catalog : undefined;
+  useEffect(() => {
+    if (!attachment) return;
+    const controller = new AbortController();
+    setCatalog(undefined);
+    apiFetch<{ skills: TaskSkill[] }>(url + '/skills?' + new URLSearchParams({ attachment }), { signal: controller.signal })
+      .then(({ skills }) => { if (!controller.signal.aborted) setCatalog({ attachment, skills }); })
+      .catch(err => { if (!controller.signal.aborted) setCatalog({ attachment, skills: [], error: actionError(err) }); });
+    return () => controller.abort();
+  }, [url, attachment, data?.task.cwd, skillReload]);
   const [older, setOlder] = useState<(TaskPage & { attachment: string }) | null>(null);
   const draftTarget = useRef<Pick<TaskDetail, 'attachment' | 'activeTurnId' | 'lastStoredTurnId'> | null>(null);
   const [busy, setBusy] = useState(false);
@@ -220,7 +230,7 @@ export function CodexTaskScreen({ id, back }: { id: string; back: () => void }) 
     });
   }
 
-  function sendDraft(text: string) {
+  function sendDraft({ message: text, images, skillIds }: SendTurnInput) {
     return run(async () => {
       // A desktop turn can start and finish entirely between two phone polls.
       const latest = await refresh(true);
@@ -237,15 +247,16 @@ export function CodexTaskScreen({ id, back }: { id: string; back: () => void }) 
         setFailure('task.reviewDraft');
         return false;
       }
-      await apiFetch<void>(url + '/messages', {
-        method: 'POST',
-        body: JSON.stringify({
-          text,
-          attachment: target.attachment,
-          expectedTurnId: target.activeTurnId,
-          lastStoredTurnId: target.lastStoredTurnId,
-        }),
-      });
+      const payload: TaskSendRequest = {
+        text, images, skillIds, attachment: target.attachment,
+        expectedTurnId: target.activeTurnId, lastStoredTurnId: target.lastStoredTurnId,
+      };
+      const body = JSON.stringify(payload);
+      if (new Blob([body]).size > MAX_TASK_REQUEST_BYTES) {
+        setFailure('task.requestTooLarge');
+        return false;
+      }
+      await apiFetch<void>(url + '/messages', { method: 'POST', body });
       return true;
     });
   }
@@ -324,15 +335,19 @@ export function CodexTaskScreen({ id, back }: { id: string; back: () => void }) 
                 </div>
               )
             )}
+            {currentCatalog?.error && (
+              <p role="status" className="flex items-center justify-between gap-2 px-1.5 text-xs text-pending">
+                {t(currentCatalog.error)}
+                <button type="button" className={button} onClick={() => setSkillReload(n => n + 1)}>{t('boot.retry')}</button>
+              </p>
+            )}
             <ConversationComposer
               draftKey={'codex/' + id}
               agentLabel="Codex"
               inputLabel={t('convo.placeholder', { agent: 'Codex' })}
-              skills={[]}
-              skillsLoading={false}
+              skills={currentCatalog?.skills ?? []}
+              skillsLoading={!currentCatalog}
               skillMode="structured"
-              skillsEnabled={false}
-              imagesEnabled={false}
               busy={busy}
               maxLength={16000}
               sendDisabled={disabled || (data?.task.status !== 'READY' && !data?.activeTurnId)}
@@ -340,7 +355,7 @@ export function CodexTaskScreen({ id, back }: { id: string; back: () => void }) 
                 if (!present) draftTarget.current = null;
                 else if (data && !error) rememberTarget(data);
               }}
-              onSend={({ message }) => sendDraft(message)}
+              onSend={sendDraft}
             />
           </>
         }

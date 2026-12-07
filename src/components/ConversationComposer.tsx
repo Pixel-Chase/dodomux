@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
+import { MAX_TASK_SKILLS } from '../../shared/codex-tasks';
 import { useI18n } from '../i18n/useI18n';
 import type { DodoSkillItem, SendTurnInput, SkillScope } from '../types/dodo';
 import {
@@ -90,6 +91,7 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
   const [highlightedIndex, setHighlightedIndex] = useState(0);
 
   const [images, setImages] = useState<DraftImageAttachment[]>(() => imagesEnabled ? loadStagedImages(draftKey) : []);
+  const readingImages = useRef(false);
   const [processingImages, setProcessingImages] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
 
@@ -153,9 +155,19 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
     }
   }, [hasDraft, onDraftPresenceChange]);
 
+  const skillLabel = (skill: DodoSkillItem) => {
+    const duplicate = skill.id && skills.some(other => other.name === skill.name && other.id !== skill.id);
+    return duplicate ? `${skillToken(skill)} · ${skill.id!.slice(0, 8)}` : skillToken(skill);
+  };
+
   const handleSelectSkill = (skill: DodoSkillItem) => {
     const key = skillKey(skill);
     if (!key) return;
+    if (skillMode === 'structured' && selectedSkills.length >= MAX_TASK_SKILLS &&
+        !selectedSkills.some(item => skillKey(item) === key)) {
+      setLocalError(t('task.skillLimit', { max: MAX_TASK_SKILLS }));
+      return;
+    }
     notifyPresence(true);
     setSelectedSkills((prev) => (prev.some((item) => skillKey(item) === key) ? prev : [...prev, skill]));
 
@@ -189,7 +201,8 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
   };
 
   const addImageFiles = async (fileList: readonly File[]) => {
-    if (fileList.length === 0) return;
+    if (fileList.length === 0 || readingImages.current) return;
+    readingImages.current = true;
     setLocalError(null);
     notifyPresence(true);
     setProcessingImages(true);
@@ -216,6 +229,7 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
         setLocalError(t('convo.err.imageRead'));
       }
     } finally {
+      readingImages.current = false;
       setProcessingImages(false);
     }
   };
@@ -384,7 +398,7 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
               <p className="px-3 py-4 text-center text-xs text-muted">{t('convo.skillsEmpty')}</p>
             ) : (
               filteredSkills.map((skill, idx) => {
-                const token = skillToken(skill);
+                const token = skillLabel(skill);
                 const active = idx === highlightedIndex && inlineAutocompleteOpen && !manualSkillSheetOpen;
                 return (
                   <button
@@ -461,7 +475,7 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
             {selectedSkills.length > 0 && (
               <div className="flex flex-wrap gap-1.5">
                 {selectedSkills.map((skill) => {
-                  const token = skillToken(skill);
+                  const token = skillLabel(skill);
                   return (
                     <span
                       key={skillKey(skill)}
