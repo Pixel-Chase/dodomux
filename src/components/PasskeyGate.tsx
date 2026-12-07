@@ -122,9 +122,6 @@ export const PasskeyGate: React.FC<PasskeyGateProps> = ({ status, initialPairCod
         method: 'POST',
         body: JSON.stringify({ code: trimmedCode, deviceName: deviceName.trim(), response: attestation }),
       });
-      if (window.location.pathname.startsWith('/pair')) {
-        window.history.replaceState({}, '', '/');
-      }
       await onAuthenticated();
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : t('gate.err.enroll'));

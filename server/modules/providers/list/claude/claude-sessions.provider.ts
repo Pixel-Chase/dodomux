@@ -36,6 +36,7 @@ async function parseAgentTools(filePath: string): Promise<AnyRecord[]> {
 
       try {
         const entry = JSON.parse(line) as AnyRecord;
+        if (!isClaudeConversationRecord(entry)) continue;
 
         if (entry.message?.role === 'assistant' && Array.isArray(entry.message?.content)) {
           for (const part of entry.message.content as AnyRecord[]) {
@@ -362,6 +363,16 @@ async function appendClaudeHistoryRecord(
   return true;
 }
 
+/**
+ * Only `user` and `assistant` records are the conversation. Claude Code also
+ * writes bookkeeping records that carry copies of its messages (for example
+ * `api-request-blob`, the request it sent to the API); read as turns, they
+ * would show the conversation twice.
+ */
+function isClaudeConversationRecord(raw: AnyRecord): boolean {
+  return raw.message === undefined || raw.type === 'user' || raw.type === 'assistant';
+}
+
 /** Applies `/clear` boundaries in file order and keeps this session's records. */
 function selectClaudeSessionRecords(
   entry: ClaudeHistoryCacheEntry,
@@ -370,6 +381,7 @@ function selectClaudeSessionRecords(
   let selected: ClaudeTranscriptRecord[] = [];
   for (const record of records) {
     if (record.raw.sessionId !== entry.providerSessionId) continue;
+    if (!isClaudeConversationRecord(record.raw)) continue;
     if (isClaudeContextClearEntry(record.raw)) {
       selected = [];
       resetClaudeHistoryContent(entry, getClaudeHistoryEpoch(record.raw));

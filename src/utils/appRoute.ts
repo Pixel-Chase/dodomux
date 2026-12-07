@@ -35,3 +35,21 @@ export function routeUrl(route: AppRoute): string {
       return '/';
   }
 }
+
+/** The pairing code a pairing link (`/pair?code=…`) carries, if any. */
+export function pairCodeFromSearch(search: string): string | null {
+  return new URLSearchParams(search).get('code');
+}
+
+/**
+ * The address to show once a pairing link has been used: the code removed,
+ * and `/pair` replaced by the list. Null when there is nothing to remove.
+ */
+export function urlWithoutPairCode(pathname: string, search: string, hash: string): string | null {
+  const params = new URLSearchParams(search);
+  const onPairPath = pathname === '/pair' || pathname.startsWith('/pair/');
+  if (!params.has('code') && !onPairPath) return null;
+  params.delete('code');
+  const query = params.toString();
+  return `${onPairPath ? '/' : pathname}${query ? `?${query}` : ''}${hash}`;
+}

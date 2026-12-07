@@ -432,38 +432,15 @@ export async function sendTmuxRawInput(
   }
 }
 
-/** Scrollback lines the terminal's history view reads: tmux's default `history-limit`. */
-export const TMUX_PANE_HISTORY_LINES = 2000;
-
 export async function captureTmuxPane(
   target: VerifiedTmuxActionTarget,
   run: TmuxRunner = runTmux,
-): Promise<string> {
-  return captureVerifiedPane(target, ['-N', '-S', '-80'], run);
-}
-
-/**
- * The pane's scrollback and screen for the phone's read-only history view.
- * Wrapped lines are joined (`-J`) so the phone rewraps them at its own width.
- * Only reads: the pane, its copy mode and its clients are left as they are.
- */
-export async function captureTmuxPaneHistory(
-  target: VerifiedTmuxActionTarget,
-  run: TmuxRunner = runTmux,
-): Promise<string> {
-  return captureVerifiedPane(target, ['-J', '-S', `-${TMUX_PANE_HISTORY_LINES}`], run);
-}
-
-async function captureVerifiedPane(
-  target: VerifiedTmuxActionTarget,
-  rangeFlags: string[],
-  run: TmuxRunner,
 ): Promise<string> {
   const identity = target.tmux;
   const socketBefore = await assertActionSocket(identity);
   const result = await run([
     '-S', identity.socketPath,
-    'capture-pane', '-p', '-e', ...rangeFlags, '-t', identity.paneId,
+    'capture-pane', '-p', '-e', '-N', '-S', '-80', '-t', identity.paneId,
   ]);
   await assertActionSocket(identity, socketBefore);
   if (result.code !== 0) {

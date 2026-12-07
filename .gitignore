@@ -19,6 +19,9 @@ native/**/target/
 .gjc/
 .insane-review/
 
+# Development server database (`npm run dev`)
+/.dodomux-dev/
+
 # Environment variables
 .env
 .env.local

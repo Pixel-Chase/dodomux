@@ -4,7 +4,6 @@ import test from 'node:test';
 import {
   assertTmuxPaneIdentity,
   captureTmuxPane,
-  captureTmuxPaneHistory,
   killTmuxPane,
   killTmuxSession,
   pasteToTmuxPane,
@@ -87,17 +86,6 @@ test('pane capture preserves ANSI styles and the pane grid width', async () => {
     '-S', identity.socketPath,
     'capture-pane', '-p', '-e', '-N', '-S', '-80', '-t', identity.paneId,
   ]);
-});
-
-test('history capture reads the scrollback with wrapped lines joined and sends nothing', async () => {
-  const { calls, run } = recordingRunner(['older line\nscreen']);
-  const output = await captureTmuxPaneHistory(target, run);
-
-  assert.equal(output, 'older line\nscreen');
-  assert.deepEqual(calls.map((call) => call.args), [[
-    '-S', identity.socketPath,
-    'capture-pane', '-p', '-e', '-J', '-S', '-2000', '-t', identity.paneId,
-  ]]);
 });
 
 test('send targets one pane and preserves literal input', async () => {

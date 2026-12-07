@@ -316,6 +316,46 @@ test('subagent tools are reread when the subagent transcript changes', { concurr
   });
 });
 
+test('copies of messages in Claude bookkeeping records are not shown again', { concurrency: false }, async () => {
+  // Claude Code stores each API request next to the turns: the prompt, the
+  // tool call and its result again, without uuid or timestamp.
+  const requestCopy = (role: string, content: unknown[]): TranscriptRow => ({
+    type: 'api-request-blob', hash: `hash-${role}-${JSON.stringify(content).length}`, message: { role, content },
+  });
+  const taskCall = { type: 'tool_use', id: 'toolu_task', name: 'Task', input: {} };
+  const taskOutput = { type: 'tool_result', tool_use_id: 'toolu_task', content: 'done' };
+  const rows: TranscriptRow[] = [
+    userText(1, 'first prompt'),
+    requestCopy('user', [{ type: 'text', text: 'first prompt' }]),
+    { type: 'assistant', uuid: 'task', timestamp: second(2), message: { role: 'assistant', content: [taskCall] } },
+    { type: 'user', uuid: 'task-result', timestamp: second(4), toolUseResult: { agentId: 'abc' }, message: { role: 'user', content: [taskOutput] } },
+    requestCopy('assistant', [taskCall]),
+    requestCopy('user', [taskOutput]),
+    assistantText(5, 'final answer'),
+  ];
+  await withCountedHistory('request-copies', rows, async ({ sessionId, transcriptPath, provider, append, uncached }) => {
+    const subagentCall = { type: 'tool_use', id: 'toolu_sub', name: 'Read', input: {} };
+    await writeFile(path.join(path.dirname(transcriptPath), 'agent-abc.jsonl'), [
+      { type: 'assistant', uuid: 'sub', timestamp: second(3), message: { role: 'assistant', content: [subagentCall] } },
+      requestCopy('assistant', [subagentCall]),
+    ].map((row) => `${JSON.stringify(row)}\n`).join(''), 'utf8');
+
+    const shown = (history: Awaited<ReturnType<ClaudeSessionsProvider['fetchHistory']>>) => history.messages
+      .filter((message) => message.kind !== 'tool_result')
+      .map((message) => (message.kind === 'tool_use' ? `tool ${message.toolId}` : message.content));
+    const history = await provider.fetchHistory(sessionId);
+    assert.deepEqual(shown(history), ['first prompt', 'tool toolu_task', 'final answer']);
+    const task = history.messages.find((message) => message.kind === 'tool_use');
+    assert.deepEqual((task?.subagentTools as Array<{ toolId: string }>).map((tool) => tool.toolId), ['toolu_sub']);
+
+    // A copy appended later is skipped on the incremental read as well.
+    await append(requestCopy('assistant', [{ type: 'text', text: 'final answer' }]));
+    const reread = await provider.fetchHistory(sessionId);
+    assert.deepEqual(shown(reread), shown(history));
+    assert.deepEqual(reread, await uncached());
+  });
+});
+
 test('a Claude tool result keeps its images apart from its text', () => {
   // A real 1×1 PNG; Read of an image file stores exactly this block shape (Claude Code 2.1.337).
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';

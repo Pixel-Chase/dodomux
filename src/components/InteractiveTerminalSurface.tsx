@@ -3,6 +3,7 @@ import { Terminal } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
 
 import type { DodoSession } from '../types/dodo';
+import { attachMobileTerminalInput, prefersMobileTerminalInput } from '../utils/mobileTerminalInput';
 import { computeReconnectDelayMs } from '../utils/reconnectBackoff';
 import { computeTerminalGrid, fitPreserveWindowFontSize } from '../utils/terminalSizing';
 
@@ -318,6 +319,12 @@ export const InteractiveTerminalSurface: React.FC<{
       sendFrame({ type: 'input', data });
     });
 
+    // xterm drops much of what a phone keyboard types (IME text, `/`, …);
+    // there the typing goes through `term.input`, and so through `onData` above.
+    const detachMobileInput = term.textarea && prefersMobileTerminalInput()
+      ? attachMobileTerminalInput(host, term.textarea, (data) => term.input(data), () => term.modes.applicationCursorKeysMode)
+      : null;
+
     const connect = () => {
       if (disposed) return;
       let replayStarted = false;
@@ -442,6 +449,7 @@ export const InteractiveTerminalSurface: React.FC<{
       if (layoutRaf !== null) window.cancelAnimationFrame(layoutRaf);
       if (screenScanTimer !== null) window.clearTimeout(screenScanTimer);
       resizeObserver?.disconnect();
+      detachMobileInput?.();
       dataSubscription.dispose();
 
       const ws = wsRef.current;
@@ -473,7 +481,6 @@ export const InteractiveTerminalSurface: React.FC<{
   return (
     <div
       ref={viewportRef}
-      data-terminal-viewport
       className={`flex min-h-0 flex-1 flex-col bg-terminal-deep px-1 pt-1 pb-0 ${
         sizing === 'preserve-window' ? 'overflow-auto' : 'justify-end overflow-hidden'
       }`}
