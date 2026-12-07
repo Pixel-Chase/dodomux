@@ -82,11 +82,11 @@ function WorkspaceFileSheet({ source, onFinish }: {
   }
   const navButton = 'min-h-11 rounded-lg px-3 text-sm text-body hover:bg-soft disabled:opacity-35';
   return (
-    <dialog ref={dialog} aria-label={t('files.title')} tabIndex={-1}
+    <dialog ref={dialog} data-bottom-surface="files" aria-label={t('files.title')} tabIndex={-1}
       onCancel={event => { event.preventDefault(); finish(); }}
       onClick={event => { if (event.target === dialog.current) finish(); }}
-      className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none bg-transparent p-0 text-ink outline-hidden backdrop:bg-black/60 backdrop:backdrop-blur-[2px]">
-      <section className="pb-safe absolute inset-x-0 bottom-0 mx-auto flex h-[55dvh] max-w-2xl flex-col rounded-t-xl border-t border-line bg-surface shadow-2xl"
+      className="fixed inset-0 m-0 h-auto max-h-none w-full max-w-none overflow-clip bg-transparent p-0 text-ink outline-hidden backdrop:bg-black/60 backdrop:backdrop-blur-[2px]">
+      <section className="workspace-file-sheet pb-safe absolute inset-x-0 mx-auto flex h-[55dvh] max-w-2xl flex-col rounded-t-xl border-t border-line bg-surface shadow-2xl"
         onTouchStart={event => {
           const touch = event.touches[0];
           swipe.current = event.touches.length === 1 && (!list.current?.contains(event.target as Node) || list.current.scrollTop === 0)

@@ -241,7 +241,7 @@ export const CloseSessionDialog: React.FC<CloseSessionDialogProps> = ({
           )}
         </div>
 
-        <div className="pb-safe flex items-center gap-3 border-t border-line/35 bg-canvas/80 px-5 py-3.5">
+        <div data-bottom-surface="close-actions" className="pb-safe flex items-center gap-3 border-t border-line/35 bg-canvas px-5 py-3.5">
           <button
             type="button"
             disabled={busy}

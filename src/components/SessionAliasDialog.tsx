@@ -61,6 +61,7 @@ export const SessionAliasDialog: React.FC<SessionAliasDialogProps> = ({
       onClick={() => !busy && onCancel()}
     >
       <div
+        data-bottom-surface="sheet"
         role="dialog"
         aria-modal="true"
         aria-labelledby="dodo-alias-dialog-title"

@@ -38,6 +38,7 @@ export const ClaudeQuotaConsentSheet: React.FC<{
       onClick={() => !busy && onCancel()}
     >
       <div
+        data-bottom-surface="sheet"
         role="dialog"
         aria-modal="true"
         aria-labelledby="claude-quota-consent-title"

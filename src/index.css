@@ -76,13 +76,16 @@
 @layer base {
   html {
     font-family: Inter, system-ui, -apple-system, 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
+    --bottom-nav-background: #1e293b;
     color-scheme: dark;
+    background-color: var(--page-bottom-color, var(--color-canvas));
     -webkit-tap-highlight-color: transparent;
     text-rendering: optimizeLegibility;
   }
 
   body {
-    @apply bg-canvas text-body antialiased selection:bg-mint-strong selection:text-mint-on;
+    background-color: inherit;
+    @apply text-body antialiased selection:bg-mint-strong selection:text-mint-on;
     overscroll-behavior-y: none;
   }
 
@@ -106,6 +109,44 @@
   top: var(--app-visible-top, 0px);
   height: var(--app-visible-height, 100dvh);
   overflow: clip;
+}
+
+/* WebKit may expose the document canvas below a shorter fixed screen.
+   Paint that area with the surface at the edge without moving its controls. */
+html:has([data-bottom-surface="nav"]) {
+  --page-bottom-color: var(--bottom-nav-background);
+}
+
+/* Match the widths at which the sheets cover the whole bottom edge. */
+@media (width <= 28rem) {
+  html:has([data-bottom-surface="sheet"]) {
+    --page-bottom-color: var(--color-surface);
+  }
+
+  html:has([data-bottom-surface="close-actions"]) {
+    --page-bottom-color: var(--color-canvas);
+  }
+}
+
+@media (width <= 42rem) {
+  html:has(dialog[open][data-bottom-surface="files"]) {
+    --page-bottom-color: var(--color-surface);
+  }
+}
+
+/* The dialog covers the paintable area. Its sheet ends at the same usable
+   edge as the composer. Only the sheet background extends below that edge. */
+.workspace-file-sheet {
+  bottom: max(0px, calc(100% - var(--app-visible-top, 0px) - var(--app-visible-height, 100dvh)));
+}
+
+.workspace-file-sheet::after {
+  content: '';
+  position: absolute;
+  inset: 100% 0 auto;
+  height: 100lvh;
+  background-color: inherit;
+  pointer-events: none;
 }
 
 .pt-safe {
