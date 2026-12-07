@@ -9,7 +9,7 @@ import { promisify } from 'node:util';
 import test from 'node:test';
 
 import { tmuxPaneIdentityKey } from '../../../../shared/tmux.js';
-import { captureHostDiscoveryPanes, captureHostDiscoverySnapshot, runHostDiscoveryCommand } from '../services/host-discovery-snapshot.service.js';
+import { captureHostDiscoveryPanes, captureHostDiscoverySnapshot, runHostDiscoveryCommand, TmuxServerNotRunningError } from '../services/host-discovery-snapshot.service.js';
 import { createAttachCapabilityService } from '../services/attach-capability.service.js';
 import { assertFreshExternalTmuxTarget } from '../services/tmux-fresh-verifier.service.js';
 import { assertTmuxPaneIdentity, captureTmuxPane, sendTmuxProcessAction, stopAgentProcessInPane } from '../services/tmux-pane-actions.service.js';
@@ -50,7 +50,19 @@ async function isolatedTmux(socket: string, env: NodeJS.ProcessEnv) {
   } catch (error) { await dispose(); throw error; }
 }
 
-test('real isolated -L and -S servers retain duplicate pane IDs and partial failure evidence', { timeout: 15_000 }, async () => {
+// A server shutting down can still accept a connection and then drop it
+// ("server exited unexpectedly"); wait until its socket refuses connections.
+async function waitForStoppedServer(socketArgs: string[], env: NodeJS.ProcessEnv): Promise<void> {
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    const stderr = await execFileAsync('tmux', [...socketArgs, 'list-sessions'], { env, timeout: 4000 })
+      .then(() => '', (error: { stderr?: string }) => error.stderr ?? '');
+    if (stderr.startsWith('no server running on ')) return;
+    await delay(10);
+  }
+  throw new Error('isolated tmux server did not stop');
+}
+
+test('real isolated -L and -S servers retain duplicate pane IDs, empty stopped servers and partial failure evidence', { timeout: 15_000 }, async () => {
   const root = await mkdtemp(join(await realpath(tmpdir()), 'dodomux-explicit-'));
   const namedPath = join(root, `tmux-${process.getuid!()}`, 'named');
   const absolutePath = join(root, 'absolute.sock');
@@ -69,6 +81,13 @@ test('real isolated -L and -S servers retain duplicate pane IDs and partial fail
     assert.equal(new Set(both.panes.map((pane) => tmuxPaneIdentityKey(pane.tmux))).size, 2);
     assert.deepEqual(both.panes.map((pane) => pane.tmux.socketPath), [namedPath, absolutePath]);
     await first.dispose(); owned.shift();
+    // The stopped server leaves its socket file: nothing listens, so it has no panes.
+    await waitForStoppedServer(['-L', 'named'], env);
+    const stopped = await captureHostDiscoveryPanes(undefined, Date.now, { env });
+    assert.equal(stopped.ok, true);
+    assert.deepEqual(stopped.sockets?.map((socket) => socket.ok), [true, true]);
+    assert.deepEqual(stopped.panes.map((pane) => pane.tmux.socketPath), [absolutePath]);
+    await rm(namedPath);
     const partial = await captureHostDiscoveryPanes(undefined, Date.now, { env });
     assert.equal(partial.ok, false);
     assert.deepEqual(partial.sockets?.map((socket) => socket.ok), [false, true]);
@@ -76,6 +95,34 @@ test('real isolated -L and -S servers retain duplicate pane IDs and partial fail
     assert.equal((await second.run(['display-message', '-p', '-t', '%0', '#{session_name}'])).trim(), 'same');
   } finally {
     await Promise.all(owned.map((server) => server.dispose()));
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('closing the last session of the unqualified tmux server is a confirmed empty capture', { timeout: 15_000 }, async () => {
+  const root = await mkdtemp(join(await realpath(tmpdir()), 'dodomux-no-server-'));
+  const socket = join(root, `tmux-${process.getuid!()}`, 'default');
+  const { DODOMUX_TMUX_SOCKETS: _dodomux, CHATMUX_TMUX_SOCKETS: _chatmux, ...inherited } = process.env;
+  const env = { ...inherited, TMUX: '', TMUX_TMPDIR: root };
+  // A forking server (unlike `tmux -D`) exits by itself once its last session
+  // is closed. Every command names the test-owned socket explicitly.
+  const tmux = (args: string[]) => execFileAsync('tmux', ['-S', socket, '-f', '/dev/null', ...args], { env, timeout: 4000 });
+  try {
+    await mkdir(join(socket, '..'), { recursive: true, mode: 0o700 });
+    await tmux(['new-session', '-d', '-s', 'last', 'sleep', '60']);
+    assert.equal((await captureHostDiscoveryPanes(undefined, Date.now, { env })).panes.length, 1);
+    await tmux(['kill-session', '-t', '=last']);
+    await waitForStoppedServer(['-S', socket], env);
+    assert.equal((await lstat(socket)).isSocket(), true, 'the exited server leaves its socket file');
+    await assert.rejects(runHostDiscoveryCommand('tmux', ['list-panes', '-a'], 4000, undefined, env), TmuxServerNotRunningError);
+    const empty = await captureHostDiscoveryPanes(undefined, Date.now, { env });
+    assert.equal(empty.ok, true);
+    assert.deepEqual(empty.panes, []);
+    await rm(socket);
+    const missing = await captureHostDiscoveryPanes(undefined, Date.now, { env });
+    assert.equal(missing.ok, false, 'a missing socket file is not confirmed termination');
+  } finally {
+    await tmux(['kill-server']).catch(() => undefined);
     await rm(root, { recursive: true, force: true });
   }
 });
@@ -160,4 +207,6 @@ test('host command cancellation, timeout and output overflow stop only owned obs
   await assert.rejects(pending, { code: 'cancelled' });
   await assert.rejects(runHostDiscoveryCommand(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], 30), { code: 'capture_failed' });
   await assert.rejects(runHostDiscoveryCommand(process.execPath, ['-e', "process.stdout.write('x'.repeat(9 * 1024 * 1024))"]), { code: 'capture_failed' });
+  // Only tmux's own message means "no server"; other commands keep failing closed.
+  await assert.rejects(runHostDiscoveryCommand(process.execPath, ['-e', "process.stderr.write('no server running on /x\\n'); process.exit(1)"]), { code: 'capture_failed' });
 });
