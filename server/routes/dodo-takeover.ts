@@ -23,10 +23,12 @@ import {
   answerTmuxInteractivePrompt,
   assertFreshExternalTmuxTarget,
   captureTmuxPane,
+  captureTmuxPaneHistory,
   getExternalCliSessionsDetailedFresh,
   getTmuxInteractivePrompt,
   killTmuxPane,
   killTmuxSession,
+  normalizeExternalPaneOutput,
   onTranscriptChanged,
   resolveExternalSessionActivity,
   runTmux,
@@ -281,6 +283,17 @@ function broadcastDodoEvent(wss: WebSocketServer | undefined, payload: Record<st
   }
 }
 
+const MAX_PANE_HISTORY_CHARS = 1_048_576;
+
+/** Control characters stripped and the oldest lines dropped past the size cap, never half a line. */
+export function trimPaneHistory(raw: string): string {
+  const output = normalizeExternalPaneOutput(raw, Number.POSITIVE_INFINITY);
+  if (output.length <= MAX_PANE_HISTORY_CHARS) return output;
+  const tail = output.slice(-MAX_PANE_HISTORY_CHARS);
+  const firstBreak = tail.indexOf('\n');
+  return firstBreak === -1 ? tail : tail.slice(firstBreak + 1);
+}
+
 function sendError(res: express.Response, error: unknown, fallbackCode: string, fallbackMessage: string): void {
   const status = Number((error as HttpError)?.statusCode) || 400;
   res.status(status).json({
@@ -324,6 +337,7 @@ export type DodoTakeoverDeps = {
   discover: typeof getExternalCliSessionsDetailedFresh;
   assertFreshTarget: typeof assertFreshExternalTmuxTarget;
   capturePane: typeof captureTmuxPane;
+  capturePaneHistory: typeof captureTmuxPaneHistory;
   readWindowSize: typeof readWindowSize;
   readGitBranch: typeof readGitBranch;
   readPrompt: typeof getTmuxInteractivePrompt;
@@ -349,6 +363,7 @@ const defaultDeps: DodoTakeoverDeps = {
   discover: getExternalCliSessionsDetailedFresh,
   assertFreshTarget: assertFreshExternalTmuxTarget,
   capturePane: captureTmuxPane,
+  capturePaneHistory: captureTmuxPaneHistory,
   readWindowSize,
   readGitBranch,
   readPrompt: getTmuxInteractivePrompt,
@@ -753,6 +768,19 @@ export function createDodoTakeoverRouter(overrides: Partial<DodoTakeoverDeps> = 
       res.json({ ok: true });
     } catch (error) {
       sendError(res, error, 'INPUT_REJECTED', 'Could not send input to the terminal.');
+    }
+  });
+
+  // The pane's tmux scrollback for the terminal's read-only history view. A
+  // read, but addressed like an action: only the exact pane and agent process
+  // the phone shows are captured, and nothing is sent to the pane.
+  router.post('/sessions/:id/history', async (req, res) => {
+    try {
+      const verifiedTarget = await verifyActionTarget(req);
+      const output = trimPaneHistory(await deps.capturePaneHistory(verifiedTarget));
+      res.json({ output, capturedAt: new Date().toISOString() });
+    } catch (error) {
+      sendError(res, error, 'HISTORY_UNAVAILABLE', 'Could not read the terminal history.');
     }
   });
 

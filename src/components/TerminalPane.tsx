@@ -54,6 +54,8 @@ type TerminalPaneProps = {
   busy: boolean;
   actionError: string | null;
   onSendInput: (input: RawTerminalInput) => Promise<void>;
+  /** The pane's tmux scrollback, read once each time the history view opens. */
+  onLoadHistory: () => Promise<string>;
   onChooseAgainProcess: () => void;
   onMetaChange?: (meta: TerminalHeaderMeta | null) => void;
 };
@@ -62,6 +64,20 @@ const TERMINAL_PREFS_KEY = 'dodomux.terminalPrefs.v1';
 const REPEATABLE_KEYS = new Set<RawTerminalKey>(['Up', 'Down', 'Left', 'Right', 'Backspace']);
 const REPEAT_INITIAL_DELAY_MS = 400;
 const REPEAT_INTERVAL_MS = 75;
+/** A downward drag this long on the live terminal opens the history view. */
+const HISTORY_SWIPE_PX = 36;
+/** The history view returns to the live terminal once scrolling settles at its bottom. */
+const HISTORY_SETTLE_MS = 250;
+
+/**
+ * The live terminal is a tmux client, so its xterm holds no scrollback of its
+ * own: tmux keeps the history. Dragging down shows a one-off, read-only copy
+ * of it over the live terminal, which stays attached underneath.
+ */
+type HistoryView =
+  | { status: 'loading' }
+  | { status: 'ready'; text: string; capturedAt: number }
+  | { status: 'error'; message: string };
 
 type StoredTerminalPrefs = {
   fontSize?: number;
@@ -198,6 +214,20 @@ function initialViewportFontSize(): number {
   return defaultTerminalFontSize(Math.max(320, window.innerWidth - 16));
 }
 
+/** True when the interactive surface cannot scroll further up (it only scrolls in split-window mode). */
+function terminalScrolledToTop(container: HTMLElement): boolean {
+  const viewport = container.querySelector<HTMLElement>('[data-terminal-viewport]');
+  return !viewport || viewport.scrollTop <= 0;
+}
+
+function formatCaptureTime(ms: number, locale: string): string {
+  return new Date(ms).toLocaleTimeString(locale === 'zh' ? 'zh-CN' : 'en-GB', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+}
+
 function touchDistance(touches: React.TouchList): number | null {
   if (touches.length < 2) return null;
   const dx = touches[0].clientX - touches[1].clientX;
@@ -212,10 +242,11 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
   busy,
   actionError,
   onSendInput,
+  onLoadHistory,
   onChooseAgainProcess,
   onMetaChange,
 }) => {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const initialPrefs = useMemo(() => readTerminalPrefs(), []);
   const [text, setText] = useState('');
   const [appendEnter, setAppendEnter] = useState(() => initialPrefs.appendEnter ?? true);
@@ -232,12 +263,20 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
   const [interactiveScreenText, setInteractiveScreenText] = useState('');
   const [ptyStatus, setPtyStatus] = useState<InteractiveSurfaceStatus | null>(null);
   const [retryToken, setRetryToken] = useState(0);
+  const [history, setHistory] = useState<HistoryView | null>(null);
   const wakeLock = useWakeLock();
 
   const bridgeRef = useRef<InteractiveTerminalBridge | null>(null);
   const mirrorScrollRef = useRef<HTMLDivElement | null>(null);
   const followRef = useRef(true);
   const pinchRef = useRef<{ startDistance: number; startFontSize: number } | null>(null);
+  const swipeRef = useRef<{ x: number; y: number } | null>(null);
+  const historyScrollRef = useRef<HTMLDivElement | null>(null);
+  const historyRequestRef = useRef(0);
+  const historyLeftBottomRef = useRef(false);
+  const historySettleTimerRef = useRef<number | null>(null);
+  const onLoadHistoryRef = useRef(onLoadHistory);
+  onLoadHistoryRef.current = onLoadHistory;
   const repeatTimersRef = useRef<{ timeout: number | null; interval: number | null }>({
     timeout: null,
     interval: null,
@@ -253,6 +292,41 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
       repeatTimersRef.current.interval = null;
     }
   }, []);
+
+  const clearHistorySettle = useCallback(() => {
+    if (historySettleTimerRef.current !== null) {
+      window.clearTimeout(historySettleTimerRef.current);
+      historySettleTimerRef.current = null;
+    }
+  }, []);
+
+  const closeHistory = useCallback(() => {
+    historyRequestRef.current += 1;
+    clearHistorySettle();
+    setHistory(null);
+  }, [clearHistorySettle]);
+
+  const loadHistory = useCallback(() => {
+    const request = historyRequestRef.current + 1;
+    historyRequestRef.current = request;
+    historyLeftBottomRef.current = false;
+    clearHistorySettle();
+    setHistory({ status: 'loading' });
+    onLoadHistoryRef.current().then(
+      (text) => {
+        if (historyRequestRef.current === request) setHistory({ status: 'ready', text, capturedAt: Date.now() });
+      },
+      (error: unknown) => {
+        if (historyRequestRef.current !== request) return;
+        setHistory({
+          status: 'error',
+          message: error instanceof Error && error.message ? error.message : t('terminal.err.history'),
+        });
+      },
+    );
+  }, [clearHistorySettle, t]);
+
+  useEffect(() => clearHistorySettle, [clearHistorySettle]);
 
   useEffect(() => {
     writeTerminalPrefs({
@@ -283,7 +357,8 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
     setLinksOpen(false);
     setInteractiveScreenText('');
     setPtyStatus(null);
-  }, [sessionIdentityKey]);
+    closeHistory();
+  }, [sessionIdentityKey, closeHistory]);
 
   // Re-evaluate automatic font size on orientation / window width changes until
   // the user explicitly adjusts text size with +/- or pinch zoom.
@@ -300,6 +375,19 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
   const ptyDeclined = ptyStatus?.phase === 'fallback';
   const targetChanged = ptyStatus?.phase === 'target-changed';
   const showInteractive = lineageSafe && !copyMode && !ptyDeclined && !targetChanged;
+  const historyOpen = history !== null;
+
+  // History belongs to the live terminal; the mirror and copy views scroll natively.
+  useEffect(() => {
+    if (!showInteractive) closeHistory();
+  }, [showInteractive, closeHistory]);
+
+  // A loaded history opens at its newest line, where the live screen is.
+  useLayoutEffect(() => {
+    if (history?.status !== 'ready') return;
+    const el = historyScrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [history]);
 
   const mirror = usePaneMirror({
     enabled: lineageSafe && !showInteractive,
@@ -337,6 +425,15 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
     if (copyMode) {
       return { ...shared, label: t('terminal.selectMode'), tone: 'info', cols: fallbackCols, rows: fallbackRows };
     }
+    if (showInteractive && historyOpen) {
+      return {
+        ...shared,
+        label: t('terminal.history'),
+        tone: 'info',
+        cols: ptyStatus?.cols ?? fallbackCols,
+        rows: ptyStatus?.rows ?? fallbackRows,
+      };
+    }
     if (showInteractive) {
       if (ptyStatus?.phase === 'attached') {
         return {
@@ -370,6 +467,7 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
     copyMode,
     fallbackCols,
     fallbackRows,
+    historyOpen,
     lineageSafe,
     mirror.state,
     ptyStatus,
@@ -390,6 +488,7 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
 
   const dispatchInput = useCallback(async (input: RawTerminalInput) => {
     if (!lineageSafe || targetChanged) return;
+    closeHistory();
     if (input.keys?.includes('CtrlC')) {
       triggerHaptic(14);
     }
@@ -400,11 +499,12 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
       }
     }
     await onSendInput(input);
-  }, [lineageSafe, targetChanged, showInteractive, ptyStatus?.phase, onSendInput]);
+  }, [lineageSafe, targetChanged, closeHistory, showInteractive, ptyStatus?.phase, onSendInput]);
 
   const dispatchCtrlCombo = useCallback(async (letter: string) => {
     const combo = ctrlComboForLetter(letter);
     if (!combo || !lineageSafe || targetChanged) return false;
+    closeHistory();
     setStickyCtrl(false);
     triggerHaptic(12);
     if (showInteractive && ptyStatus?.phase === 'attached' && bridgeRef.current) {
@@ -412,7 +512,7 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
     }
     await onSendInput({ keys: [combo.rawKey] });
     return true;
-  }, [lineageSafe, targetChanged, showInteractive, ptyStatus?.phase, onSendInput]);
+  }, [lineageSafe, targetChanged, closeHistory, showInteractive, ptyStatus?.phase, onSendInput]);
 
   const startKeyRepeat = (key: RawTerminalKey) => {
     if (!REPEATABLE_KEYS.has(key) || busy || !lineageSafe || targetChanged) return;
@@ -446,22 +546,55 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
     if (distance !== null && distance > 20) {
       pinchRef.current = { startDistance: distance, startFontSize: fontSize };
     }
+    const touch = event.touches[0];
+    swipeRef.current = event.touches.length === 1 && touch && showInteractive && !historyOpen
+      ? { x: touch.clientX, y: touch.clientY }
+      : null;
   };
 
-  const handleTouchMove = (event: React.TouchEvent) => {
+  const handleTouchMove = (event: React.TouchEvent<HTMLDivElement>) => {
     const pinch = pinchRef.current;
-    if (!pinch) return;
-    const distance = touchDistance(event.touches);
-    if (distance === null) return;
-    const nextSize = clampTerminalFontSize(pinch.startFontSize * (distance / pinch.startDistance));
-    if (nextSize !== fontSize) {
-      setUserAdjustedFont(true);
-      setFontSize(nextSize);
+    if (pinch) {
+      const distance = touchDistance(event.touches);
+      if (distance === null) return;
+      const nextSize = clampTerminalFontSize(pinch.startFontSize * (distance / pinch.startDistance));
+      if (nextSize !== fontSize) {
+        setUserAdjustedFont(true);
+        setFontSize(nextSize);
+      }
+      return;
+    }
+    const swipe = swipeRef.current;
+    const touch = event.touches[0];
+    if (!swipe || !touch || event.touches.length !== 1) return;
+    const dx = touch.clientX - swipe.x;
+    const dy = touch.clientY - swipe.y;
+    if (dy >= HISTORY_SWIPE_PX && dy > Math.abs(dx) * 1.5) {
+      swipeRef.current = null;
+      if (terminalScrolledToTop(event.currentTarget)) loadHistory();
+    } else if (Math.abs(dx) >= HISTORY_SWIPE_PX || dy <= -HISTORY_SWIPE_PX) {
+      swipeRef.current = null;
     }
   };
 
-  const clearPinch = () => {
+  const clearGestures = () => {
     pinchRef.current = null;
+    swipeRef.current = null;
+  };
+
+  const handleHistoryScroll = () => {
+    const el = historyScrollRef.current;
+    if (!el || history?.status !== 'ready') return;
+    clearHistorySettle();
+    const fromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    if (fromBottom > el.clientHeight) {
+      historyLeftBottomRef.current = true;
+    } else if (historyLeftBottomRef.current && fromBottom <= 2) {
+      historySettleTimerRef.current = window.setTimeout(() => {
+        historySettleTimerRef.current = null;
+        closeHistory();
+      }, HISTORY_SETTLE_MS);
+    }
   };
 
   const utilityChip =
@@ -500,9 +633,9 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
       <div
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
-        onTouchEnd={clearPinch}
-        onTouchCancel={clearPinch}
-        className="flex min-h-0 flex-1 flex-col overflow-hidden"
+        onTouchEnd={clearGestures}
+        onTouchCancel={clearGestures}
+        className="relative flex min-h-0 flex-1 flex-col overflow-hidden"
       >
         {showInteractive ? (
           <Suspense
@@ -537,6 +670,58 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
             <div className="flex min-h-full flex-col justify-end">
               <MirrorScreen text={mirrorScreen || ' '} wrap={wrap} fontSize={fontSize} />
             </div>
+          </div>
+        )}
+
+        {history && (
+          <div className="absolute inset-0 z-10 flex flex-col bg-terminal-deep">
+            <div className="px-safe flex shrink-0 items-center justify-between gap-2 border-b border-line/40 bg-canvas/95 py-1.5">
+              <span className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted">
+                <MaterialIcon name="history" size={14} className="shrink-0 text-cyan-signal" />
+                <span className="truncate">
+                  {history.status === 'ready'
+                    ? t('terminal.historyNote', { time: formatCaptureTime(history.capturedAt, locale) })
+                    : t('terminal.history')}
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={loadHistory}
+                disabled={history.status === 'loading'}
+                className="inline-flex h-7 shrink-0 items-center gap-1 rounded-full bg-surface px-2.5 text-[11px] font-semibold text-body transition-all hover:bg-soft hover:text-mint active:scale-95 disabled:opacity-40"
+              >
+                <MaterialIcon name="refresh" size={13} />
+                <span>{t('terminal.historyRetry')}</span>
+              </button>
+            </div>
+            <div
+              ref={historyScrollRef}
+              onScroll={handleHistoryScroll}
+              className="px-safe min-h-0 flex-1 overflow-auto overscroll-contain pt-2 pb-14"
+            >
+              {history.status === 'ready' ? (
+                <div className="flex min-h-full flex-col justify-end">
+                  <MirrorScreen text={history.text || ' '} wrap={wrap} fontSize={fontSize} />
+                </div>
+              ) : history.status === 'loading' ? (
+                <p className="flex h-full items-center justify-center gap-2 text-xs text-muted">
+                  <MaterialIcon name="progress_activity" size={16} className="animate-spin" />
+                  <span>{t('terminal.historyLoading')}</span>
+                </p>
+              ) : (
+                <p role="alert" className="flex h-full items-center justify-center px-6 text-center text-xs text-danger">
+                  {history.message}
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={closeHistory}
+              className="absolute right-3 bottom-3 inline-flex h-9 items-center gap-1 rounded-full bg-mint-strong px-3.5 text-xs font-semibold text-mint-on shadow-lg transition-all hover:bg-mint active:scale-95"
+            >
+              <MaterialIcon name="expand_more" size={16} />
+              <span>{t('terminal.backToLive')}</span>
+            </button>
           </div>
         )}
       </div>
@@ -661,7 +846,7 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
                 </span>
               )}
             </button>
-            {showInteractive ? (
+            {showInteractive && !historyOpen ? (
               <button
                 type="button"
                 aria-label={t('terminal.keyboard')}
