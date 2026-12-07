@@ -12,9 +12,14 @@ import { getCachedTmuxInteractiveActivity } from '@/modules/providers/services/t
 import {
   createTmuxControlObserver,
   createTmuxOutputActivityMonitor,
+  DIRECT_TMUX_CONTROL_LAUNCH,
+  PARENT_DEATH_TMUX_CONTROL_LAUNCH,
+  probeTmuxControlLaunch,
+  tmuxControlCommand,
   tmuxControlOutputPaneId,
   tmuxOutputActivityFinished,
   tmuxObserverIsSafe,
+  type TmuxControlLaunch,
   type TmuxControlObserverFactory,
   type TmuxOutputActivityTransition,
 } from '@/modules/providers/services/tmux-output-activity-monitor.service.js';
@@ -157,23 +162,11 @@ test('control-mode observers exclude their client from tmux size calculation', {
 
   try {
     await writeFile(executable, '#!/bin/sh\nprintf "%s\\n" "$@" > "$TMUX_ARGS_FILE"\n', { mode: 0o755 });
+    await writeFile(path.join(tempDirectory, 'setpriv'), '#!/bin/sh\nprintf "%s\\n" "$@" > "$TMUX_ARGS_FILE.setpriv"\n', { mode: 0o755 });
     process.env.PATH = `${tempDirectory}:${originalPath ?? ''}`;
     process.env.TMUX_ARGS_FILE = argsFile;
-    createTmuxControlObserver(
-      { socketPath: '/tmp/tmux-test.sock', sessionId: '$42' },
-      () => undefined,
-      () => undefined,
-    );
-
-    await waitFor(async () => {
-      try {
-        return (await readFile(argsFile, 'utf8')).length > 0;
-      } catch {
-        return false;
-      }
-    });
-    const args = (await readFile(argsFile, 'utf8')).trim().split('\n');
-    assert.deepEqual(args, [
+    const session = { socketPath: '/tmp/tmux-test.sock', sessionId: '$42' };
+    const controlArgs = [
       '-C',
       '-S',
       '/tmp/tmux-test.sock',
@@ -183,7 +176,23 @@ test('control-mode observers exclude their client from tmux size calculation', {
       'active-pane,ignore-size',
       '-t',
       '$42',
-    ]);
+    ];
+    const recorded = async (file: string) => {
+      await waitFor(async () => {
+        try {
+          return (await readFile(file, 'utf8')).length > 0;
+        } catch {
+          return false;
+        }
+      });
+      return (await readFile(file, 'utf8')).trim().split('\n');
+    };
+
+    createTmuxControlObserver(session, () => undefined, () => undefined);
+    assert.deepEqual(await recorded(argsFile), controlArgs);
+
+    createTmuxControlObserver(session, () => undefined, () => undefined, PARENT_DEATH_TMUX_CONTROL_LAUNCH);
+    assert.deepEqual(await recorded(`${argsFile}.setpriv`), ['--pdeathsig', 'KILL', '--', 'tmux', ...controlArgs]);
   } finally {
     if (originalPath === undefined) delete process.env.PATH;
     else process.env.PATH = originalPath;
@@ -191,6 +200,56 @@ test('control-mode observers exclude their client from tmux size calculation', {
     else process.env.TMUX_ARGS_FILE = originalArgsFile;
     await rm(tempDirectory, { recursive: true, force: true });
   }
+});
+
+test('observers die with DodoMux through setpriv on Linux and run tmux directly elsewhere', async () => {
+  const probes: string[][] = [];
+  const succeeds = (ok: boolean) => async (command: string, args: string[]) => {
+    probes.push([command, ...args]);
+    return ok;
+  };
+
+  assert.equal(await probeTmuxControlLaunch('linux', succeeds(true)), PARENT_DEATH_TMUX_CONTROL_LAUNCH);
+  assert.deepEqual(probes, [['setpriv', '--pdeathsig', 'KILL', '--', 'tmux', '-V']]);
+  assert.equal(await probeTmuxControlLaunch('linux', succeeds(false)), DIRECT_TMUX_CONTROL_LAUNCH, 'no usable setpriv');
+  probes.length = 0;
+  assert.equal(await probeTmuxControlLaunch('darwin', succeeds(true)), DIRECT_TMUX_CONTROL_LAUNCH);
+  assert.deepEqual(probes, [], 'parent-death signals are Linux only');
+
+  const session = { socketPath: '/tmp/a.sock', sessionId: '$3' };
+  assert.deepEqual(tmuxControlCommand(session), {
+    command: 'tmux',
+    args: ['-C', '-S', '/tmp/a.sock', 'attach-session', '-r', '-f', 'active-pane,ignore-size', '-t', '$3'],
+  });
+  assert.deepEqual(tmuxControlCommand(session, PARENT_DEATH_TMUX_CONTROL_LAUNCH).args.slice(0, 5), [
+    '--pdeathsig', 'KILL', '--', 'tmux', '-C',
+  ]);
+});
+
+test('starts each observer with the resolved control launch', async () => {
+  const session = {
+    ...row('claude', 31),
+    providerSessionId: null,
+    activity: 'unknown' as const,
+  };
+  const collector = fakeCollector(snapshot([session]));
+  const launch: TmuxControlLaunch = { command: 'launcher', prefixArgs: ['--marker'] };
+  const launches: (TmuxControlLaunch | undefined)[] = [];
+  const monitor = createTmuxOutputActivityMonitor(collector.source, {
+    fallbackMs: 60_000,
+    canObserveSession: async () => true,
+    controlLaunch: async () => launch,
+    observerFactory: (_identity, _onOutput, _onExit, used) => {
+      launches.push(used);
+      return { close: () => undefined };
+    },
+    capture: async () => 'Working',
+    subscribeTranscript: () => () => undefined,
+  });
+  monitor.start();
+  await waitFor(() => launches.length === 1);
+  assert.equal(launches[0], launch);
+  monitor.dispose();
 });
 
 test('keeps a Claude INPUT state without an open chat', async () => {
