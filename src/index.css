@@ -102,8 +102,9 @@
   padding-top: env(safe-area-inset-top, 0px);
 }
 
+/* --app-safe-bottom is 0 while the software keyboard covers the home indicator. */
 .pb-safe {
-  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-bottom: var(--app-safe-bottom, env(safe-area-inset-bottom, 0px));
 }
 
 .px-safe {
