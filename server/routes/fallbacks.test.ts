@@ -64,6 +64,21 @@ test('client-side routes (including / and a bare /api) get index.html, files tha
   }
 });
 
+test('client-side routes work when the bundle lives inside a dot-prefixed install root like ~/.dodomux', async () => {
+  const hiddenDist = path.join(tempRoot, '.dodomux', 'releases', '2.0.0', 'dist');
+  fs.mkdirSync(hiddenDist, { recursive: true });
+  const indexPath = path.join(hiddenDist, 'index.html');
+  fs.writeFileSync(indexPath, '<!doctype html><title>spa-hidden</title>');
+  const { base, server } = await start(indexPath);
+  try {
+    const res = await fetch(`${base}/pair?code=test-token`);
+    assert.equal(res.status, 200);
+    assert.match(await res.text(), /<title>spa-hidden<\/title>/);
+  } finally {
+    await stop(server);
+  }
+});
+
 test('a missing frontend bundle is reported as 503 instead of a broken page', async () => {
   const { base, server } = await start(path.join(tempRoot, 'does-not-exist.html'));
   try {

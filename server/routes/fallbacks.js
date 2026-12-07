@@ -36,13 +36,19 @@ export function registerApiNotFound(app) {
  * `/{*splat}` is the Express 5 spelling of Express 4's `*` (it also matches `/`).
  */
 export function registerSpaFallback(app, indexPath) {
+  const resolvedIndexPath = path.resolve(indexPath);
+  const indexDir = path.dirname(resolvedIndexPath);
+  const indexFile = path.basename(resolvedIndexPath);
+
   app.get('/{*splat}', (req, res) => {
     if (path.extname(req.path)) {
       return res.status(404).send('Not found');
     }
-    if (fs.existsSync(indexPath)) {
+    if (fs.existsSync(resolvedIndexPath)) {
       res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-      res.sendFile(indexPath);
+      // Pass `root` so Express/send checks dotfiles relative to `dist/`, not ancestor
+      // directories like `~/.dodomux/` (which otherwise trigger a 404 under default dotfiles='ignore').
+      res.sendFile(indexFile, { root: indexDir });
     } else {
       res.status(503).send('DodoMux frontend bundle not built yet. Run `npm run build`.');
     }

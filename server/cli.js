@@ -11,6 +11,7 @@
  *   dodo devices revoke <id>    Revoke a Passkey device & invalidate sessions
  *   dodo service <action>       Manage the systemd user service
  *   dodo status                 Display configuration, storage, and device status
+ *   dodo update [version]       Update to the latest release (or switch/rollback to a version)
  *   dodo uninstall [--purge]    Remove the installation (keeps data unless --purge)
  *   dodo help | version
  */
@@ -57,12 +58,15 @@ const VALUE_OPTIONS = new Map([
   ['--trusted-proxies', 'trustedProxies'],
   ['--client-ip-header', 'clientIpHeader'],
   ['--proxy-hops', 'proxyHops'],
+  ['--to', 'targetVersion'],
 ]);
 
 const FLAG_OPTIONS = new Map([
   ['--yes', ['yes', true]],
   ['-y', ['yes', true]],
   ['--purge', ['purge', true]],
+  ['--check', ['check', true]],
+  ['--force', ['force', true]],
   ['--follow', ['follow', true]],
   ['-f', ['follow', true]],
   ['--service', ['service', true]],
@@ -285,6 +289,7 @@ Devices:
   devices revoke <id>       Revoke a Passkey device and sign out every session
 
 Maintenance:
+  update [version]          Update to the latest release (--check to check only, --force to reinstall)
   uninstall [--purge]       Remove the service and installed releases (--purge also deletes data)
   help | version
 
@@ -366,6 +371,18 @@ export async function runDodoCli(args = process.argv.slice(2)) {
     case 'info':
       await runStatusCommand();
       break;
+    case 'update': {
+      const { runUpdate } = await import('./cli-commands/update.js');
+      process.exitCode = await runUpdate(
+        {
+          check: options.check === true,
+          force: options.force === true,
+          targetVersion: options.targetVersion ?? subcommand,
+        },
+        { currentVersion: packageJson.version, colors: c },
+      );
+      break;
+    }
     case 'uninstall': {
       const { runUninstall } = await import('./cli-commands/uninstall.js');
       process.exitCode = await runUninstall({ purge: options.purge === true, yes: options.yes === true }, { colors: c });

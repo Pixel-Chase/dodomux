@@ -104,7 +104,14 @@ systemd=true
 
 ## 升级
 
-重新运行安装命令即可：
+直接运行内置更新命令即可：
+
+```bash
+dodo update              # 自动检查并升级到最新版本
+dodo update --check      # 仅检查是否有新版本，不安装
+```
+
+也可以重新运行安装脚本原地升级：
 
 ```bash
 curl -fsSL https://github.com/Pixel-Chase/dodomux/releases/latest/download/install.sh | sh
@@ -113,6 +120,12 @@ curl -fsSL https://github.com/Pixel-Chase/dodomux/releases/latest/download/insta
 新版本解压到新目录，`current` 原子切换，已安装的服务会自动重启。**tmux 中正在运行的 Agent 会话不受影响**。旧版本目录会保留，用于回滚。
 
 ## 回滚
+
+```bash
+dodo update <旧版本号>
+```
+
+或通过安装脚本指定版本：
 
 ```bash
 curl -fsSL https://github.com/Pixel-Chase/dodomux/releases/latest/download/install.sh | DODOMUX_VERSION=<旧版本号> sh
