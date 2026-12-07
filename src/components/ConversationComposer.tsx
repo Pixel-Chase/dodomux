@@ -96,6 +96,7 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
   const [localError, setLocalError] = useState<string | null>(null);
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const measureRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   useEffect(() => {
     saveComposerDraft(draftKey, { draft, selectedSkills });
@@ -106,16 +107,19 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
   }, [draftKey, images]);
 
   // Auto-grow / auto-shrink textarea to fit content up to collapsed or expanded ceiling.
+  // Measure a hidden twin rather than collapsing the focused textarea to 0px on each
+  // keystroke, which on iOS Safari left only the caret visible until the field lost focus.
   useLayoutEffect(() => {
     const el = textareaRef.current;
-    if (!el) return;
-    el.style.height = '0px';
+    const measure = measureRef.current;
+    if (!el || !measure) return;
     const expandedMax = typeof window !== 'undefined' ? Math.round(window.innerHeight * 0.48) : 340;
-    const metrics = computeTextareaMetrics(el.scrollHeight, expanded, expandedMax);
-    el.style.height = `${metrics.heightPx}px`;
-    el.style.overflowY = metrics.overflowY;
+    const metrics = computeTextareaMetrics(measure.scrollHeight, expanded, expandedMax);
+    const height = `${metrics.heightPx}px`;
+    if (el.style.height !== height) el.style.height = height;
+    if (el.style.overflowY !== metrics.overflowY) el.style.overflowY = metrics.overflowY;
     setCanToggleExpand(metrics.canToggleExpand);
-  }, [draft, expanded]);
+  }, [draft, expanded, canToggleExpand]);
 
   const inlineQuery = useMemo(() => skillsEnabled ? detectSkillQuery(draft, cursorIndex, trigger) : null, [skillsEnabled, draft, cursorIndex, trigger]);
   const inlineQueryKey = inlineQuery ? `${inlineQuery.replaceStart}:${inlineQuery.trigger}${inlineQuery.query}` : null;
@@ -333,6 +337,12 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
     }
   };
 
+  // Shared by the textarea and its measuring twin so both wrap text the same way.
+  // 16px: iOS Safari zooms the page into any focused field set smaller than that.
+  const textareaBoxClass = `w-full resize-none border-0 pl-4 text-base leading-relaxed ${
+    hasAttachments ? 'pt-2 pb-1' : 'pt-3 pb-1'
+  } ${canToggleExpand ? 'pr-10' : 'pr-4'}`;
+
   return (
     <div className="space-y-2">
       {localError && (
@@ -527,9 +537,16 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
             placeholder={t('convo.placeholder', { agent: agentLabel })}
             disabled={busy}
             style={{ minHeight: `${COMPOSER_MIN_HEIGHT_PX}px` }}
-            className={`block w-full resize-none border-0 bg-transparent pl-4 text-[15px] leading-relaxed text-ink placeholder:text-muted/85 focus:ring-0 focus:outline-hidden ${
-              hasAttachments ? 'pt-2 pb-1' : 'pt-3 pb-1'
-            } ${canToggleExpand ? 'pr-10' : 'pr-4'}`}
+            className={`block ${textareaBoxClass} bg-transparent text-ink placeholder:text-muted/85 focus:ring-0 focus:outline-hidden`}
+          />
+          <textarea
+            ref={measureRef}
+            aria-hidden="true"
+            tabIndex={-1}
+            readOnly
+            rows={1}
+            value={draft}
+            className={`pointer-events-none invisible absolute top-0 left-0 h-0 overflow-hidden ${textareaBoxClass}`}
           />
           {canToggleExpand && (
             <button
