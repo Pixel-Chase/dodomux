@@ -32,6 +32,9 @@ Thanks for your interest in contributing to DodoMux! Before you start, please ta
    ```bash
    npm run dev
    ```
+   It needs no configuration: it keeps its own database in `.dodomux-dev/` and
+   reads only the repository's `.env` (both untracked), never an installed
+   service's `~/.dodomux`. Pair a browser with `npm run dev:pair`.
 5. Create a branch for your changes:
    ```bash
    git checkout -b feat/your-feature-name
