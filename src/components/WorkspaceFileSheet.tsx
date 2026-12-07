@@ -51,6 +51,8 @@ function WorkspaceFileSheet({ source, onFinish }: {
   useLayoutEffect(() => {
     const el = dialog.current!;
     el.showModal();
+    // showModal focuses the first button (close, while "up" is disabled), and iOS rings it.
+    el.focus();
     return () => { el.close(); clearTimeout(hold.current); };
   }, []);
 
@@ -80,10 +82,10 @@ function WorkspaceFileSheet({ source, onFinish }: {
   }
   const navButton = 'min-h-11 rounded-lg px-3 text-sm text-body hover:bg-soft disabled:opacity-35';
   return (
-    <dialog ref={dialog} aria-label={t('files.title')}
+    <dialog ref={dialog} aria-label={t('files.title')} tabIndex={-1}
       onCancel={event => { event.preventDefault(); finish(); }}
       onClick={event => { if (event.target === dialog.current) finish(); }}
-      className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none bg-transparent p-0 text-ink backdrop:bg-black/60 backdrop:backdrop-blur-[2px]">
+      className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none bg-transparent p-0 text-ink outline-hidden backdrop:bg-black/60 backdrop:backdrop-blur-[2px]">
       <section className="pb-safe absolute inset-x-0 bottom-0 mx-auto flex h-[55dvh] max-w-2xl flex-col rounded-t-xl border-t border-line bg-surface shadow-2xl"
         onTouchStart={event => {
           const touch = event.touches[0];
@@ -103,7 +105,10 @@ function WorkspaceFileSheet({ source, onFinish }: {
             onClick={() => navigate(directory.split('/').slice(0, -1).join('/'))}><MaterialIcon name="arrow_back" size={19} /></button>
           <MaterialIcon name="folder_open" size={18} className="shrink-0 text-mint" />
           <h2 className="min-w-0 flex-1 truncate font-mono text-sm font-semibold" title={directory}>{directory || t('files.root')}</h2>
-          <button type="button" className={navButton} onClick={() => finish()}>{t('files.close')}</button>
+          <button type="button" aria-label={t('files.close')} title={t('files.close')} onClick={() => finish()}
+            className="-mr-1 flex size-11 shrink-0 items-center justify-center rounded-full text-muted hover:bg-soft hover:text-ink active:bg-soft">
+            <MaterialIcon name="close" size={20} />
+          </button>
         </header>
         <p className="border-b border-line/50 bg-canvas/40 px-4 py-2 text-xs text-muted">{t('files.hint')}</p>
         <div ref={list} className="min-h-0 flex-1 divide-y divide-line/50 overflow-y-auto overscroll-contain px-2 py-1">
