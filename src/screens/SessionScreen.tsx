@@ -11,13 +11,14 @@ import { useVisualViewportHeight } from '../hooks/useVisualViewportHeight';
 import { useI18n } from '../i18n/useI18n';
 import type { DodoSession, DodoSkillItem, RawTerminalKey, SendTurnInput, TranscriptTurn } from '../types/dodo';
 import { paneView, type SessionView } from '../utils/appRoute';
+import { discoveryNoticeMessageKey, type DiscoveryNotice } from '../utils/discoveryHealth';
 
 type SessionScreenProps = {
   /** The session being shown; null when it is not in the list (ended, or a stale link). */
   session: DodoSession | null;
   /** The first session list has arrived; before that a missing session is not yet "gone". */
   sessionsLoaded: boolean;
-  discoveryUnknown: boolean;
+  discoveryNotice: DiscoveryNotice;
   /** `replaced`: the pane now runs another agent process than the one the user opened. */
   selection: 'none' | 'current' | 'replaced';
   lineageSafe: boolean;
@@ -235,18 +236,18 @@ export const SessionScreen: React.FC<SessionScreenProps> = (props) => {
     />
   );
 
+  const unknownText = props.discoveryNotice === 'none' ? '' : t(discoveryNoticeMessageKey(props.discoveryNotice));
+
   if (!session) {
     const message = !props.sessionsLoaded
       ? t('common.loading')
-      : props.discoveryUnknown
-        ? t('list.unknown')
-        : t('session.gone');
+      : unknownText || t('session.gone');
     return (
       <div className="flex h-dvh flex-col bg-canvas">
         {header}
         <main className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center gap-4 p-6 text-center text-sm text-muted">
           <p>{message}</p>
-          {props.sessionsLoaded && !props.discoveryUnknown && (
+          {props.sessionsLoaded && props.discoveryNotice === 'none' && (
             <button
               type="button"
               onClick={onBack}
@@ -293,13 +294,13 @@ export const SessionScreen: React.FC<SessionScreenProps> = (props) => {
         </div>
       )}
 
-      {props.discoveryUnknown && (
+      {unknownText && (
         <div
           role="status"
           className={`mx-auto w-full shrink-0 pb-2 ${inTerminal ? 'px-safe pt-2' : 'max-w-md px-5 md:max-w-2xl'}`}
         >
           <div className="rounded-xl border-l-4 border-pending bg-surface px-3.5 py-2 text-xs text-pending">
-            {t('list.unknown')}
+            {unknownText}
           </div>
         </div>
       )}
