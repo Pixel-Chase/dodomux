@@ -184,6 +184,7 @@ export const zh = {
   'prompt.answerLabel': '你的回答',
   'prompt.answerPlaceholder': '输入你的回答…',
   'prompt.typeOwn': '输入自己的回答…',
+  'prompt.preview': '预览',
   'prompt.cancel': '取消（Esc）',
   'prompt.err.changed': '你回答之前，提示已经发生变化。',
 

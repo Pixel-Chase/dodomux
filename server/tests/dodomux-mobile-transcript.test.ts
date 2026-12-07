@@ -131,3 +131,45 @@ test('user turns expose commandName and renderable user image references without
   ]);
   assert.equal(JSON.stringify(turns[0]).includes(png), false);
 });
+
+test('an AskUserQuestion turn carries every option preview even when its tool input is clipped', () => {
+  const diagram = Array.from({ length: 30 }, (_, row) => `│ row ${row} ${'─'.repeat(40)} │`).join('\n');
+  const [turn] = toMobileTurns([msg({
+    id: 'q1',
+    kind: 'tool_use',
+    toolName: 'AskUserQuestion',
+    toolInput: {
+      questions: [{
+        question: 'Which history view should we build?',
+        header: 'Scroll',
+        multiSelect: false,
+        options: [
+          { label: 'Read-only view (Recommended)', description: 'Native scroll', preview: diagram },
+          { label: 'tmux copy-mode', description: 'Scrolls the real pane', preview: 'x'.repeat(5_000) },
+          { label: 'Plain', description: 'No preview' },
+          { description: 'an option without a label is dropped' },
+        ],
+      }, { question: 'not a question: no options' }],
+    },
+  })]);
+  assert.equal(turn!.truncated, true, 'the JSON shown in the tool card is clipped');
+  assert.deepEqual(turn!.askQuestions?.map((question) => question.question), ['Which history view should we build?']);
+  const [first, second, third] = turn!.askQuestions![0]!.options;
+  assert.equal(turn!.askQuestions![0]!.options.length, 3);
+  assert.equal(first!.preview, diagram);
+  assert.equal(first!.previewTruncated, undefined);
+  assert.equal(second!.previewTruncated, true);
+  assert.ok(second!.preview!.length < 5_000);
+  assert.deepEqual(third, { label: 'Plain', description: 'No preview' });
+});
+
+test('only AskUserQuestion calls with readable questions get askQuestions', () => {
+  const turns = toMobileTurns([
+    msg({ id: 'b1', kind: 'tool_use', toolName: 'Bash', toolInput: { questions: [{ question: 'q', options: [{ label: 'a' }] }] } }),
+    msg({ id: 'q1', kind: 'tool_use', toolName: 'AskUserQuestion', toolInput: { questions: 'not a list' } }),
+    msg({ id: 'q2', kind: 'tool_use', toolName: 'AskUserQuestion', toolInput: '{"questions":[{"question":"From a string?","options":[{"label":"Yes"}]}]}' }),
+  ]);
+  assert.equal(turns[0]!.askQuestions, undefined);
+  assert.equal(turns[1]!.askQuestions, undefined);
+  assert.deepEqual(turns[2]!.askQuestions, [{ question: 'From a string?', multiSelect: false, options: [{ label: 'Yes' }] }]);
+});
