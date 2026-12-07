@@ -3,10 +3,11 @@ import React, { useCallback, useEffect, useState } from 'react';
 import type { CompletionNotificationDevice } from '../../shared/completion-notifications';
 import type { ProviderQuota } from '../../shared/server-status';
 import { AppHeader } from '../components/AppHeader';
-import { BottomNav, type NavTarget } from '../components/BottomNav';
+import type { NavTarget } from '../components/BottomNav';
 import { ClaudeQuotaConsentSheet } from '../components/ClaudeQuotaConsentSheet';
 import { ConnectionPill } from '../components/ConnectionPill';
 import { MaterialIcon } from '../components/MaterialIcon';
+import { TabScreen } from '../components/TabScreen';
 import type { SocketConnectionState } from '../hooks/useDodoSocket';
 import { LOCALES, LOCALE_NATIVE_NAMES } from '../i18n/locale';
 import { useI18n } from '../i18n/useI18n';
@@ -424,13 +425,13 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   };
 
   return (
-    <div className="flex min-h-dvh flex-col bg-canvas">
+    <TabScreen active="settings" onNavigate={onNavigate}>
       <AppHeader
         left={<h1 className="font-display text-title-lg font-bold tracking-tight text-ink">{t('settings.title')}</h1>}
         right={<ConnectionPill state={connectionState} variant="muted" />}
       />
 
-      <main className="mx-auto w-full max-w-md flex-1 space-y-7 px-5 pt-2 pb-28 md:max-w-2xl">
+      <main className="mx-auto w-full max-w-md flex-1 space-y-7 px-5 pt-2 pb-8 md:max-w-2xl">
         <section className="space-y-2.5">
           <div className="flex items-center justify-between px-1">
             <h2 className="text-xs font-semibold tracking-wide text-muted uppercase">{t('settings.notifications')}</h2>
@@ -676,8 +677,6 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           </button>
         </section>
       </main>
-
-      <BottomNav active="settings" onNavigate={onNavigate} />
-    </div>
+    </TabScreen>
   );
 };
