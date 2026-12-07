@@ -3,7 +3,7 @@ import { rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import { defaultDodoUploadRoot, persistValidatedImages, validateIncomingImages, type ValidatedUploadImage } from '@/modules/dodo/index.js';
+import { defaultDodoUploadRoot, listWorkspaceFiles, persistValidatedImages, validateIncomingImages, type ValidatedUploadImage } from '@/modules/dodo/index.js';
 import { AppError } from '@/shared/utils.js';
 
 import {
@@ -161,6 +161,14 @@ class Attachment {
     const entries = await listSkillEntries(this.connection, task.cwd, this.id, false);
     if (token !== this.token) throw stale();
     return { skills: entries.map(e => e.choice) };
+  }
+
+  async files(expectedRoot: unknown, directory: unknown, page: unknown) {
+    const token = this.token;
+    const task = await this.currentTask();
+    const files = await listWorkspaceFiles(task.cwd, expectedRoot, directory, page);
+    if (token !== this.token) throw stale();
+    return files;
   }
 
   send(input: MessageInput, expectedTurnId: unknown, expectedLastTurnId: unknown) {
@@ -502,6 +510,10 @@ export class CodexTasks {
 
   skills(id: string, token: unknown) {
     return this.selected(id, token).skills();
+  }
+
+  files(id: string, token: unknown, expectedRoot: unknown, directory: unknown, page: unknown) {
+    return this.selected(id, token).files(expectedRoot, directory, page);
   }
 
   async send(id: string, body: TaskSendRequest) {

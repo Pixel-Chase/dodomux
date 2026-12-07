@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 
 import { MAX_TASK_SKILLS } from '../../shared/codex-tasks';
 import { useI18n } from '../i18n/useI18n';
@@ -20,6 +21,7 @@ import {
   skillToken,
   stripSkillQueryRange,
 } from '../utils/composerInput';
+import { insertFileReference } from '../utils/fileReference';
 import {
   ImagePrepareError,
   MAX_UPLOAD_IMAGES,
@@ -28,9 +30,11 @@ import {
 } from '../utils/imageUpload';
 
 import { MaterialIcon } from './MaterialIcon';
+import { WorkspaceFileButton, type WorkspaceFileSource } from './WorkspaceFileSheet';
 
 type ConversationComposerProps = {
   draftKey: string;
+  fileSource?: WorkspaceFileSource;
   agentLabel: string;
   inputLabel: string;
   maxLength?: number;
@@ -60,6 +64,7 @@ function hasFinePointer(): boolean {
 
 export const ConversationComposer: React.FC<ConversationComposerProps> = ({
   draftKey,
+  fileSource,
   agentLabel,
   inputLabel,
   skillMode = 'text',
@@ -97,6 +102,7 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const measureRef = useRef<HTMLTextAreaElement | null>(null);
+  const fileAnchor = useRef({ start: 0, end: 0 });
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   useEffect(() => {
     saveComposerDraft(draftKey, { draft, selectedSkills });
@@ -605,6 +611,34 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
             >
               {trigger}
             </button>}
+
+            {fileSource && !busy && <WorkspaceFileButton
+              key={JSON.stringify(fileSource)}
+              source={fileSource}
+              onOpen={() => {
+                const el = textareaRef.current!;
+                fileAnchor.current = { start: el.selectionStart, end: el.selectionEnd };
+                setManualSkillSheetOpen(false);
+                setDismissedQueryKey(inlineQueryKey);
+              }}
+              onFinish={path => {
+                const el = textareaRef.current!;
+                let { start, end } = fileAnchor.current;
+                if (path) {
+                  const inserted = insertFileReference(draft, start, end, path);
+                  if (maxLength && inserted.text.length > maxLength) {
+                    setLocalError(t('files.tooLong', { max: maxLength }));
+                  } else {
+                    notifyPresence(true);
+                    flushSync(() => setDraft(inserted.text));
+                    start = end = inserted.caret;
+                  }
+                }
+                el.focus({ preventScroll: true });
+                el.setSelectionRange(start, end);
+                setCursorIndex(start);
+              }}
+            />}
 
             {images.length > 0 && (
               <span

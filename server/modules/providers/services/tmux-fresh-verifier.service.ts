@@ -22,6 +22,7 @@ export type VerifiedTmuxActionTarget = Readonly<{
   tmux: Readonly<TmuxPaneIdentity>;
   process: Readonly<TmuxProcessGeneration>;
   kind: ExternalCliKind;
+  cwd: string | null;
   tmuxName: string | null;
   providerSessionId: string | null;
   /** Transcript binding evidence; null when absent. Pane verification is independent. */
@@ -45,6 +46,7 @@ export function createVerifiedTmuxActionTarget(
   tmuxName: string | null,
   providerSessionId: string | null = null,
   binding: ExternalSessionBinding | null = null,
+  cwd: string | null = null,
 ): VerifiedTmuxActionTarget {
   const identity = Object.freeze({ ...tmux });
   copyLocalTmuxSocketEvidence(tmux, identity);
@@ -52,6 +54,7 @@ export function createVerifiedTmuxActionTarget(
     tmux: identity,
     process: Object.freeze({ ...process }),
     kind,
+    cwd,
     tmuxName,
     providerSessionId,
     binding: providerSessionId === null ? null : binding,
@@ -96,5 +99,6 @@ export async function assertFreshExternalTmuxTarget(
     target.tmuxName,
     target.providerSessionId ?? null,
     target.binding ?? null,
+    target.cwd ?? null,
   );
 }

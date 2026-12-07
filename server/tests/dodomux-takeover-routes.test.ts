@@ -103,7 +103,7 @@ test('a Codex pane is a terminal: no transcript, no structured action, raw input
   assert.equal(session.transcriptAvailable, false);
   assert.equal(activityLookups, 0);
   const body = { tmux: paneA, generation, message: 'hello', promptId: 'screen-prompt', choices: [1] };
-  for (const endpoint of ['send', 'prompt', 'prompt/custom']) {
+  for (const endpoint of ['send', 'prompt', 'prompt/custom', 'files']) {
     const refused = await request(`/sessions/${idA}/${endpoint}`, body);
     assert.equal(refused.status, 409, endpoint);
     assert.equal(refused.body.code, 'PANE_IS_TERMINAL_ONLY', endpoint);
@@ -111,6 +111,25 @@ test('a Codex pane is a terminal: no transcript, no structured action, raw input
   assert.deepEqual((await request(`/sessions/${idA}/skills`)).body, { skills: [] });
   assert.equal((await request(`/sessions/${idA}/input`, { tmux: paneA, generation, keys: ['Enter'] })).status, 200);
   assert.deepEqual(calls.sent.filter((value) => value.includes('hello') || value.endsWith(':answer') || value.endsWith(':custom')), []);
+});
+
+test('files are scoped to the selected Claude pane and process generation', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dodo-pane-files-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(root, 'example.ts'), '');
+  const { request, calls } = await fixture(t, {
+    assertFreshTarget: async (_pane, process) => {
+      assert.deepEqual(process, generation);
+      return createVerifiedTmuxActionTarget(paneA, generation, 'claude', 'work', null, null, root);
+    },
+  });
+  const body = { tmux: paneA, generation, directory: '', expectedRoot: root };
+  const result = await request(`/sessions/${idA}/files`, body);
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.body.entries, [{ name: 'example.ts', kind: 'file', size: 0 }]);
+  assert.equal((await request(`/sessions/${idB}/files`, body)).status, 409);
+  assert.equal((await request(`/sessions/${idA}/files`, { ...body, expectedRoot: '/' })).status, 409);
+  assert.deepEqual(calls.sent, []);
 });
 
 test('refreshing one session never captures another pane', async (t) => {

@@ -7,6 +7,18 @@
 export const en = {
   // Shared
   'common.cancel': 'Cancel',
+  'files.title': 'Browse workspace files',
+  'files.root': 'Working directory',
+  'files.directory': 'Directory',
+  'files.hint': 'Tap or hold a file to insert its relative path at the cursor.',
+  'files.up': 'Parent directory',
+  'files.close': 'Close',
+  'files.previous': 'Previous page',
+  'files.next': 'Next page',
+  'files.error': 'Cannot read this directory.',
+  'files.retry': 'Retry',
+  'files.empty': 'No selectable files or directories here.',
+  'files.tooLong': 'Shorten the draft before inserting this path (limit {max} characters).',
   'common.send': 'Send',
   'common.loading': 'Loading…',
   'lang.switch': 'Switch language',

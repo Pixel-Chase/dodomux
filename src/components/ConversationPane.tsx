@@ -120,6 +120,10 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({
           ) : (
             <ConversationComposer
               draftKey={session.id}
+              fileSource={{
+                url: '/api/dodo/sessions/' + encodeURIComponent(session.id) + '/files',
+                context: { tmux: session.tmux, generation: session.generation, expectedRoot: session.projectPath },
+              }}
               agentLabel={agentLabel}
               inputLabel={t('convo.inputLabel', { agent: agentLabel, pane: session.tmux.paneId })}
               busy={busyAction}

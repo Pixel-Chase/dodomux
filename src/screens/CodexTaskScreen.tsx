@@ -315,6 +315,10 @@ export function CodexTaskScreen({ id, back }: { id: string; back: () => void }) 
             )}
             <ConversationComposer
               draftKey={'codex/' + id}
+              fileSource={data && !error ? {
+                url: url + '/files',
+                context: { attachment: data.attachment, expectedRoot: data.task.cwd },
+              } : undefined}
               agentLabel="Codex"
               inputLabel={t('convo.placeholder', { agent: 'Codex' })}
               skills={currentCatalog?.skills ?? []}

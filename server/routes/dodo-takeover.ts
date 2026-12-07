@@ -9,6 +9,7 @@ import {
   discoverSessionSkills,
   dodoSessionId,
   looksLikeInteractivePrompt,
+  listWorkspaceFiles,
   mapSessionStatus,
   persistValidatedImages,
   readGitBranch,
@@ -628,6 +629,16 @@ export function createDodoTakeoverRouter(overrides: Partial<DodoTakeoverDeps> = 
       res.send(decoded.bytes);
     } catch (error) {
       sendError(res, error, 'TOOL_IMAGE_UNAVAILABLE', 'Could not load the image.');
+    }
+  });
+
+  router.post('/sessions/:id/files', async (req, res) => {
+    try {
+      const target = await verifyConversation(req);
+      const { expectedRoot, directory, page } = req.body;
+      res.json(await listWorkspaceFiles(target.cwd, expectedRoot, directory, page));
+    } catch (error) {
+      sendError(res, error, 'DIRECTORY_UNAVAILABLE', 'Directory unavailable.');
     }
   });
 
