@@ -186,6 +186,20 @@ function findLastIndex(lines: string[], predicate: (line: string) => boolean): n
   return -1;
 }
 
+/**
+ * The line where a Claude Code question's key hint starts. In a narrow window
+ * Claude Code wraps the hint between words onto a second line
+ * (`… · Esc to` / `cancel`, seen on 2.1.337 at 60 columns).
+ */
+function claudeAskHintIndex(lines: string[]): number {
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    if (CLAUDE_ASK_HINT_RE.test(lines[index])) return index;
+    const next = lines[index + 1];
+    if (next !== undefined && CLAUDE_ASK_HINT_RE.test(`${lines[index].trimEnd()} ${next.trim()}`)) return index;
+  }
+  return -1;
+}
+
 function nearestQuestion(lines: string[], beforeIndex: number): string | null {
   for (let index = beforeIndex - 1; index >= Math.max(0, beforeIndex - 14); index -= 1) {
     const line = cleanLine(lines[index]);
@@ -417,7 +431,7 @@ function parseCodexAsyncStack(screen: string): ParsedPrompt | null {
 
 function parseClaudeQuestion(screen: string): ParsedPrompt | null {
   const lines = screen.replace(ANSI_RE, '').split(/\r?\n/);
-  const hintIndex = findLastIndex(lines, (line) => CLAUDE_ASK_HINT_RE.test(line));
+  const hintIndex = claudeAskHintIndex(lines);
   if (hintIndex < 0) return null;
   const rows = parseNumberedRows(lines, Math.max(0, hintIndex - 64), hintIndex);
   if (!sequentialRows(rows)) return null;
@@ -486,6 +500,98 @@ function parseClaudeQuestion(screen: string): ParsedPrompt | null {
     questionCount: claudeQuestionCount(lines, rows[0].lineIndex),
     advanceMenuIndex,
     advanceLabel,
+  });
+}
+
+const CLAUDE_CHAT_ROW_RE = /^([❯›>])?\s*Chat about this$/;
+/** Where a preview box line starts: two or more spaces, then one of its left borders. */
+const PREVIEW_BORDER_RE = /\s{2,}[┌│└]/;
+
+/**
+ * A Claude Code question whose options carry previews (verified on 2.1.337):
+ * the options stand in a left column beside the focused option's preview box,
+ * a long label wraps onto the next line of that column, descriptions are not
+ * shown, there is no "Type something." row, and "Chat about this" is an
+ * unnumbered row below the divider. Claude Code offers previews only for
+ * single-select questions. While "Chat about this" is focused the previewed
+ * option keeps its `❯`, so a marked Chat row is the cursor.
+ */
+function parseClaudePreviewQuestion(screen: string): ParsedPrompt | null {
+  const lines = screen.replace(ANSI_RE, '').split(/\r?\n/).map((line) => line.trimEnd());
+  const hintIndex = claudeAskHintIndex(lines);
+  if (hintIndex < 0) return null;
+  let chatIndex = -1;
+  for (let index = hintIndex - 1; index >= Math.max(0, hintIndex - 3); index -= 1) {
+    if (CLAUDE_CHAT_ROW_RE.test(cleanLine(lines[index]))) {
+      chatIndex = index;
+      break;
+    }
+  }
+  if (chatIndex < 1 || !isDivider(lines[chatIndex - 1])) return null;
+  const dividerIndex = chatIndex - 1;
+  const start = Math.max(0, dividerIndex - 64);
+
+  // Lines of the right column alone (box borders, "Notes: …") begin with
+  // spaces only, so their indentation is the box's column in any script.
+  let boxColumn: number | null = null;
+  for (let index = start; index < dividerIndex; index += 1) {
+    const match = lines[index].match(/^(\s+)[┌│└]/);
+    if (match) {
+      boxColumn = match[1].length;
+      break;
+    }
+  }
+  const leftColumn = (line: string): string => {
+    const border = line.search(PREVIEW_BORDER_RE);
+    if (border >= 0) return line.slice(0, border).trimEnd();
+    const indent = line.length - line.trimStart().length;
+    return boxColumn !== null && indent >= boxColumn ? '' : line;
+  };
+
+  const rows: NumberedRow[] = [];
+  for (let index = start; index < dividerIndex; index += 1) {
+    const left = leftColumn(lines[index]);
+    const match = left.trim().match(NUMBERED_OPTION_RE);
+    if (match) {
+      rows.push({
+        number: Number.parseInt(match[2], 10),
+        label: match[3].trim(),
+        selected: Boolean(match[1]),
+        checked: false,
+        lineIndex: index,
+      });
+    } else if (rows.length > 0 && left.trim()) {
+      // A wrapped label: "Read-only view" / "(Recommended)".
+      rows[rows.length - 1].label += ` ${left.trim()}`;
+    }
+  }
+  if (rows.length < 2 || !sequentialRows(rows)) return null;
+  if (rows.some((row) => /^\[[ xX✓✔]\]/.test(row.label) || /^Type something\.?$/i.test(row.label))) return null;
+  const question = nearestQuestion(lines, rows[0].lineIndex);
+  if (!question) return null;
+
+  const chatSelected = Boolean(cleanLine(lines[chatIndex]).match(CLAUDE_CHAT_ROW_RE)?.[1]);
+  const marked = rows.flatMap((row, index) => (row.selected ? [index] : []));
+  if (!chatSelected && marked.length !== 1) return null;
+  const selectedIndex = chatSelected ? rows.length : marked[0];
+  return finishPrompt({
+    kind: 'question',
+    title: 'Question',
+    question,
+    body: null,
+    options: rows.map((row) => ({ label: row.label })),
+    multiSelect: false,
+    customOptionNumber: null,
+  }, 'claude', {
+    responder: 'claude-question',
+    menuLabels: [...rows.map((row) => row.label), 'Chat about this'],
+    selectedIndex,
+    checkedOptionIndices: [],
+    customMenuIndex: null,
+    rejectWithEscapeIndex: null,
+    questionCount: claudeQuestionCount(lines, rows[0].lineIndex),
+    advanceMenuIndex: null,
+    advanceLabel: null,
   });
 }
 
@@ -667,12 +773,13 @@ function parseClaudeApproval(screen: string): ParsedPrompt | null {
 }
 
 function promptTailIsActive(prompt: ParsedPrompt, screen: string): boolean {
-  const last = screen
+  const tail = screen
     .replace(ANSI_RE, '')
     .split(/\r?\n/)
     .map(cleanLine)
     .filter((line) => line && !isDivider(line))
-    .at(-1) ?? '';
+    .slice(-2);
+  const last = tail.at(-1) ?? '';
   if (prompt.responder === 'codex-menu') return CODEX_CONTINUE_HINT_RE.test(last);
   if (prompt.responder === 'codex-question') return CODEX_ASK_HINT_RE.test(last);
   if (prompt.responder === 'codex-async-question') {
@@ -684,7 +791,12 @@ function promptTailIsActive(prompt: ParsedPrompt, screen: string): boolean {
   }
   // parseCodexAsyncStack already requires the summary right above the composer.
   if (prompt.responder === 'codex-async-stack') return true;
-  if (prompt.responder === 'claude-question') return CLAUDE_ASK_HINT_RE.test(last);
+  if (prompt.responder === 'claude-question') {
+    // The hint ends the screen, on one line or wrapped onto two.
+    const previous = tail.length === 2 ? tail[0] : '';
+    return CLAUDE_ASK_HINT_RE.test(last)
+      || (!CLAUDE_ASK_HINT_RE.test(previous) && CLAUDE_ASK_HINT_RE.test(`${previous} ${last}`));
+  }
   // The review menu has no key hint: its Cancel row must end the screen.
   if (prompt.responder === 'claude-review') return /^(?:[❯›>]\s*)?2\.\s+Cancel$/.test(last);
   if (prompt.responder === 'codex-approval') {
@@ -709,7 +821,12 @@ export function parseTmuxInteractivePrompt(
         parseCodexApproval(screen),
       ]
     : kind === 'claude'
-      ? [parseClaudeQuestion(screen), parseClaudeReview(screen), parseClaudeApproval(screen)]
+      ? [
+          parseClaudeQuestion(screen),
+          parseClaudePreviewQuestion(screen),
+          parseClaudeReview(screen),
+          parseClaudeApproval(screen),
+        ]
       : [];
   return candidates.find((candidate): candidate is ParsedPrompt =>
     candidate !== null && promptTailIsActive(candidate, screen)) ?? null;
