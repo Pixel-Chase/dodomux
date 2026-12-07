@@ -26,6 +26,7 @@ test('a session path wins over a hash', () => {
 
 test('every route survives a round trip through its URL', () => {
   const routes: AppRoute[] = [
+    { name: 'codex-task', id: '00000000-0000-4000-8000-000000000001' },
     { name: 'list' },
     { name: 'session', id: '%3' },
     { name: 'new' },

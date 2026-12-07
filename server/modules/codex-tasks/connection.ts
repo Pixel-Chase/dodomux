@@ -1,0 +1,118 @@
+import { createConnection } from 'node:net';
+
+import WebSocket from 'ws';
+
+import { AppError } from '@/shared/utils.js';
+
+export function offline() {
+  return new AppError('Codex shared server is unavailable.', { statusCode: 503, code: 'CODEX_OFFLINE' });
+}
+export function stale() {
+  return new AppError('The Codex task or request changed. Refresh the task.', {
+    statusCode: 409,
+    code: 'CODEX_STALE',
+  });
+}
+
+export type Packet = {
+  id?: number | string;
+  method?: string;
+  params?: Record<string, unknown>;
+  result?: unknown;
+  error?: { code?: number };
+};
+
+export class CodexConnection {
+  private readonly ws: WebSocket;
+  private sequence = 0;
+  private calls = new Map<number, { finish: (value: unknown) => void; fail: (error: Error) => void }>();
+  readonly ready: Promise<void>;
+
+  constructor(socket: string, receive: (packet: Packet) => void, onClose: () => void) {
+    this.ws = new WebSocket('ws://localhost/', {
+      createConnection: () => createConnection({ path: socket }),
+      handshakeTimeout: 3000,
+      perMessageDeflate: false,
+    });
+    this.ws.on('message', (raw) => {
+      try {
+        const packet: Packet = JSON.parse(raw.toString());
+        if (packet.method) receive(packet);
+        else if (typeof packet.id === 'number') {
+          const call = this.calls.get(packet.id);
+          if (packet.error?.code === -32601) {
+            call?.fail(
+              new AppError('This Codex server does not support the task protocol.', {
+                statusCode: 502,
+                code: 'CODEX_UNSUPPORTED',
+              }),
+            );
+          } else if (packet.error) call?.fail(stale());
+          else call?.finish(packet.result);
+        }
+      } catch {
+        this.close();
+      }
+    });
+    this.ws.on('close', () => {
+      for (const call of this.calls.values()) call.fail(offline());
+      onClose();
+    });
+    this.ws.on('error', () => this.close());
+    this.ready = new Promise<void>((resolve, reject) => {
+      this.ws.once('close', () => reject(offline()));
+      this.ws.once('open', resolve);
+    })
+      .then(async () => {
+        await this.call('initialize', {
+          clientInfo: { name: 'dodomux', version: '1' },
+          capabilities: { experimentalApi: true },
+        });
+        this.send({ method: 'initialized' });
+      })
+      .catch((error) => {
+        this.close();
+        throw error;
+      });
+  }
+
+  send(packet: Packet) {
+    if (this.ws.readyState !== WebSocket.OPEN) throw offline();
+    this.ws.send(JSON.stringify(packet));
+  }
+
+  call<T>(method: string, params: Record<string, unknown>): Promise<T> {
+    const id = ++this.sequence;
+    return new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.calls.delete(id);
+        reject(offline());
+        this.close();
+      }, 12_000);
+      const clean = () => {
+        clearTimeout(timer);
+        this.calls.delete(id);
+      };
+      this.calls.set(id, {
+        finish: (value) => {
+          clean();
+          resolve(value as T);
+        },
+        fail: (err) => {
+          clean();
+          reject(err);
+        },
+      });
+      try {
+        this.send({ id, method, params });
+      } catch {
+        clean();
+        reject(offline());
+      }
+    });
+  }
+
+  close() {
+    this.ws.terminate();
+  }
+}

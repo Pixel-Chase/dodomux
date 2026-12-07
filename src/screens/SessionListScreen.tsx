@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 
+import type { CodexTask } from '../../shared/codex-tasks';
 import { AppHeader, BrandMark } from '../components/AppHeader';
 import { BottomNav, type NavTarget } from '../components/BottomNav';
 import { ConnectionPill } from '../components/ConnectionPill';
@@ -9,13 +10,14 @@ import { PwaInstallBanner } from '../components/PwaBanners';
 import { StatusAlertBanner } from '../components/StatusAlertBanner';
 import { StatusBadge } from '../components/StatusBadge';
 import { SwipeableSessionCard } from '../components/SwipeableSessionCard';
+import { useCodexResource } from '../hooks/useCodexResource';
 import type { SocketConnectionState } from '../hooks/useDodoSocket';
 import type { SessionWatchEntry } from '../hooks/useSessionNotificationWatch';
 import { useI18n } from '../i18n/useI18n';
-import type { DodoSession, ProviderKind, SessionStatus } from '../types/dodo';
+import type { DodoSession, ProviderKind } from '../types/dodo';
 import { formatRelativeTime } from '../utils/relativeTime';
+import { getSessionList, type SessionListFilter as Filter } from '../utils/sessionList';
 
-type Filter = 'all' | Exclude<SessionStatus, 'ERROR'>;
 const FILTERS: readonly Filter[] = ['all', 'WAIT', 'RUN', 'READY'];
 const PROVIDERS: readonly ProviderKind[] = ['claude', 'codex'];
 
@@ -44,25 +46,13 @@ type SessionListScreenProps = {
   globalNotificationsPaused?: boolean;
   onToggleSessionWatch?: (sessionId: string) => void;
   onRefresh?: () => Promise<void> | void;
-  onOpenSession: (id: string) => void;
+  onOpenTask: (id: string) => void;
+  onOpenSession: (id: string, view: 'conversation' | 'terminal') => void;
   onEditAlias?: (session: DodoSession) => void;
   onRequestCloseSession?: (session: DodoSession) => void;
   onNewSession: () => void;
   onNavigate: (target: NavTarget) => void;
 };
-
-function matchesQuery(session: DodoSession, query: string): boolean {
-  if (!query) return true;
-  const needle = query.toLowerCase();
-  return [
-    session.title,
-    session.alias,
-    session.tmux.sessionName,
-    session.projectPath,
-    session.summary,
-    session.branch,
-  ].some((field) => field?.toLowerCase().includes(needle));
-}
 
 const BranchSvg: React.FC = () => (
   <svg width="11" height="11" viewBox="0 0 24 24" fill="none" aria-hidden="true" className="shrink-0">
@@ -290,13 +280,16 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
   globalNotificationsPaused = false,
   onToggleSessionWatch,
   onRefresh,
+  onOpenTask,
   onOpenSession,
   onEditAlias,
   onRequestCloseSession,
   onNewSession,
   onNavigate,
 }) => {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const taskList = useCodexResource<{ tasks: CodexTask[] }>('/api/dodo/codex-tasks', 6000);
+  const tasks = taskList.data?.tasks;
   const [filter, setFilter] = useState<Filter>(() =>
     typeof window !== 'undefined' ? parseInitialFilter(window.location.search) : 'all',
   );
@@ -347,38 +340,66 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
     if (shouldRefresh && onRefresh) {
       setRefreshing(true);
       try {
-        await onRefresh();
+        await Promise.all([onRefresh(), taskList.refresh()]);
       } finally {
         setRefreshing(false);
       }
     }
   };
 
-  const counts = useMemo(() => {
-    const byStatus: Record<Filter, number> = { all: 0, WAIT: 0, RUN: 0, READY: 0 };
-    for (const session of sessions) {
-      if (providerFilter !== 'all' && session.provider !== providerFilter) continue;
-      byStatus.all += 1;
-      if (session.status !== 'ERROR') byStatus[session.status] += 1;
-    }
-    return byStatus;
-  }, [sessions, providerFilter]);
-
-  const visible = useMemo(
-    () =>
-      sessions
-        .filter((session) => (providerFilter === 'all' ? true : session.provider === providerFilter))
-        .filter((session) => (filter === 'all' ? true : session.status === filter))
-        .filter((session) => matchesQuery(session, query.trim())),
-    [sessions, providerFilter, filter, query],
+  const { counts, claudePanes, codexPanes, visibleTasks, terminalFallback } = useMemo(
+    () => getSessionList(sessions, tasks, taskList.error !== null, providerFilter, filter, query),
+    [sessions, tasks, taskList.error, providerFilter, filter, query],
   );
-
   const emptyText =
-    sessions.length > 0
+    sessions.length > 0 || (!taskList.error && tasks?.length)
       ? t('list.emptyFiltered')
       : tmuxRuntime === 'unavailable'
         ? t('list.emptyNoTmux')
         : t('list.emptyNone');
+
+  const renderPane = (session: DodoSession) => {
+    const isOpen = swipedSessionId === session.id;
+    const watch = watchBySessionId[session.id];
+    const canToggleWatch = Boolean(watch?.eligible && onToggleSessionWatch);
+    const isMuted = Boolean(watch?.eligible && !watch.watched && !globalNotificationsPaused);
+    const card = (
+      <SessionCard
+        session={session}
+        muted={isMuted}
+        canToggleWatch={canToggleWatch}
+        watched={watch?.watched ?? true}
+        watchBusy={watch?.busy ?? false}
+        globalPaused={globalNotificationsPaused}
+        onToggleWatch={canToggleWatch ? () => onToggleSessionWatch!(session.id) : undefined}
+        swipeOpen={isOpen}
+        onToggleSwipe={() => setSwipedSessionId((curr) => (curr === session.id ? null : session.id))}
+        onOpen={() => {
+          setSwipedSessionId(null);
+          onOpenSession(session.id, session.provider === 'codex' ? 'terminal' : 'conversation');
+        }}
+      />
+    );
+    return (
+      <li key={session.id}>
+        {onEditAlias && onRequestCloseSession ? (
+          <SwipeableSessionCard
+            isOpen={isOpen}
+            onOpenChange={(open) => setSwipedSessionId(open ? session.id : (curr) => (curr === session.id ? null : curr))}
+            onEditAlias={() => onEditAlias(session)}
+            onRequestClose={() => onRequestCloseSession(session)}
+            watched={watch?.watched ?? true}
+            watchBusy={watch?.busy ?? false}
+            onToggleWatch={canToggleWatch ? () => onToggleSessionWatch!(session.id) : undefined}
+          >
+            {card}
+          </SwipeableSessionCard>
+        ) : (
+          card
+        )}
+      </li>
+    );
+  };
 
   return (
     <div className="flex min-h-dvh flex-col bg-canvas">
@@ -510,61 +531,44 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
           onInstall={onInstallPwa}
         />
 
-        {visible.length === 0 ? (
+        {taskList.error && providerFilter !== 'claude' && <p role="status" className="px-1 text-sm text-muted">{t('task.offline')}</p>}
+        {visibleTasks.length > 0 && <section className="space-y-3">
+          <h2 className="font-display text-sm font-semibold text-body">{t('task.group')}</h2>
+          <ul className="space-y-3">{visibleTasks.map(task => <li key={task.id}>
+            <button type="button" onClick={() => onOpenTask(task.id)}
+              className={`w-full rounded-2xl bg-surface p-4 text-left ${task.status === 'WAIT' ? 'border-l-4 border-pending' : ''}`}>
+              <div className="flex items-center gap-3"><ProviderIcon provider="codex" size={18} />
+                <span className="min-w-0 flex-1 truncate font-semibold text-ink">{task.title || t('task.title')}</span>
+                <StatusBadge status={task.status} /></div>
+              <p className="mt-2 truncate text-xs text-muted">{task.cwd}</p>
+              <p className="mt-2 flex justify-between text-xs text-muted"><span>{formatRelativeTime(new Date(task.updatedAt * 1000).toISOString(), locale)}</span>
+                <span className="font-mono">{task.id.slice(-8)}</span></p>
+            </button>
+          </li>)}</ul>
+        </section>}
+        {!claudePanes.length && !codexPanes.length && !visibleTasks.length && (
           <div className="py-16 text-center">
             <MaterialIcon name="terminal" size={36} className="mb-2 text-muted" />
             <p className="text-sm text-muted">{emptyText}</p>
           </div>
-        ) : (
-          <div className="space-y-3">
-            {(onEditAlias || onRequestCloseSession) && (
-              <p className="px-1 text-[11px] text-muted">{t('list.swipeHint')}</p>
-            )}
-            <ul className="space-y-4">
-              {visible.map((session) => {
-                const isOpen = swipedSessionId === session.id;
-                const watch = watchBySessionId[session.id];
-                const canToggleWatch = Boolean(watch?.eligible && onToggleSessionWatch);
-                const isMuted = Boolean(watch?.eligible && !watch.watched && !globalNotificationsPaused);
-                const card = (
-                  <SessionCard
-                    session={session}
-                    muted={isMuted}
-                    canToggleWatch={canToggleWatch}
-                    watched={watch?.watched ?? true}
-                    watchBusy={watch?.busy ?? false}
-                    globalPaused={globalNotificationsPaused}
-                    onToggleWatch={canToggleWatch ? () => onToggleSessionWatch!(session.id) : undefined}
-                    swipeOpen={isOpen}
-                    onToggleSwipe={() => setSwipedSessionId((curr) => (curr === session.id ? null : session.id))}
-                    onOpen={() => {
-                      setSwipedSessionId(null);
-                      onOpenSession(session.id);
-                    }}
-                  />
-                );
-                return (
-                  <li key={session.id}>
-                    {onEditAlias && onRequestCloseSession ? (
-                      <SwipeableSessionCard
-                        isOpen={isOpen}
-                        onOpenChange={(open) => setSwipedSessionId(open ? session.id : (curr) => (curr === session.id ? null : curr))}
-                        onEditAlias={() => onEditAlias(session)}
-                        onRequestClose={() => onRequestCloseSession(session)}
-                        watched={watch?.watched ?? true}
-                        watchBusy={watch?.busy ?? false}
-                        onToggleWatch={canToggleWatch ? () => onToggleSessionWatch!(session.id) : undefined}
-                      >
-                        {card}
-                      </SwipeableSessionCard>
-                    ) : (
-                      card
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
+        )}
+        {claudePanes.length > 0 && (
+          <section className="space-y-3">
+            <h2 className="font-display text-sm font-semibold text-body">{t('task.terminals')}</h2>
+            {(onEditAlias || onRequestCloseSession) && <p className="px-1 text-[11px] text-muted">{t('list.swipeHint')}</p>}
+            <ul className="space-y-4">{claudePanes.map(renderPane)}</ul>
+          </section>
+        )}
+        {codexPanes.length > 0 && (
+          <details key={terminalFallback ? 'fallback' : 'shared'} open={terminalFallback} className="group/terminals">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-xl bg-surface px-4 text-sm font-semibold text-body [&::-webkit-details-marker]:hidden">
+              <MaterialIcon name="terminal" size={18} />
+              {t('task.codexTerminals', { count: codexPanes.length })}
+              <MaterialIcon name="expand_more" size={20} className="ml-auto transition-transform group-open/terminals:rotate-180" />
+            </summary>
+            {(onEditAlias || onRequestCloseSession) && <p className="mt-3 px-1 text-[11px] text-muted">{t('list.swipeHint')}</p>}
+            <ul className="mt-3 space-y-4">{codexPanes.map(renderPane)}</ul>
+          </details>
         )}
       </main>
 

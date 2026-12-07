@@ -1,3 +1,5 @@
+import { isCodexThreadId } from '../../shared/codex-tasks';
+
 import { sessionIdFromPath, sessionPath } from './sessionLink';
 
 /**
@@ -8,6 +10,7 @@ import { sessionIdFromPath, sessionPath } from './sessionLink';
 export type AppRoute =
   | { name: 'list' }
   | { name: 'session'; id: string }
+  | { name: 'codex-task'; id: string }
   | { name: 'new' }
   | { name: 'status' }
   | { name: 'settings' };
@@ -15,6 +18,7 @@ export type AppRoute =
 export function parseRoute(pathname: string, hash: string): AppRoute {
   const id = sessionIdFromPath(pathname);
   if (id) return { name: 'session', id };
+  if (hash.startsWith('#/codex/') && isCodexThreadId(hash.slice(8))) return { name: 'codex-task', id: hash.slice(8) };
   if (hash === '#/new') return { name: 'new' };
   if (hash === '#/status') return { name: 'status' };
   if (hash === '#/settings') return { name: 'settings' };
@@ -25,6 +29,8 @@ export function routeUrl(route: AppRoute): string {
   switch (route.name) {
     case 'session':
       return sessionPath(route.id);
+    case 'codex-task':
+      return '/#/codex/' + route.id;
     case 'new':
       return '/#/new';
     case 'status':

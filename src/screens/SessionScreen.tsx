@@ -347,6 +347,7 @@ export const SessionScreen: React.FC<SessionScreenProps> = (props) => {
           />
         ) : (
           <ConversationPane
+            onChooseSharedTask={onBack}
             key={session.conversationKey ?? session.id}
             session={session}
             messages={props.messages}

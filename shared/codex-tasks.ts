@@ -1,0 +1,45 @@
+// A shared Codex task is addressed by the daemon's thread id, independently of tmux.
+export const isCodexThreadId = (id: string) => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
+
+export type CodexTask = {
+  id: string;
+  title: string;
+  cwd: string;
+  status: 'RUN' | 'READY' | 'ERROR' | 'WAIT';
+  updatedAt: number;
+};
+
+export type TaskMessage = {
+  id: string;
+  role: 'assistant' | 'user' | 'tool';
+  kind: 'text' | 'thinking' | 'tool' | 'error';
+  content: string;
+  timestamp: string;
+  toolName?: string;
+  toolSummary?: string;
+  toolResult?: { content: string; isError: boolean; truncated: boolean };
+  imageCount?: number;
+  truncated?: boolean;
+};
+
+export type TaskQuestion = {
+  id: string;
+  question: string;
+  options: { label: string; description: string }[];
+  freeText: boolean;
+};
+
+export type TaskDecision = 'accept' | 'decline' | 'cancel';
+export type TaskPrompt = { token: string } & (
+  | { kind: 'command' | 'file'; description: string; choices: TaskDecision[] }
+  | { kind: 'permissions'; description: string; permissions: Record<string, unknown>; choices: TaskDecision[] }
+  | { kind: 'questions'; questions: TaskQuestion[] }
+  | { kind: 'unsupported' }
+);
+export type TaskPage = { messages: TaskMessage[]; nextCursor: string | null };
+export type TaskDetail = TaskPage & {
+  task: CodexTask;
+  prompts: TaskPrompt[];
+  attachment: string;
+  activeTurnId: string | null;
+};
