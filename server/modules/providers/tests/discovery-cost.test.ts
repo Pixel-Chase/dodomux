@@ -47,7 +47,7 @@ class FakeWebSocket {
 
 type Client = { ws: FakeWebSocket; rows: Map<string, DiscoveryRow> };
 
-const EXTERNAL_TMUX = '/tmp/test\t$1\t@1\t%1\texternal-ssh\t101\tssh\t\t/work\t\t\n';
+const EXTERNAL_TMUX = '/tmp/test\t$1\t@1\t%1\texternal-ssh\t101\tssh\t/work\t\t\n';
 const EXTERNAL_PS = 'PID PPID COMMAND COMMAND\n101 1 ssh ssh host\n';
 
 function createExternalRunner(): ExternalCliSessionCommandRunner {

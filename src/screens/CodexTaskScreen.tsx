@@ -87,9 +87,10 @@ export function CodexTaskScreen({ id, back }: { id: string; back: () => void }) 
   const { data, error, refresh } = useCodexResource<TaskDetail>(url, 2300);
   const [older, setOlder] = useState<(TaskPage & { attachment: string }) | null>(null);
   const [draft, setDraft] = useState(() => loadComposerDraft('codex/' + id).draft);
+  const draftTarget = useRef<Pick<TaskDetail, 'attachment' | 'activeTurnId' | 'lastStoredTurnId'> | null>(null);
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState<'task.actionError' | 'task.reviewDraft' | null>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   const previousHeight = useRef(0);
@@ -107,6 +108,11 @@ export function CodexTaskScreen({ id, back }: { id: string; back: () => void }) 
     }
   }, [older]);
   const updateDraft = (value: string) => {
+    if (!value.trim()) draftTarget.current = null;
+    else if (!draftTarget.current && data) {
+      const { attachment, activeTurnId, lastStoredTurnId } = data;
+      draftTarget.current = { attachment, activeTurnId, lastStoredTurnId };
+    }
     setDraft(value);
     saveComposerDraft('codex/' + id, { draft: value, selectedSkills: [] });
   };
@@ -114,11 +120,11 @@ export function CodexTaskScreen({ id, back }: { id: string; back: () => void }) 
     if (lock.current) return;
     lock.current = true;
     setBusy(true);
-    setFailed(false);
+    setFailure(null);
     try {
       await action();
     } catch {
-      setFailed(true);
+      setFailure('task.actionError');
     } finally {
       await refresh();
       lock.current = false;
@@ -144,7 +150,16 @@ export function CodexTaskScreen({ id, back }: { id: string; back: () => void }) 
     setOlder({ ...page, messages: Array.from(all.values()), attachment: data.attachment });
   }
   async function sendDraft() {
-    await submit('/messages', { text: draft, expectedTurnId: data?.activeTurnId });
+    if (!data) return;
+    const target = draftTarget.current;
+    const { attachment, activeTurnId, lastStoredTurnId } = data;
+    if (target && (target.attachment !== attachment || target.activeTurnId !== activeTurnId ||
+        target.lastStoredTurnId !== lastStoredTurnId)) {
+      draftTarget.current = { attachment, activeTurnId, lastStoredTurnId };
+      setFailure('task.reviewDraft');
+      return;
+    }
+    await submit('/messages', { text: draft, expectedTurnId: activeTurnId, lastStoredTurnId });
     updateDraft('');
     follow.current = true;
   }
@@ -154,11 +169,12 @@ export function CodexTaskScreen({ id, back }: { id: string; back: () => void }) 
         compact
         left={
           <div className="flex min-w-0 items-center gap-3">
-            <BackButton onClick={back} />
+            <BackButton onClick={back} label={t('task.back')} />
             <h1 className="truncate font-semibold text-ink">{data?.task.title || t('task.title')}</h1>
           </div>
         }
-        right={data && <StatusBadge status={data.task.status} />}
+        right={data?.task.unloaded ? <span className="text-sm text-muted">{t('task.saved')}</span>
+          : data && <StatusBadge status={data.task.status} />}
       />
       <div
         ref={scroll}
@@ -205,9 +221,9 @@ export function CodexTaskScreen({ id, back }: { id: string; back: () => void }) 
           if (canSend) void run(sendDraft);
         }}
       >
-        {failed && (
+        {failure && (
           <p role="alert" className="text-sm text-pending">
-            {t('task.actionError')}
+            {t(failure)}
           </p>
         )}
         <div className="mb-2 flex items-end gap-2">

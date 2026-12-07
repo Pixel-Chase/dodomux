@@ -30,7 +30,8 @@ export const TMUX_OUTPUT_CLEAR_CONFIRM_MS = 350;
 export const TMUX_OUTPUT_FALLBACK_MS = 30_000;
 export const TMUX_OUTPUT_RECONNECT_MAX_MS = 30_000;
 
-type SupportedKind = Extract<ExternalLocalCliKind, 'claude' | 'codex'>;
+// Screens are read for prompts only where DodoMux can parse them: Claude Code.
+type SupportedKind = Extract<ExternalLocalCliKind, 'claude'>;
 type SessionIdentity = Pick<TmuxPaneIdentity, 'socketPath' | 'sessionId'>;
 type Timer = ReturnType<typeof setTimeout>;
 
@@ -111,7 +112,7 @@ type SessionState = {
   reconnectDelayMs: number;
 };
 
-const SUPPORTED_KINDS = new Set<SupportedKind>(['codex', 'claude']);
+const SUPPORTED_KINDS = new Set<SupportedKind>(['claude']);
 const CONTROL_OUTPUT_RE = /^%(?:extended-)?output\s+(%\d+)(?:\s|$)/;
 const CONTROL_BUFFER_MAX = 1024 * 1024;
 

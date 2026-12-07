@@ -83,7 +83,7 @@ test('command-runner discovery also applies owner configuration without launchin
       commands.push(command);
       if (command === 'tmux') {
         assert.deepEqual(args.slice(0, 3), ['list-panes', '-a', '-F']);
-        return `${tmux.socketPath}\t$1\t@1\t%1\tcustom-fixture\t${f.pid}\tmy-agent\t\t/same/cwd\t\t\n`;
+        return `${tmux.socketPath}\t$1\t@1\t%1\tcustom-fixture\t${f.pid}\tmy-agent\t/same/cwd\t\t\n`;
       }
       assert.equal(command, 'ps');
       assert.deepEqual(args, ['-eo', 'pid,ppid,comm,args']);

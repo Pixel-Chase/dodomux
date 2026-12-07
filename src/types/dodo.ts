@@ -27,11 +27,9 @@ export type PendingPrompt = {
   multiSelect: boolean;
   checkedChoiceNumbers: number[];
   customOptionNumber: number | null;
-  /** False when the prompt has no safe cancel (the server refuses choice 0). */
-  cancellable: boolean;
 };
 
-export type TranscriptState = 'verified' | 'unverified' | 'unavailable';
+export type TranscriptState = 'verified' | 'unavailable';
 
 export type TranscriptToolResult = {
   content: string;
@@ -72,7 +70,7 @@ export type TranscriptAskQuestion = {
 
 export type SkillScope = 'project' | 'user' | 'builtin';
 
-export type SkillTrigger = '/' | '$';
+export type SkillTrigger = '/';
 
 export type DodoSkillItem = {
   name: string;
@@ -112,7 +110,6 @@ export type DodoSession = {
   generation: ProcessGeneration;
   activeForegroundProcess: string;
   lineageVerified: boolean;
-  conversationKey?: string | null;
   transcriptAvailable: boolean;
   transcript: TranscriptState;
   pendingPrompt: PendingPrompt | null;

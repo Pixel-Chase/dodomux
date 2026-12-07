@@ -17,8 +17,9 @@ export function taskSummary(raw: Fields): CodexTask | null {
   if (
     raw.ephemeral ||
     raw.parentThreadId ||
+    raw.attachedToThreadId ||
     fields(raw.source).subAgent ||
-    !['idle', 'active', 'systemError'].includes(string(status.type))
+    !['idle', 'active', 'systemError', 'notLoaded'].includes(string(status.type))
   )
     return null;
   const flags = array(status.activeFlags);
@@ -26,9 +27,11 @@ export function taskSummary(raw: Fields): CodexTask | null {
     id: string(raw.id),
     title: (string(raw.name) || string(raw.preview)).slice(0, 180),
     cwd: string(raw.cwd),
+    projectId: string(raw.projectId) || undefined,
+    unloaded: status.type === 'notLoaded',
     updatedAt: Number(raw.updatedAt) || 0,
     status:
-      status.type === 'active' ? (flags.length ? 'WAIT' : 'RUN') : status.type === 'idle' ? 'READY' : 'ERROR',
+      status.type === 'active' ? (flags.length ? 'WAIT' : 'RUN') : status.type === 'systemError' ? 'ERROR' : 'READY',
   };
 }
 

@@ -178,8 +178,8 @@ test('GJC, OMP and Cursor app descriptors are not eligible, even with an indexed
   }
 });
 
-test('standalone Claude and Codex generations are watchable before a transcript exists while other agents are excluded', async () => {
-  const sessions = (['claude', 'codex'] as const).map((kind, index) => ({
+test('a Claude generation is watchable before a transcript exists while Codex panes and other agents are excluded', async () => {
+  const sessions = (['claude'] as const).map((kind, index) => ({
     kind,
     tmuxName: `${kind}-standalone`,
     tmux: { socketPath: `/private/${kind}.socket`, sessionId: `$${index}`, windowId: `@${index}`, paneId: `%${index}` },
@@ -197,10 +197,12 @@ test('standalone Claude and Codex generations are watchable before a transcript 
     providerSessionId: 'cursor-native-session',
   };
   const omp = { ...cursor, kind: 'omp' as const, tmuxName: 'omp-unsupported', tmux: { ...cursor.tmux, paneId: '%omp' } };
-  app.locals.completionStatusDetailedDiscovery = async () => ({ ok: true, sessions: [...sessions, cursor, omp] });
+  // A Codex pane is a terminal: its tasks notify through the Codex task monitor.
+  const codex = { ...cursor, kind: 'codex' as const, tmuxName: 'codex-terminal', tmux: { ...cursor.tmux, paneId: '%codex' } };
+  app.locals.completionStatusDetailedDiscovery = async () => ({ ok: true, sessions: [...sessions, cursor, omp, codex] });
 
   const resolverStatuses = completionTargetResolver.resolveExternalStatuses(
-    { ok: true, sessions: [...sessions, cursor, omp] },
+    { ok: true, sessions: [...sessions, cursor, omp, codex] },
     userId,
   );
   assert.equal(resolverStatuses.length, sessions.length);
@@ -285,11 +287,11 @@ test('standalone Claude and Codex generations are watchable before a transcript 
   assert.equal(unreadableStatuses[0]?.reason, 'eligible');
   assert.equal(unreadableStatuses[0]?.target?.kind, 'external_generation');
   const unreadableMapped = {
-    ...sessions.find((session) => session.kind === 'codex')!,
+    ...sessions[0],
     tmux: { socketPath: '/private/mapped.socket', sessionId: '$mapped', windowId: '@mapped', paneId: '%mapped' },
     agentPid: 40_000,
     startedAtMs: 4_000,
-    providerSessionId: 'unreadable-mapped-codex',
+    providerSessionId: 'unreadable-mapped-claude',
   };
   const mappedProjectPath = `/unreadable-mapped-${Date.now()}`;
   getConnection().prepare(
@@ -298,7 +300,7 @@ test('standalone Claude and Codex generations are watchable before a transcript 
   getConnection().prepare(`
     INSERT INTO sessions (session_id, provider, provider_session_id, project_path)
     VALUES (?, ?, ?, ?)
-  `).run(`unreadable-mapped-${Date.now()}`, 'codex', unreadableMapped.providerSessionId, mappedProjectPath);
+  `).run(`unreadable-mapped-${Date.now()}`, 'claude', unreadableMapped.providerSessionId, mappedProjectPath);
   assert.deepEqual(
     completionTargetResolver.resolveExternalStatuses({ ok: true, sessions: [unreadableMapped] }, userId),
     [{
@@ -311,8 +313,8 @@ test('standalone Claude and Codex generations are watchable before a transcript 
 test('external descriptors return all resolver states from one HTTP discovery result and redact raw descriptor data', async () => {
   const original = completionTargetResolver.resolveExternalStatuses;
   const sessions = Array.from({ length: 4 }, (_, index) => ({
-    kind: 'codex' as const,
-    tmuxName: `codex-${index}`,
+    kind: 'claude' as const,
+    tmuxName: `claude-${index}`,
     tmux: { socketPath: `/private/socket-${index}`, sessionId: '$1', windowId: '@1', paneId: `%${index}` },
     agentPid: 9000 + index,
     startedAtMs: 10 + index,
@@ -378,8 +380,8 @@ test('one identity conflict is isolated without hiding unrelated session notific
     return createTarget.call(repository, identityKey, kind, aliases);
   }) as typeof repository.createTarget;
   const healthy = {
-    kind: 'codex' as const,
-    tmuxName: 'healthy-codex',
+    kind: 'claude' as const,
+    tmuxName: 'healthy-claude',
     tmux: {
       socketPath: '/private/healthy.socket',
       sessionId: '$healthy',
@@ -422,7 +424,7 @@ test('one identity conflict is isolated without hiding unrelated session notific
 });
 test('external discovery failures are fail-closed and do not mutate targets or watches', async () => {
   const session = {
-    kind: 'codex',
+    kind: 'claude',
     tmux: { socketPath: '/private/unavailable.socket', sessionId: '$unavailable', windowId: '@unavailable', paneId: '%unavailable' },
     agentPid: 50_000,
     startedAtMs: 5_000,

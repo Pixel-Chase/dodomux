@@ -9,7 +9,8 @@ DodoMux is derived from [devswha/chatmux](https://github.com/devswha/chatmux) (s
 ## Product scope
 
 - Agents: Claude Code and Codex only.
-- Phone UI: session list, conversation view built from the pane's verified transcript, answers to approvals/plans/questions, a raw terminal (key bar and full xterm attach over `/shell`), push notifications, and a Status page (machine resources and Claude/Codex usage limits).
+- Codex is followed the way the ChatGPT app follows it: as tasks of the Codex app-server, addressed by thread id (the Codex tab). A Codex tmux pane is a terminal only: DodoMux reads no Codex transcript, parses no Codex screen, and binds no pane to a thread.
+- Phone UI: session list, conversation view built from a Claude pane's verified transcript, answers to approvals/plans/questions, a raw terminal (key bar and full xterm attach over `/shell`), push notifications, and a Status page (machine resources and Claude/Codex usage limits).
 - Keep the `/shell` web terminal and starting a new agent in tmux.
 - Every path that parses an agent's screen or transcript must leave a parser-independent way to reach the real terminal: agent UIs change without notice.
 - Publishing is transport-agnostic (Caddy, nginx, frp, Cloudflare Tunnel, Tailscale, …) but HTTPS-only and fail-closed: the server refuses to start with an unsafe configuration.
@@ -25,10 +26,10 @@ DodoMux is derived from [devswha/chatmux](https://github.com/devswha/chatmux) (s
 
 ## Safety invariants
 
-- Shared Codex task views select a loaded app-server thread directly. Bind decisions to the live connection and pending request. A thread does not establish tmux pane identity.
+- Shared Codex task views select the exact app-server thread. Saved conversations are read without resuming; explicit input may resume that same eligible thread. Bind decisions to the live connection and pending request. A thread does not establish tmux pane identity.
 - A matching working directory never authorizes input, termination, or another destructive action.
 - Revalidate the exact tmux pane identity (socket, session, window, pane) and the agent's process generation (pid + start time) at the action boundary. Fail closed when identity is stale or uncertain.
-- Show a pane's conversation only from a process-bound transcript binding (runtime receipt, resume id, open file, or DodoMux spawn tag). A cwd/time guess is reported as `unverified`, never shown as the pane's conversation.
+- Show a pane's conversation only from a process-bound transcript binding (runtime receipt, resume id, open file). Nothing is guessed from a working directory or a time window: a pane without that evidence has no conversation.
 - Fall back to the verified terminal when a transcript or prompt cannot be verified. Do not infer an unsafe mapping.
 - Never send keys to a different pane than the one the user chose: a missing or ended session is shown as gone, not replaced.
 - DodoMux failure, restart, removal, or upgrade must not terminate the underlying tmux work.
@@ -42,9 +43,10 @@ DodoMux is derived from [devswha/chatmux](https://github.com/devswha/chatmux) (s
 - `server/routes/dodo-takeover.ts` — the phone API under `/api/dodo` (sessions, detail, send, prompt answers, raw input).
 - `server/routes/dodo-status.ts` — the Status page API under `/api/dodo/status` (readings, Claude usage capture on/off).
 - `server/routes/auth.js`, `server/security/`, `server/middleware/` — passkeys, pairing, origin and transport guards, trusted proxies.
-- `server/modules/providers/` — tmux discovery of Claude/Codex panes, transcript binding and indexing, pane verification (`tmux-fresh-verifier`), pane actions, prompt parsing, and `/api/providers/sessions/external/spawn` (starting a new agent). Its `README.md` maps the services.
+- `server/modules/providers/` — tmux discovery of Claude/Codex panes, Claude transcript binding and indexing, pane verification (`tmux-fresh-verifier`), pane actions, prompt parsing, and `/api/providers/sessions/external/spawn` (starting a new agent). Its `README.md` maps the services.
+- `server/modules/codex-tasks/`, `server/routes/codex-tasks.ts` — shared Codex tasks under `/api/dodo/codex-tasks`: a client of the running Codex app-server, addressed by thread id and independent of tmux. Its `README.md` holds the rules.
 - `server/modules/dodo/` — phone-facing helpers: session ids and links, transcript → turns, screen heuristics.
-- `server/modules/notifications/` — turn monitor, input-required detection, Web Push outbox, Status page alerts.
+- `server/modules/notifications/` — Claude pane turn monitor and input-required detection, shared Codex task monitor, Web Push outbox, Status page alerts.
 - `server/modules/status/` — machine readings from /proc, Codex usage limits from its rollout files, and the opt-in Claude status-line capture (the only path that writes to `~/.claude/settings.json`; it restores the previous `statusLine` when turned off). `shared/server-status.ts` holds the contract and alert levels.
 - `server/modules/websocket/` — `/ws` (pane streams, DodoMux events) and `/shell` (typed terminal attach); see its `README.md`.
 - `server/modules/database/` — SQLite schema, migrations and repositories. Migrations are append-only: tables of removed features (fleet) stay so existing databases keep migrating.

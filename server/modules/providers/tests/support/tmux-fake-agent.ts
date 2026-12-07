@@ -29,36 +29,20 @@ let transcriptFd;
 let turn = 0;
 let runningTurn;
 const appendRecord = (record) => fs.appendFileSync(transcriptFd, JSON.stringify(record) + '\\n');
-const isCodex = agentName === 'codex';
 const ensureTranscript = () => {
   if (!transcriptPath || !sessionId || !cwd) return false;
   if (transcriptFd === undefined) {
     fs.mkdirSync(path.dirname(transcriptPath), { recursive: true });
-    if (isCodex) {
-      const locks = path.join(os.homedir(), '.codex', 'thread-writer-locks');
-      fs.mkdirSync(locks, { recursive: true });
-      fs.openSync(path.join(locks, sessionId + '.lock'), 'a');
-    }
     transcriptFd = fs.openSync(transcriptPath, 'a');
-    appendRecord(isCodex
-      ? { type: 'session_meta', timestamp: new Date().toISOString(), payload: { id: sessionId, cwd } }
-      : { type: 'session', version: 3, id: sessionId, timestamp: new Date().toISOString(), cwd });
+    appendRecord({ type: 'session', version: 3, id: sessionId, timestamp: new Date().toISOString(), cwd });
   }
   return true;
 };
-const appendUserMessage = (text) => appendRecord(isCodex
-  ? { type: 'event_msg', timestamp: new Date().toISOString(), payload: { type: 'user_message', message: text } }
-  : { type: 'message', id: 'user-' + turn, timestamp: new Date().toISOString(), message: { role: 'user', content: [{ type: 'text', text }] } });
-const appendAssistantMessage = (text) => appendRecord(isCodex
-  ? { type: 'response_item', timestamp: new Date().toISOString(), payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] } }
-  : { type: 'message', id: 'assistant-' + turn, timestamp: new Date().toISOString(), message: { role: 'assistant', stopReason: 'stop', content: [{ type: 'text', text }] } });
-const appendTurnEnd = (aborted) => {
-  if (isCodex) appendRecord({ type: 'event_msg', timestamp: new Date().toISOString(), payload: { type: aborted ? 'turn_aborted' : 'turn_complete' } });
-};
+const appendUserMessage = (text) => appendRecord({ type: 'message', id: 'user-' + turn, timestamp: new Date().toISOString(), message: { role: 'user', content: [{ type: 'text', text }] } });
+const appendAssistantMessage = (text) => appendRecord({ type: 'message', id: 'assistant-' + turn, timestamp: new Date().toISOString(), message: { role: 'assistant', stopReason: 'stop', content: [{ type: 'text', text }] } });
 const finishLongRunningTurn = (text, aborted) => {
   if (transcriptFd !== undefined) {
     appendAssistantMessage(text);
-    appendTurnEnd(aborted === true);
     fs.fsyncSync(transcriptFd);
     emit({ type: 'transcript', path: transcriptPath, sessionId });
   }
@@ -110,7 +94,6 @@ const acceptLine = (value) => {
   if (!ensureTranscript()) return;
   appendUserMessage(value);
   appendAssistantMessage('fake reply ' + turn);
-  appendTurnEnd(false);
   fs.fsyncSync(transcriptFd);
   emit({ type: 'transcript', path: transcriptPath, sessionId });
 };

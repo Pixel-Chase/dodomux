@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport"/>
+<title>终端 - tmux 会话管理</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;family=Public+Sans:wght@400;500;600;700&amp;family=Space+Grotesk:wght@600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "primary": "#2dd4bf",
+            "background-light": "#f6f8f8",
+            "background-dark": "#12201e",
+          },
+          fontFamily: {
+            "display": ["Public Sans"]
+          },
+          borderRadius: {"DEFAULT": "0.125rem", "lg": "0.25rem", "xl": "0.5rem", "full": "0.75rem"},
+        },
+      },
+    }
+  </script>
+<style>
+    :root {
+      --surface: #1e293b;
+      --surface-dim: #0f172a;
+      --surface-container: #334155;
+      --on-surface: #f8fafc;
+      --on-surface-variant: #94a3b8;
+      --accent: #003731;
+      --primary: #2dd4bf;
+      --secondary: #54d8e8;
+      --error: #ef4444;
+      --success: #10b981;
+      --border: #334155;
+    }
+
+    body {
+      background-color: var(--surface-dim);
+      color: var(--on-surface);
+      font-family: 'Inter', 'Public Sans', system-ui, -apple-system, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .font-headline {
+      font-family: 'Space Grotesk', 'Public Sans', sans-serif;
+    }
+
+    .font-mono-code {
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    .bg-surface { background-color: var(--surface); }
+    .bg-surface-dim { background-color: var(--surface-dim); }
+    .bg-surface-container { background-color: var(--surface-container); }
+    .bg-accent { background-color: var(--accent); }
+    .text-on-surface { color: var(--on-surface); }
+    .text-on-surface-variant { color: var(--on-surface-variant); }
+    .border-token { border-color: var(--border); }
+
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+      user-select: none;
+    }
+
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    @keyframes spin-once {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    .animate-spin-once {
+      animation: spin-once 0.6s ease-out;
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="min-h-screen bg-surface-dim text-on-surface pb-24 antialiased selection:bg-primary/30 selection:text-primary">
+<!-- TopAppBar -->
+<header class="sticky top-0 z-40 bg-surface dark:bg-surface shadow-sm dark:shadow-sm">
+<div class="flex justify-between items-center w-full px-6 py-3">
+<div class="flex items-center gap-3">
+<div class="flex items-center justify-center w-9 h-9 rounded-xl bg-accent text-primary">
+<span class="material-symbols-outlined text-xl" data-icon="terminal">terminal</span>
+</div>
+<div class="flex items-center gap-2.5">
+<h1 class="font-headline text-xl font-bold text-on-surface dark:text-on-surface tracking-tight">终端</h1>
+<div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-surface-dim/80 text-xs font-medium text-on-surface-variant">
+<span class="w-2 h-2 rounded-full bg-[#10b981] animate-pulse"></span>
+<span>已连接</span>
+</div>
+</div>
+</div>
+<!-- Desktop Nav Cluster (Hidden on Mobile) -->
+<nav class="hidden md:flex items-center gap-6">
+<a class="text-primary dark:text-primary font-semibold text-sm flex items-center gap-1.5" href="#">
+<span class="material-symbols-outlined text-lg" data-icon="terminal">terminal</span>
+<span>终端</span>
+</a>
+<a class="text-on-surface-variant dark:text-on-surface-variant hover:text-on-surface text-sm flex items-center gap-1.5 transition-colors" href="#">
+<span class="material-symbols-outlined text-lg" data-icon="code">code</span>
+<span>Codex</span>
+</a>
+<a class="text-on-surface-variant dark:text-on-surface-variant hover:text-on-surface text-sm flex items-center gap-1.5 transition-colors" href="#">
+<span class="material-symbols-outlined text-lg" data-icon="monitoring">monitoring</span>
+<span>状态</span>
+</a>
+<a class="text-on-surface-variant dark:text-on-surface-variant hover:text-on-surface text-sm flex items-center gap-1.5 transition-colors" href="#">
+<span class="material-symbols-outlined text-lg" data-icon="settings">settings</span>
+<span>设置</span>
+</a>
+</nav>
+<div class="flex items-center gap-2">
+<button aria-label="重新连接并同步" class="p-2 rounded-full text-on-surface-variant hover:bg-surface-container hover:text-on-surface active:scale-95 transition-all duration-150 ease-out" id="sync-btn" type="button">
+<span class="material-symbols-outlined text-xl" data-icon="sync" id="sync-icon">sync</span>
+</button>
+<button class="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-primary text-black font-semibold text-sm hover:opacity-90 active:scale-95 transition-all duration-150 ease-out shadow-sm" id="new-session-btn" type="button">
+<span>+ 新建</span>
+</button>
+</div>
+</div>
+</header>
+<!-- Main Content -->
+<main class="max-w-2xl mx-auto px-4 pt-3 space-y-4">
+<!-- 2. 严重状态告警提示条 -->
+<a class="group flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-[#ef4444]/10 border border-[#ef4444]/30 hover:bg-[#ef4444]/15 transition-colors" href="#status">
+<div class="flex items-center gap-2.5 min-w-0">
+<span class="material-symbols-outlined text-[#ef4444] text-xl shrink-0" data-icon="warning">warning</span>
+<p class="text-xs sm:text-sm font-medium text-[#fca5a5] truncate">
+          Claude 额度已用尽，18:00 重置 · 另有 1 项告警
+        </p>
+</div>
+<span class="material-symbols-outlined text-[#fca5a5] text-lg shrink-0 group-hover:translate-x-0.5 transition-transform" data-icon="chevron_right">chevron_right</span>
+</a>
+<!-- 3. 搜索与多维筛选区 -->
+<section class="space-y-3">
+<!-- 搜索输入框 -->
+<div class="relative">
+<span class="material-symbols-outlined absolute left-3.5 top-1/2 -translate-y-1/2 text-on-surface-variant text-xl pointer-events-none" data-icon="search">search</span>
+<input class="w-full pl-11 pr-4 py-2.5 rounded-xl bg-surface border border-token text-sm text-on-surface placeholder:text-on-surface-variant/70 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors" id="search-input" placeholder="搜索项目名称、别名、目录、分支或摘要…" type="text"/>
+</div>
+<!-- 会话状态筛选标签 -->
+<div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5" id="status-filters">
+<button class="status-pill shrink-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium bg-surface text-on-surface-variant border border-token hover:bg-surface-container transition-all active:scale-95" data-status="all" type="button">
+<span>全部</span>
+<span class="px-1.5 py-0.2 rounded-full bg-surface-container text-[11px]">3</span>
+</button>
+<button class="status-pill shrink-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-accent text-primary border border-primary/40 transition-all active:scale-95" data-status="waiting" type="button">
+<span>等待输入</span>
+<span class="px-1.5 py-0.2 rounded-full bg-primary/20 text-primary text-[11px]">1</span>
+</button>
+<button class="status-pill shrink-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium bg-surface text-on-surface-variant border border-token hover:bg-surface-container transition-all active:scale-95" data-status="running" type="button">
+<span>运行中</span>
+<span class="px-1.5 py-0.2 rounded-full bg-surface-container text-[11px]">1</span>
+</button>
+<button class="status-pill shrink-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium bg-surface text-on-surface-variant border border-token hover:bg-surface-container transition-all active:scale-95" data-status="idle" type="button">
+<span>空闲</span>
+<span class="px-1.5 py-0.2 rounded-full bg-surface-container text-[11px]">1</span>
+</button>
+</div>
+<!-- Agent 类型筛选胶囊 -->
+<div class="flex items-center gap-2" id="agent-filters">
+<span class="text-xs text-on-surface-variant mr-1">Agent:</span>
+<button class="agent-pill inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-surface text-on-surface-variant border border-token hover:bg-surface-container transition-all active:scale-95" data-agent="Claude Code" type="button">
+<span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+<span>Claude Code</span>
+</button>
+<button class="agent-pill inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-surface text-on-surface-variant border border-token hover:bg-surface-container transition-all active:scale-95" data-agent="Codex" type="button">
+<span class="w-1.5 h-1.5 rounded-full bg-[#54d8e8]"></span>
+<span>Codex</span>
+</button>
+</div>
+</section>
+<!-- 下拉刷新提示 -->
+<div class="flex items-center justify-center gap-1.5 py-1 text-[11px] text-on-surface-variant/60">
+<span class="material-symbols-outlined text-sm" data-icon="arrow_downward">arrow_downward</span>
+<span>下拉刷新 tmux 会话列表</span>
+</div>
+<!-- 4. 会话列表 -->
+<section class="space-y-3.5" id="session-list">
+<!-- 会话 1：等待输入（最高优先级） -->
+<article class="session-card relative rounded-xl bg-surface border border-primary/50 border-l-4 border-l-primary p-4 shadow-md transition-all" data-agent="Claude Code" data-search="支付模块重构 ~/projects/checkout-api feat/refund-guard 请求审批：允许执行 npm test 校验退款幂等性？" data-status="waiting">
+<div class="flex items-center justify-between gap-2 mb-2.5">
+<div class="flex items-center gap-2 flex-wrap">
+<span class="inline-flex items-center px-2 py-0.5 rounded-md bg-accent text-primary text-[11px] font-semibold">
+              Claude Code
+            </span>
+<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-primary/15 text-primary text-[11px] font-semibold">
+<span class="w-1.5 h-1.5 rounded-full bg-primary animate-pulse"></span>
+<span>等待输入</span>
+</span>
+</div>
+<div class="flex items-center gap-1.5 shrink-0">
+<span class="text-xs text-on-surface-variant">刚刚</span>
+<button aria-label="会话管理" class="p-1 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors" onclick="openSessionMenu('支付模块重构', false)" type="button">
+<span class="material-symbols-outlined text-lg" data-icon="more_horiz">more_horiz</span>
+</button>
+</div>
+</div>
+<h2 class="font-headline text-lg font-bold text-on-surface mb-1">支付模块重构</h2>
+<p class="font-mono-code text-xs text-on-surface-variant mb-3 truncate">
+          ~/projects/checkout-api <span class="mx-1 text-on-surface-variant/50">·</span> <span class="text-[#54d8e8]">feat/refund-guard</span>
+</p>
+<!-- 待确认内容高亮区块 -->
+<div class="rounded-lg bg-accent/60 border border-primary/30 p-3 mb-3">
+<div class="flex items-start gap-2">
+<span class="material-symbols-outlined text-primary text-base mt-0.5 shrink-0" data-icon="shield_question">shield_question</span>
+<p class="text-xs sm:text-sm text-on-surface font-medium leading-relaxed">
+              请求审批：允许执行 <code class="font-mono-code px-1.5 py-0.5 rounded bg-surface-dim text-primary text-xs">npm test</code> 校验退款幂等性？
+            </p>
+</div>
+</div>
+<div class="flex justify-end">
+<button class="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-primary text-black font-semibold text-xs sm:text-sm hover:opacity-90 active:scale-95 transition-all" onclick="showToast('正在打开「支付模块重构」确认终端…')" type="button">
+<span>前往确认</span>
+<span class="material-symbols-outlined text-base" data-icon="arrow_forward">arrow_forward</span>
+</button>
+</div>
+</article>
+<!-- 会话 2：运行中（次优先级） -->
+<article class="session-card rounded-xl bg-surface border border-token p-4 shadow-sm hover:border-on-surface-variant/40 transition-all" data-agent="Codex" data-search="dodomux ~/playground/dodomux fix/session-navigation 正在更新导航路由与单元测试…" data-status="running">
+<div class="flex items-center justify-between gap-2 mb-2.5">
+<div class="flex items-center gap-2 flex-wrap">
+<span class="inline-flex items-center px-2 py-0.5 rounded-md bg-[#54d8e8]/15 text-[#54d8e8] text-[11px] font-semibold">
+              Codex
+            </span>
+<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[#10b981]/15 text-[#10b981] text-[11px] font-medium">
+<span class="relative flex h-2 w-2">
+<span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#10b981] opacity-75"></span>
+<span class="relative inline-flex rounded-full h-2 w-2 bg-[#10b981]"></span>
+</span>
+<span>运行中</span>
+</span>
+</div>
+<div class="flex items-center gap-1.5 shrink-0">
+<span class="text-xs text-on-surface-variant">2 分钟前</span>
+<button aria-label="会话管理" class="p-1 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors" onclick="openSessionMenu('dodomux', false)" type="button">
+<span class="material-symbols-outlined text-lg" data-icon="more_horiz">more_horiz</span>
+</button>
+</div>
+</div>
+<h2 class="font-headline text-lg font-bold text-on-surface mb-1">dodomux</h2>
+<p class="font-mono-code text-xs text-on-surface-variant mb-2.5 truncate">
+          ~/playground/dodomux <span class="mx-1 text-on-surface-variant/50">·</span> <span class="text-[#54d8e8]">fix/session-navigation</span>
+</p>
+<p class="text-xs sm:text-sm text-on-surface-variant bg-surface-dim/60 rounded-lg px-3 py-2 border border-token/60">
+          正在更新导航路由与单元测试…
+        </p>
+</article>
+<!-- 会话 3：空闲 + 已静音（最低优先级） -->
+<article class="session-card rounded-xl bg-surface/80 border border-token p-4 opacity-90 hover:opacity-100 transition-all" data-agent="Claude Code" data-search="docs-site ~/work/docs-site main 已完成部署文档校对" data-status="idle">
+<div class="flex items-center justify-between gap-2 mb-2.5">
+<div class="flex items-center gap-2 flex-wrap">
+<span class="inline-flex items-center px-2 py-0.5 rounded-md bg-accent text-primary text-[11px] font-semibold">
+              Claude Code
+            </span>
+<span class="inline-flex items-center px-2 py-0.5 rounded-md bg-surface-container text-on-surface-variant text-[11px] font-medium">
+              空闲
+            </span>
+<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-surface-dim text-on-surface-variant text-[11px]">
+<span class="material-symbols-outlined text-xs" data-icon="notifications_off">notifications_off</span>
+<span>已静音</span>
+</span>
+</div>
+<div class="flex items-center gap-1.5 shrink-0">
+<span class="text-xs text-on-surface-variant">28 分钟前</span>
+<button aria-label="会话管理" class="p-1 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors" onclick="openSessionMenu('docs-site', true)" type="button">
+<span class="material-symbols-outlined text-lg" data-icon="more_horiz">more_horiz</span>
+</button>
+</div>
+</div>
+<h2 class="font-headline text-lg font-bold text-on-surface mb-1">docs-site</h2>
+<p class="font-mono-code text-xs text-on-surface-variant mb-2.5 truncate">
+          ~/work/docs-site <span class="mx-1 text-on-surface-variant/50">·</span> <span class="text-on-surface-variant">main</span>
+</p>
+<p class="text-xs sm:text-sm text-on-surface-variant bg-surface-dim/50 rounded-lg px-3 py-2 border border-token/50">
+          已完成部署文档校对
+        </p>
+</article>
+</section>
+<!-- 空状态提示 -->
+<div class="hidden py-12 text-center space-y-2" id="empty-state">
+<span class="material-symbols-outlined text-4xl text-on-surface-variant/50" data-icon="terminal">terminal</span>
+<p class="text-sm text-on-surface-variant">没有匹配的 tmux 会话</p>
+</div>
+</main>
+<!-- 快捷管理底部弹窗 (Bottom Sheet) -->
+<div class="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs hidden items-end justify-center sm:items-center" id="action-sheet-backdrop" onclick="closeSessionMenu()">
+<div class="w-full max-w-md bg-surface rounded-t-2xl sm:rounded-2xl p-5 space-y-3 shadow-xl border-t sm:border border-token" id="action-sheet" onclick="event.stopPropagation()">
+<div class="flex items-center justify-between pb-2 border-b border-token">
+<h3 class="font-headline text-base font-bold text-on-surface" id="sheet-title">会话管理</h3>
+<button class="p-1 rounded-full text-on-surface-variant hover:bg-surface-container" onclick="closeSessionMenu()" type="button">
+<span class="material-symbols-outlined text-xl" data-icon="close">close</span>
+</button>
+</div>
+<div class="space-y-1.5">
+<button class="w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-sm text-on-surface hover:bg-surface-container transition-colors text-left" id="sheet-mute-btn" onclick="handleMuteToggle()" type="button">
+<span class="material-symbols-outlined text-xl text-on-surface-variant" data-icon="notifications_off">notifications_off</span>
+<span id="sheet-mute-label">静音提醒</span>
+</button>
+<button class="w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-sm text-on-surface hover:bg-surface-container transition-colors text-left" onclick="handleRename()" type="button">
+<span class="material-symbols-outlined text-xl text-on-surface-variant" data-icon="edit">edit</span>
+<span>修改别名</span>
+</button>
+<button class="w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-sm text-[#ef4444] hover:bg-[#ef4444]/10 transition-colors text-left" onclick="handleCloseConfirm()" type="button">
+<span class="material-symbols-outlined text-xl" data-icon="delete_forever">delete_forever</span>
+<span>关闭会话</span>
+</button>
+</div>
+</div>
+</div>
+<!-- Toast 提示 -->
+<div class="fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-surface-container text-on-surface text-xs font-medium shadow-lg opacity-0 pointer-events-none transition-opacity duration-200" id="toast">
+</div>
+<!-- 5. BottomNavBar (Mobile Only) -->
+<nav class="md:hidden fixed bottom-0 left-0 w-full z-50 flex justify-around items-center px-2 py-2 bg-surface dark:bg-surface shadow-md dark:shadow-md">
+<a class="flex flex-col items-center justify-center bg-accent dark:bg-accent text-primary dark:text-primary rounded-full px-4 py-1.5 active:scale-95 transition-all duration-150 ease-out" href="#">
+<span class="material-symbols-outlined text-xl" data-icon="terminal" style="font-variation-settings: 'FILL' 1;">terminal</span>
+<span class="text-xs font-medium mt-0.5">终端</span>
+</a>
+<a class="flex flex-col items-center justify-center text-on-surface-variant dark:text-on-surface-variant px-4 py-1.5 hover:bg-surface-container dark:hover:bg-surface-container hover:text-on-surface dark:hover:text-on-surface rounded-full active:scale-95 transition-all duration-150 ease-out" href="#">
+<span class="material-symbols-outlined text-xl" data-icon="code">code</span>
+<span class="text-xs font-medium mt-0.5">Codex</span>
+</a>
+<a class="flex flex-col items-center justify-center text-on-surface-variant dark:text-on-surface-variant px-4 py-1.5 hover:bg-surface-container dark:hover:bg-surface-container hover:text-on-surface dark:hover:text-on-surface rounded-full active:scale-95 transition-all duration-150 ease-out" href="#">
+<span class="material-symbols-outlined text-xl" data-icon="monitoring">monitoring</span>
+<span class="text-xs font-medium mt-0.5">状态</span>
+</a>
+<a class="flex flex-col items-center justify-center text-on-surface-variant dark:text-on-surface-variant px-4 py-1.5 hover:bg-surface-container dark:hover:bg-surface-container hover:text-on-surface dark:hover:text-on-surface rounded-full active:scale-95 transition-all duration-150 ease-out" href="#">
+<span class="material-symbols-outlined text-xl" data-icon="settings">settings</span>
+<span class="text-xs font-medium mt-0.5">设置</span>
+</a>
+</nav>
+<script>
+    let currentStatus = 'all';
+    let currentAgent = null;
+    let currentMenuSession = '';
+    let currentMenuMuted = false;
+
+    const searchInput = document.getElementById('search-input');
+    const statusPills = document.querySelectorAll('.status-pill');
+    const agentPills = document.querySelectorAll('.agent-pill');
+    const cards = document.querySelectorAll('.session-card');
+    const emptyState = document.getElementById('empty-state');
+
+    function filterSessions() {
+      const query = searchInput.value.trim().toLowerCase();
+      let visibleCount = 0;
+
+      cards.forEach(card => {
+        const status = card.getAttribute('data-status');
+        const agent = card.getAttribute('data-agent');
+        const searchData = card.getAttribute('data-search').toLowerCase();
+
+        const matchStatus = currentStatus === 'all' || status === currentStatus;
+        const matchAgent = !currentAgent || agent === currentAgent;
+        const matchQuery = !query || searchData.includes(query);
+
+        if (matchStatus && matchAgent && matchQuery) {
+          card.classList.remove('hidden');
+          visibleCount++;
+        } else {
+          card.classList.add('hidden');
+        }
+      });
+
+      emptyState.classList.toggle('hidden', visibleCount > 0);
+    }
+
+    statusPills.forEach(pill => {
+      pill.addEventListener('click', () => {
+        currentStatus = pill.getAttribute('data-status');
+        statusPills.forEach(p => {
+          const isSelected = p === pill;
+          p.className = isSelected
+            ? 'status-pill shrink-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-accent text-primary border border-primary/40 transition-all active:scale-95'
+            : 'status-pill shrink-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium bg-surface text-on-surface-variant border border-token hover:bg-surface-container transition-all active:scale-95';
+        });
+        filterSessions();
+      });
+    });
+
+    agentPills.forEach(pill => {
+      pill.addEventListener('click', () => {
+        const agent = pill.getAttribute('data-agent');
+        currentAgent = currentAgent === agent ? null : agent;
+
+        agentPills.forEach(p => {
+          const isSelected = p.getAttribute('data-agent') === currentAgent;
+          p.className = isSelected
+            ? 'agent-pill inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-accent text-primary border border-primary/40 transition-all active:scale-95'
+            : 'agent-pill inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-surface text-on-surface-variant border border-token hover:bg-surface-container transition-all active:scale-95';
+        });
+        filterSessions();
+      });
+    });
+
+    searchInput.addEventListener('input', filterSessions);
+
+    document.getElementById('sync-btn').addEventListener('click', () => {
+      const icon = document.getElementById('sync-icon');
+      icon.classList.remove('animate-spin-once');
+      void icon.offsetWidth;
+      icon.classList.add('animate-spin-once');
+      showToast('已重新连接并同步 3 个 tmux 会话');
+    });
+
+    document.getElementById('new-session-btn').addEventListener('click', () => {
+      showToast('准备创建新的 tmux 会话…');
+    });
+
+    function openSessionMenu(name, isMuted) {
+      currentMenuSession = name;
+      currentMenuMuted = isMuted;
+      document.getElementById('sheet-title').textContent = name;
+      document.getElementById('sheet-mute-label').textContent = isMuted ? '开启提醒' : '静音提醒';
+      const backdrop = document.getElementById('action-sheet-backdrop');
+      backdrop.classList.remove('hidden');
+      backdrop.classList.add('flex');
+    }
+
+    function closeSessionMenu() {
+      const backdrop = document.getElementById('action-sheet-backdrop');
+      backdrop.classList.add('hidden');
+      backdrop.classList.remove('flex');
+    }
+
+    function handleMuteToggle() {
+      closeSessionMenu();
+      showToast(currentMenuMuted ? `已开启「${currentMenuSession}」提醒` : `已静音「${currentMenuSession}」`);
+    }
+
+    function handleRename() {
+      closeSessionMenu();
+      showToast(`正在重命名「${currentMenuSession}」…`);
+    }
+
+    function handleCloseConfirm() {
+      closeSessionMenu();
+      if (confirm(`确定要关闭会话「${currentMenuSession}」吗？此操作将终止对应 tmux 进程。`)) {
+        showToast(`已关闭会话「${currentMenuSession}」`);
+      }
+    }
+
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      toast.textContent = msg;
+      toast.classList.remove('opacity-0');
+      toast.classList.add('opacity-100');
+      setTimeout(() => {
+        toast.classList.remove('opacity-100');
+        toast.classList.add('opacity-0');
+      }, 2200);
+    }
+  </script>
+</body></html>

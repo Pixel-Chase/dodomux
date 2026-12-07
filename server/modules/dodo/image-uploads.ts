@@ -4,9 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import {
-  TOOL_IMAGE_MAX_BYTES,
   decodeToolImage,
-  sniffMediaType,
   toolImageFromDataUrl,
 } from '@/shared/tool-result-images.js';
 import { AppError } from '@/shared/utils.js';
@@ -21,14 +19,6 @@ const EXTENSION_BY_MEDIA_TYPE: Record<string, string> = {
   'image/jpeg': 'jpg',
   'image/gif': 'gif',
   'image/webp': 'webp',
-};
-
-const MEDIA_TYPE_BY_EXTENSION: Record<string, string> = {
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.gif': 'image/gif',
-  '.webp': 'image/webp',
 };
 
 export type ValidatedUploadImage = {
@@ -183,65 +173,22 @@ export async function persistValidatedImages(
   return writtenPaths;
 }
 
-/** Lexical check used when summarizing turns without hitting the filesystem per turn. */
-export function inferRenderableUserImageMediaType(
-  attachment: { data?: string; path?: string },
-  rootDir = defaultDodoUploadRoot(),
-): string | null {
-  if (typeof attachment.data === 'string' && attachment.data.startsWith('data:')) {
-    const parsed = toolImageFromDataUrl(attachment.data);
-    return parsed ? parsed.mediaType : null;
-  }
-  if (typeof attachment.path === 'string' && attachment.path.trim()) {
-    const resolvedRoot = path.resolve(rootDir);
-    const resolvedTarget = path.resolve(attachment.path);
-    if (!resolvedTarget.startsWith(`${resolvedRoot}${path.sep}`)) {
-      return null;
-    }
-    const ext = path.extname(resolvedTarget).toLowerCase();
-    return MEDIA_TYPE_BY_EXTENSION[ext] ?? null;
-  }
-  return null;
+/** The media type of a user-turn image the phone can be shown, without decoding it. */
+export function inferRenderableUserImageMediaType(attachment: { data?: string }): string | null {
+  if (typeof attachment.data !== 'string' || !attachment.data.startsWith('data:')) return null;
+  return toolImageFromDataUrl(attachment.data)?.mediaType ?? null;
 }
 
 /**
  * Decodes a user-turn image attachment for `GET /sessions/:id/message-images/:messageId/:index`.
- * Serves only:
- * 1. Inline base64 `data:` images persisted in the pane's verified transcript (Claude Code), or
- * 2. Local image files strictly contained inside `rootDir` (DodoMux uploads recorded by Codex).
- * Arbitrary host paths are never read.
+ * Serves only inline base64 `data:` images persisted in the pane's verified
+ * transcript. A file path is never read: no host file is opened on the
+ * strength of what a transcript says.
  */
-export async function readUserTurnImage(
-  attachment: { data?: string; path?: string } | undefined,
-  rootDir = defaultDodoUploadRoot(),
-): Promise<{ mediaType: string; bytes: Buffer } | null> {
-  if (!attachment) return null;
-
-  if (typeof attachment.data === 'string' && attachment.data.startsWith('data:')) {
-    const parsed = toolImageFromDataUrl(attachment.data);
-    return parsed ? decodeToolImage(parsed) : null;
-  }
-
-  if (typeof attachment.path === 'string' && attachment.path.trim()) {
-    try {
-      const [rootReal, fileReal] = await Promise.all([
-        fs.realpath(rootDir),
-        fs.realpath(attachment.path),
-      ]);
-      if (!fileReal.startsWith(`${rootReal}${path.sep}`)) {
-        return null;
-      }
-      const stat = await fs.stat(fileReal);
-      if (!stat.isFile() || stat.size <= 0 || stat.size > TOOL_IMAGE_MAX_BYTES) {
-        return null;
-      }
-      const bytes = await fs.readFile(fileReal);
-      const mediaType = sniffMediaType(bytes);
-      return mediaType ? { mediaType, bytes } : null;
-    } catch {
-      return null;
-    }
-  }
-
-  return null;
+export function readUserTurnImage(
+  attachment: { data?: string } | undefined,
+): { mediaType: string; bytes: Buffer } | null {
+  if (typeof attachment?.data !== 'string' || !attachment.data.startsWith('data:')) return null;
+  const parsed = toolImageFromDataUrl(attachment.data);
+  return parsed ? decodeToolImage(parsed) : null;
 }

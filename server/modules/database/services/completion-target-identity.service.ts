@@ -4,7 +4,9 @@ import type { ExternalCliSession } from '@/modules/providers/index.js';
 
 const IDENTITY_VERSION = 'completion-target/v1';
 const APP_ALIAS_PREFIX = 'ct_';
-const EXTERNAL_PROVIDERS = new Set(['claude', 'codex']);
+// Completion targets follow a transcript. Codex panes have none: Codex tasks
+// notify through the Codex task monitor instead.
+const EXTERNAL_PROVIDERS = new Set(['claude']);
 
 export type CompletionAppIdentity = Readonly<{
   provider: string;
@@ -12,7 +14,7 @@ export type CompletionAppIdentity = Readonly<{
 }>;
 
 export type CompletionExternalGenerationIdentity = Readonly<{
-  provider: 'claude' | 'codex';
+  provider: 'claude';
   socketPath: string;
   sessionId: string;
   windowId: string;

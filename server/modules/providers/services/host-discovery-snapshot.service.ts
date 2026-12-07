@@ -34,10 +34,8 @@ export const HOST_DISCOVERY_TMUX_FORMAT = [
   '#{session_name}',
   '#{pane_pid}',
   '#{pane_current_command}',
-  paneTagFormat('codex_thread_id'),
   '#{pane_current_path}',
   paneTagFormat('cli_kind'),
-  paneTagFormat('provider_session_id'),
   paneTagFormat('full_access'),
   PANE_ALIAS_FORMAT,
 ].join(TMUX_FIELD_SEP);
@@ -47,10 +45,8 @@ export type HostDiscoveryPane = {
   tmux: TmuxPaneIdentity;
   pid: number;
   command: string;
-  codexThreadId?: string;
   cwd?: string;
   taggedKind?: string;
-  taggedSessionId?: string;
   fullAccess?: boolean;
   alias?: string;
 };
@@ -186,7 +182,8 @@ export function parseHostDiscoveryPanes(output: string): HostDiscoveryPane[] {
     if (!raw.trim()) continue;
     const fields = raw.split(TMUX_FIELD_SEP);
     if (fields.length < 8) continue;
-    const legacyLiveFormat = fields.length < 11;
+    // The tags follow the tmux-native fields, so a capture without them
+    // (a pane DodoMux never tagged) is simply a shorter row.
     const [
       rawSocketPath,
       rawSessionId,
@@ -195,17 +192,11 @@ export function parseHostDiscoveryPanes(output: string): HostDiscoveryPane[] {
       rawName,
       rawPid,
       rawCommand,
-      fieldSeven,
-      fieldEight,
-      fieldNine,
-      fieldTen,
-      fieldEleven,
-      fieldTwelve,
+      rawCwd,
+      rawKind,
+      rawFullAccess,
+      rawAliasField,
     ] = fields;
-    const rawCodexThreadId = legacyLiveFormat ? '' : fieldSeven;
-    const rawCwd = legacyLiveFormat ? fieldSeven : fieldEight;
-    const rawKind = legacyLiveFormat ? '' : fieldNine;
-    const rawProviderSessionId = legacyLiveFormat ? '' : fieldTen;
     const tmux: TmuxPaneIdentity = {
       socketPath: rawSocketPath,
       sessionId: rawSessionId.trim(),
@@ -215,12 +206,10 @@ export function parseHostDiscoveryPanes(output: string): HostDiscoveryPane[] {
     const name = rawName.trim();
     const pid = Number.parseInt(rawPid.trim(), 10);
     const command = rawCommand.trim();
-    const codexThreadId = rawCodexThreadId?.trim() ?? '';
     const cwd = rawCwd?.trim() ?? '';
     const taggedKind = rawKind?.trim() ?? '';
-    const taggedSessionId = rawProviderSessionId?.trim() ?? '';
-    const fullAccess = !legacyLiveFormat && fieldEleven?.trim() === '1';
-    const rawAlias = !legacyLiveFormat ? (fieldTwelve?.trim() ?? '') : '';
+    const fullAccess = rawFullAccess?.trim() === '1';
+    const rawAlias = rawAliasField?.trim() ?? '';
     const alias = rawAlias && !/[\u0000-\u001f\u007f]/.test(rawAlias) ? rawAlias.slice(0, 60) : '';
     if (
       !tmux.socketPath
@@ -239,10 +228,8 @@ export function parseHostDiscoveryPanes(output: string): HostDiscoveryPane[] {
       tmux,
       pid,
       command,
-      ...(codexThreadId ? { codexThreadId } : {}),
       ...(cwd ? { cwd } : {}),
       ...(taggedKind ? { taggedKind } : {}),
-      ...(taggedSessionId ? { taggedSessionId } : {}),
       ...(fullAccess ? { fullAccess: true } : {}),
       ...(alias ? { alias } : {}),
     });

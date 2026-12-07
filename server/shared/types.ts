@@ -60,12 +60,12 @@ export type AuthenticatedWebSocketRequest = IncomingMessage & {
 // ---------------------------
 //----------------- PROVIDER MESSAGE MODEL ------------
 /**
- * Providers supported by the unified server runtime.
+ * Agents whose native transcript DodoMux reads and indexes.
  *
- * Use this as the source of truth whenever a function or payload needs to identify
- * a specific LLM integration.
+ * Codex is not one of them: its conversations are read from the Codex
+ * app-server (`server/modules/codex-tasks`), and its tmux panes are terminals.
  */
-export type LLMProvider = 'claude' | 'codex';
+export type LLMProvider = 'claude';
 
 /**
  * Message/event variants emitted by provider adapters and normalized transports.

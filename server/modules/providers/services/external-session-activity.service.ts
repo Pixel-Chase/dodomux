@@ -3,13 +3,9 @@ import { open, stat } from 'node:fs/promises';
 
 
 import { getConnection } from '@/modules/database/index.js';
-import { sessionSynchronizerService } from '@/modules/providers/services/session-synchronizer.service.js';
+import type { LLMProvider } from '@/shared/types.js';
 
-import {
-  resolveCodexRolloutPath,
-  type ExternalCliSession,
-  type ExternalLocalCliKind,
-} from './external-cli-sessions.service.js';
+import type { ExternalCliSession } from './external-cli-sessions.service.js';
 import { hasVerifiedTranscriptBinding } from './external-cli-sessions/contracts-and-resume.js';
 import { recordHostCommand } from './host-command-metrics.service.js';
 import { transcriptChangeVersion } from './transcript-change.service.js';
@@ -46,8 +42,6 @@ export type ExternalSessionActivityUnavailableReasonCode =
   | 'provider_session_id_unavailable'
   | 'app_session_lookup_unavailable'
   | 'app_session_unavailable'
-  | 'codex_rollout_unavailable'
-  | 'codex_synchronization_unavailable'
   | 'transcript_path_unavailable'
   | 'transcript_read_unavailable';
 
@@ -109,18 +103,16 @@ export function toExternalSessionDisplayActivity(
 
 export type ExternalSessionActivityResolverDependencies = {
   getAppSession?: (
-    provider: ExternalLocalCliKind,
+    provider: LLMProvider,
     providerSessionId: string,
   ) => ExternalSessionActivityAppSession | null;
-  resolveCodexRolloutPath?: (providerSessionId: string) => Promise<string | null>;
-  synchronizeCodexRollout?: (rolloutPath: string) => Promise<unknown>;
   readActivityEvidence?: (input: {
-    kind: ExternalLocalCliKind;
+    kind: LLMProvider;
     providerSessionId: string | null | undefined;
     jsonlPath: string | null | undefined;
   }) => Promise<ExternalSessionActivityEvidenceReadResult>;
   readTranscriptEnded?: (input: {
-    kind: ExternalLocalCliKind;
+    kind: LLMProvider;
     jsonlPath: string | null | undefined;
   }) => Promise<ExternalTranscriptEndedReadResult>;
 };
@@ -285,149 +277,16 @@ const parseClaudeEvidence = (records: JsonRecord[]): ExternalSessionParsedActivi
   return evidence('unknown', 'unknown');
 };
 
-const codexTextContent = (value: unknown): string => {
-  if (typeof value === 'string') return value;
-  if (!Array.isArray(value)) return '';
-  return value.map((part) => {
-    const item = asRecord(part);
-    const type = readString(item?.type)?.toLowerCase();
-    return type === 'input_text' || type === 'text'
-      ? (typeof item?.text === 'string' ? item.text : '')
-      : '';
-  }).join('');
-};
-
-const codexUserMessageText = (record: JsonRecord): string => {
-  const payload = asRecord(record.payload);
-  if (record.type === 'response_item'
-    && payload?.type === 'message'
-    && payload.role === 'user') {
-    return codexTextContent(payload.content);
-  }
-  if (record.type !== 'event_msg') return '';
-  if (payload?.type === 'user_message') {
-    return typeof payload.message === 'string' ? payload.message : '';
-  }
-  if (payload?.type !== 'item_completed') return '';
-  const item = asRecord(payload.item);
-  return readString(item?.type)?.toLowerCase().replace(/_/g, '') === 'usermessage'
-    ? codexTextContent(item?.content)
-    : '';
-};
-
-const parseCodexEvidence = (records: JsonRecord[]): ExternalSessionParsedActivityEvidence => {
-  const pending: string[] = [];
-  let current = evidence('unknown', 'unknown');
-  for (const record of records) {
-    const payload = asRecord(record.payload);
-    const type = readString(record.type)?.toLowerCase();
-    const payloadType = readString(payload?.type)?.toLowerCase();
-    if (type === 'turn_aborted' || payloadType === 'turn_aborted') {
-      pending.length = 0;
-      current = evidence('waiting_user', 'none');
-      continue;
-    }
-    if (
-      type === 'turn_failed'
-      || type === 'error'
-      || payloadType === 'turn_failed'
-      || payloadType === 'error'
-      || isErrorRecord(record)
-      || isErrorRecord(payload ?? {})
-    ) {
-      pending.length = 0;
-      current = evidence('waiting_user', 'failed');
-      continue;
-    }
-    if (
-      type === 'turn_complete'
-      || payloadType === 'task_complete'
-      || payloadType === 'turn_complete'
-    ) {
-      pending.length = 0;
-      current = evidence('waiting_user', 'reply_ready');
-      continue;
-    }
-
-    let addedQuestion = false;
-    if (record.type === 'event_msg') {
-      const nested = payload?.type === 'item_completed' ? asRecord(payload.item) : null;
-      const item = nested ?? payload;
-      const itemType = readString(item?.type)?.toLowerCase().replace(/_/g, '');
-      if (itemType === 'agentmessage' && item?.delivery === 'async' && Array.isArray(item.questions)) {
-        for (const rawQuestion of item.questions) {
-          const title = readString(asRecord(rawQuestion)?.title);
-          if (title) {
-            pending.push(title);
-            addedQuestion = true;
-          }
-        }
-      }
-    }
-    if (addedQuestion) {
-      current = evidence('asking_user', 'none');
-      continue;
-    }
-
-    const message = codexUserMessageText(record);
-    if (message) {
-      for (let index = pending.length - 1; index >= 0; index -= 1) {
-        if (message.startsWith(`> ${pending[index]}\n\n`)) {
-          pending.splice(index, 1);
-          break;
-        }
-      }
-      current = pending.length > 0
-        ? evidence('asking_user', 'none')
-        : evidence('running', 'none');
-      continue;
-    }
-
-    if (type === 'event_msg') {
-      if (containsAskingTool(payload)) {
-        current = evidence('asking_user', 'none');
-        continue;
-      }
-      if (payloadType === 'task_started'
-        || payloadType === 'turn_started') {
-        current = pending.length > 0
-          ? evidence('asking_user', 'none')
-          : evidence('running', 'none');
-      }
-      continue;
-    }
-    if (type === 'response_item') {
-      if (containsAskingTool(payload)) {
-        current = evidence('asking_user', 'none');
-        continue;
-      }
-      const role = readString(payload?.role);
-      if (role === 'user' || containsToolCall(payload) || payloadType === 'function_call_output' || role === 'assistant') {
-        current = pending.length > 0
-          ? evidence('asking_user', 'none')
-          : evidence('running', 'none');
-      }
-      continue;
-    }
-    if (type === 'turn_context') {
-      current = pending.length > 0
-        ? evidence('asking_user', 'none')
-        : evidence('running', 'none');
-    }
-  }
-  return current;
-};
-
 export function parseExternalJsonlActivityEvidence(
-  kind: ExternalLocalCliKind,
+  _kind: LLMProvider,
   tailText: string,
 ): ExternalSessionParsedActivityEvidence {
   const records = parseJsonLines(tailText);
-  return kind === 'claude' ? parseClaudeEvidence(records) : parseCodexEvidence(records);
+  return parseClaudeEvidence(records);
 }
 
 export function parseExternalJsonlActivity(
-  kind: ExternalLocalCliKind,
+  kind: LLMProvider,
   tailText: string,
 ): ExternalSessionActivity {
   return parseExternalJsonlActivityEvidence(kind, tailText).activity;
@@ -485,26 +344,26 @@ const transcriptEndedCache = new Map<string, {
 /**
  * Detects a transcript whose final record marks the session stream as closed
  * while the CLI process may still be alive in tmux (recorder died mid-run).
- * Neither Claude Code nor Codex writes such a record today.
+ * Claude Code writes no such record today.
  */
 export async function readExternalTranscriptEndedDetailed(_input: {
-  kind: ExternalLocalCliKind;
+  kind: LLMProvider;
   jsonlPath: string | null | undefined;
 }): Promise<ExternalTranscriptEndedReadResult> {
-  // Claude and Codex transcripts carry no explicit end-of-session record;
+  // Claude transcripts carry no explicit end-of-session record;
   // their exit is observed through the tmux process lineage instead.
   return { status: 'resolved', transcriptEnded: false };
 }
 
 export async function readExternalTranscriptEnded(input: {
-  kind: ExternalLocalCliKind;
+  kind: LLMProvider;
   jsonlPath: string | null | undefined;
 }): Promise<boolean> {
   return (await readExternalTranscriptEndedDetailed(input)).transcriptEnded;
 }
 
 async function readJsonlActivity(
-  kind: ExternalLocalCliKind,
+  kind: LLMProvider,
   filePath: string,
 ): Promise<ExternalSessionActivityReadResult> {
   try {
@@ -532,7 +391,7 @@ async function readJsonlActivity(
 }
 
 const opaqueEvidence = (
-  kind: ExternalLocalCliKind,
+  kind: LLMProvider,
   providerSessionId: string,
   sourceDigest: string,
   parsed: ExternalSessionParsedActivityEvidence,
@@ -564,7 +423,7 @@ const fileTailEvidenceDigest = (tail: Pick<FileTail, 'size' | 'digest'>): string
 );
 
 async function readJsonlActivityEvidence(
-  kind: ExternalLocalCliKind,
+  kind: LLMProvider,
   providerSessionId: string,
   filePath: string,
 ): Promise<ExternalSessionActivityEvidenceReadResult> {
@@ -588,7 +447,7 @@ async function readJsonlActivityEvidence(
   }
 }
 export async function readExternalSessionActivityEvidenceDetailed(input: {
-  kind: ExternalLocalCliKind;
+  kind: LLMProvider;
   providerSessionId: string | null | undefined;
   jsonlPath: string | null | undefined;
 }): Promise<ExternalSessionActivityEvidenceReadResult> {
@@ -610,7 +469,7 @@ export async function readExternalSessionActivityEvidenceDetailed(input: {
 }
 
 export async function readExternalSessionActivityDetailed(input: {
-  kind: ExternalLocalCliKind;
+  kind: LLMProvider;
   providerSessionId: string | null | undefined;
   jsonlPath: string | null | undefined;
 }): Promise<ExternalSessionActivityReadResult> {
@@ -632,7 +491,7 @@ export async function readExternalSessionActivityDetailed(input: {
 }
 
 export async function readExternalSessionActivity(input: {
-  kind: ExternalLocalCliKind;
+  kind: LLMProvider;
   providerSessionId: string | null | undefined;
   jsonlPath: string | null | undefined;
 }): Promise<ExternalSessionActivity> {
@@ -669,16 +528,18 @@ async function resolveExternalSessionActivityUncached(
   session: Pick<ExternalCliSession, 'kind' | 'providerSessionId' | 'binding'>,
   dependencies: ExternalSessionActivityResolverDependencies = {},
 ): Promise<ExternalSessionActivityResolutionResult> {
-  if (session.kind === 'ssh' || session.kind === 'shell') {
+  // Only Claude Code has a transcript bound to its pane. A Codex pane is a
+  // terminal; its work is followed through the Codex app-server.
+  if (session.kind !== 'claude') {
     return unavailableResolution('unsupported_session_kind', null);
   }
   if (!session.providerSessionId) {
     return unavailableResolution('provider_session_id_unavailable', null);
   }
-  const kind: ExternalLocalCliKind = session.kind;
+  const kind: LLMProvider = session.kind;
   const providerSessionId = session.providerSessionId;
   const getAppSession: NonNullable<ExternalSessionActivityResolverDependencies['getAppSession']> = dependencies.getAppSession
-    ?? ((provider: ExternalLocalCliKind, nativeSessionId: string) => getConnection().prepare(`
+    ?? ((provider: LLMProvider, nativeSessionId: string) => getConnection().prepare(`
       SELECT session.session_id AS session_id,
              session.project_path AS project_path,
              session.custom_name AS custom_name,
@@ -689,10 +550,6 @@ async function resolveExternalSessionActivityUncached(
         AND session.provider_session_id = ?
       LIMIT 1
     `).get(provider, nativeSessionId) as ExternalSessionActivityAppSession | null);
-  const syncCodexRollout: NonNullable<ExternalSessionActivityResolverDependencies['synchronizeCodexRollout']> = dependencies.synchronizeCodexRollout
-    ?? ((rolloutPath: string) => sessionSynchronizerService.synchronizeProviderFile('codex', rolloutPath));
-  const resolveCodexRollout: NonNullable<ExternalSessionActivityResolverDependencies['resolveCodexRolloutPath']> = dependencies.resolveCodexRolloutPath
-    ?? resolveCodexRolloutPath;
   const readActivityEvidence: NonNullable<ExternalSessionActivityResolverDependencies['readActivityEvidence']> = dependencies.readActivityEvidence
     ?? readExternalSessionActivityEvidenceDetailed;
   const readTranscriptEnded: NonNullable<ExternalSessionActivityResolverDependencies['readTranscriptEnded']> = dependencies.readTranscriptEnded
@@ -703,28 +560,6 @@ async function resolveExternalSessionActivityUncached(
     appSession = getAppSession(session.kind, session.providerSessionId);
   } catch {
     return unavailableResolution('app_session_lookup_unavailable', null);
-  }
-
-  if (!appSession && session.kind === 'codex') {
-    let rolloutPath: string | null;
-    try {
-      rolloutPath = await resolveCodexRollout(session.providerSessionId);
-    } catch {
-      return unavailableResolution('codex_rollout_unavailable', null);
-    }
-    if (!rolloutPath) return unavailableResolution('codex_rollout_unavailable', null);
-
-    try {
-      await syncCodexRollout(rolloutPath);
-    } catch {
-      return unavailableResolution('codex_synchronization_unavailable', null);
-    }
-
-    try {
-      appSession = getAppSession('codex', session.providerSessionId);
-    } catch {
-      return unavailableResolution('app_session_lookup_unavailable', null);
-    }
   }
 
   if (!appSession) {
@@ -782,13 +617,12 @@ export async function resolveExternalSessionActivity(
   session: Pick<ExternalCliSession, 'kind' | 'providerSessionId' | 'binding'>,
   dependencies: ExternalSessionActivityResolverDependencies = {},
 ): Promise<ExternalSessionActivityResolutionResult> {
-  if ((session.kind === 'claude' || session.kind === 'codex') && !hasVerifiedTranscriptBinding(session)) {
+  if (session.kind === 'claude' && !hasVerifiedTranscriptBinding(session)) {
     return unavailableResolution('provider_session_id_unavailable', null);
   }
   if (
     Object.keys(dependencies).length > 0
-    || session.kind === 'ssh'
-    || session.kind === 'shell'
+    || session.kind !== 'claude'
     || !session.providerSessionId
   ) {
     return resolveExternalSessionActivityUncached(session, dependencies);

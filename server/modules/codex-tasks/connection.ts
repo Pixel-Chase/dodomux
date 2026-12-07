@@ -47,6 +47,14 @@ export class CodexConnection {
                 code: 'CODEX_UNSUPPORTED',
               }),
             );
+          } else if (packet.error?.code === -32603) {
+            // The daemon failed on its own: refreshing the task would not help.
+            call?.fail(
+              new AppError('The Codex server failed to handle the request.', {
+                statusCode: 502,
+                code: 'CODEX_FAILED',
+              }),
+            );
           } else if (packet.error) call?.fail(stale());
           else call?.finish(packet.result);
         }

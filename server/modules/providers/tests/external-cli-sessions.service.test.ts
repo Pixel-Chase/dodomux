@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
 import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -7,8 +6,6 @@ import path from 'node:path';
 import test from 'node:test';
 
 import {
-  assignFreshIndexedProviderSessionIds,
-  assignUniqueIndexedProviderSessionIds,
   classifyExternalSessions,
   claudeReceiptPaneLocation,
   buildExternalCliTmuxSpawnArgs,
@@ -16,11 +13,8 @@ import {
   spawnExternalCliSession,
   buildExternalCliRuntimePath,
   createExternalCliSessionDiscovery,
-  extractCodexThreadIdFromRolloutPath,
-  extractCodexResumeThreadId,
   extractExternalResumeSessionId,
   extractContainedTranscriptSessionId,
-  isCodexRuntimeProcess,
   isClaudeRuntimeProcess,
   isRunningProcess,
   normalizeExternalPaneOutput,
@@ -34,8 +28,6 @@ import {
   withoutNodeModulesBins,
 } from '@/modules/providers/services/external-cli-sessions.service.js';
 import { inferClaudeSessionIds } from '@/modules/providers/services/external-cli-sessions/provider-runtime-inference.js';
-
-import { readOpenCodexThreads } from '../services/external-cli-sessions/codex-runtime-inference.js';
 
 const TMUX_SOCKET_PATH = '/tmp/tmux-1000/default';
 
@@ -146,17 +138,6 @@ test('parseProcessStartTime reads the portable ps lstart format used on macOS', 
     new Date('2026-07-22T23:16:35').getTime(),
   );
   assert.equal(parseProcessStartTime('not a process time'), null);
-});
-
-test('Codex process selection accepts the npm wrapper and native child pair', () => {
-  assert.equal(isCodexRuntimeProcess({
-    comm: 'node',
-    args: 'node /opt/homebrew/bin/codex',
-  }), true);
-  assert.equal(isCodexRuntimeProcess({
-    comm: '/opt/homebrew/li',
-    args: '/opt/homebrew/lib/node_modules/@openai/codex/vendor/aarch64-apple-darwin/bin/codex',
-  }), true);
 });
 
 test('Claude receipt inference recognizes argv-wrapped Claude runtimes', () => {
@@ -312,311 +293,27 @@ test('parseExternalPanes splits exact identity<TAB>name<TAB>pid<TAB>pane_current
   ]);
 });
 
-test('parseExternalPanes reads DodoMux provider/session tags for freshly spawned panes', () => {
+test('parseExternalPanes reads the cwd and DodoMux launch tags after the tmux fields', () => {
   const out = parseExternalPanes(
-    '/tmp/tmux-1000/default\t$710\t@710\t%710\tcodex-work\t710\tnode\t\t/workspace\tcodex\t019f848f_ff71_77f0\t1\n'
-    + '/tmp/tmux-1000/default\t$711\t@711\t%711\tomp-work\t711\tnode\t\t/workspace\tomp\t019f848f_ff71_77f1\t\n',
-  );
-  assert.deepEqual(out, [{
-    name: 'codex-work',
-    tmux: tmux('$710', '@710', '%710'),
-    pid: 710,
-    command: 'node',
-    cwd: '/workspace',
-    taggedKind: 'codex',
-    taggedSessionId: '019f848f_ff71_77f0',
-    fullAccess: true,
-  }, {
-    // A tag for an agent DodoMux does not support is ignored.
-    name: 'omp-work',
-    tmux: tmux('$711', '@711', '%711'),
-    pid: 711,
-    command: 'node',
-    cwd: '/workspace',
-    taggedSessionId: '019f848f_ff71_77f1',
-  }]);
-});
-
-test('parseExternalPanes reads transcript id and cwd from the extended tmux format', () => {
-  const out = parseExternalPanes(
-    '/tmp/tmux-1000/default\t$700\t@700\t%700\tnative\t700\tnode\t\t/workspace\t\t\n/tmp/tmux-1000/default\t$701\t@701\t%701\tmobile\t701\tnode\t019f848f-ff71-77f0-8623-08625d24f037\t/workspace/mobile\t\t\n',
+    '/tmp/tmux-1000/default\t$700\t@700\t%700\tnative\t700\tnode\t/workspace\n'
+    + '/tmp/tmux-1000/default\t$710\t@710\t%710\tcodex-work\t710\tnode\t/workspace\tcodex\t1\tDesk\n'
+    + '/tmp/tmux-1000/default\t$711\t@711\t%711\tomp-work\t711\tnode\t/workspace\tomp\t\t\n',
   );
   assert.deepEqual(out, [
     { name: 'native', tmux: tmux('$700', '@700', '%700'), pid: 700, command: 'node', cwd: '/workspace' },
     {
-      name: 'mobile',
-      tmux: tmux('$701', '@701', '%701'),
-      pid: 701,
+      name: 'codex-work',
+      tmux: tmux('$710', '@710', '%710'),
+      pid: 710,
       command: 'node',
-      codexThreadId: '019f848f-ff71-77f0-8623-08625d24f037',
-      cwd: '/workspace/mobile',
+      cwd: '/workspace',
+      taggedKind: 'codex',
+      fullAccess: true,
+      alias: 'Desk',
     },
+    // A tag for an agent DodoMux does not support is ignored.
+    { name: 'omp-work', tmux: tmux('$711', '@711', '%711'), pid: 711, command: 'node', cwd: '/workspace' },
   ]);
-});
-
-test('only one matching open writer lock and rollout can bind a Codex thread', {
-  skip: process.platform !== 'linux',
-}, async (t) => {
-  const root = await mkdtemp(path.join(tmpdir(), 'dodo-rollouts-'));
-  const locks = path.join(root, 'thread-writer-locks');
-  const sessions = path.join(root, 'sessions');
-  await Promise.all([mkdir(locks), mkdir(sessions)]);
-  const first = '01900000-0000-7000-8000-000000000001';
-  const second = '01900000-0000-7000-8000-000000000002';
-  const child = spawn(process.execPath, ['-e', `
-    const fs = require('node:fs');
-    const open = new Map();
-    process.on('message', ({operation, file}) => {
-      if (operation === 'open') open.set(file, fs.openSync(file, 'a'));
-      else fs.closeSync(open.get(file));
-      process.send('ready');
-    });
-  `], { stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
-  t.after(async () => {
-    const exited = once(child, 'exit');
-    child.kill();
-    await exited;
-    await rm(root, { recursive: true, force: true });
-  });
-  const lock = (id: string) => path.join(locks, `${id}.lock`);
-  const rollout = (id: string) => path.join(sessions, `rollout-test-${id}.jsonl`);
-  const step = async (operation: 'open' | 'close', file: string, expected: string[]) => {
-    child.send({ operation, file });
-    await once(child, 'message');
-    assert.deepEqual(await readOpenCodexThreads(child.pid!, sessions, locks), expected);
-  };
-  await step('open', rollout(first), []);
-  await step('open', lock(first), [first]);
-  // A fresh /new thread takes its lock before creating a rollout.
-  await step('open', lock(second), []);
-  await step('close', lock(first), []);
-  await step('open', rollout(second), []);
-  await step('close', rollout(first), [second]);
-  await rm(lock(second));
-  assert.deepEqual(await readOpenCodexThreads(child.pid!, sessions, locks), []);
-});
-
-test('extractCodexThreadIdFromRolloutPath accepts only contained rollout JSONL files', () => {
-  const id = '019fb3d1-08f9-7ab0-a87e-5986efb405d4';
-  assert.equal(
-    extractCodexThreadIdFromRolloutPath(
-      `/home/user/.codex/sessions/2026/07/31/rollout-2026-07-31T01-17-28-${id}.jsonl`,
-      '/home/user/.codex/sessions',
-    ),
-    id,
-  );
-  assert.equal(
-    extractCodexThreadIdFromRolloutPath(
-      `/home/user/other/rollout-2026-07-31T01-17-28-${id}.jsonl`,
-      '/home/user/.codex/sessions',
-    ),
-    null,
-  );
-  assert.equal(
-    extractCodexThreadIdFromRolloutPath(
-      `/home/user/.codex/sessions/2026/07/31/not-a-rollout-${id}.jsonl`,
-      '/home/user/.codex/sessions',
-    ),
-    null,
-  );
-});
-
-test('assignFreshIndexedProviderSessionIds pairs unique disk transcripts newest-first', () => {
-  const assigned = assignFreshIndexedProviderSessionIds(
-    [
-      { tmuxName: 'first', tmux: tmux('$201', '@201', '%201'), kind: 'omp', cwd: '/workspace', startedAtMs: 10_000 },
-      { tmuxName: 'second', tmux: tmux('$202', '@202', '%202'), kind: 'omp', cwd: '/workspace', startedAtMs: 20_000 },
-    ],
-    [
-      { id: 'session-first', kind: 'omp', cwd: '/workspace', createdAtMs: 10_500, diskDiscovered: true },
-      { id: 'session-second', kind: 'omp', cwd: '/workspace', createdAtMs: 20_500, diskDiscovered: true },
-    ],
-    60_000,
-    30_000,
-  );
-  assert.deepEqual([...assigned], [
-    [tmuxTargetKey(tmux('$202', '@202', '%202')), 'session-second'],
-    [tmuxTargetKey(tmux('$201', '@201', '%201')), 'session-first'],
-  ]);
-});
-
-test('assignFreshIndexedProviderSessionIds rejects stale, app-created, and ambiguous candidates', () => {
-  const process = [{ tmuxName: 'work', tmux: tmux('$301', '@301', '%301'), kind: 'opencode' as const, cwd: '/workspace', startedAtMs: 10_000 }];
-  assert.equal(assignFreshIndexedProviderSessionIds(process, [
-    { id: 'stale', kind: 'opencode', cwd: '/workspace', createdAtMs: 8_000, diskDiscovered: true },
-    { id: 'app-row', kind: 'opencode', cwd: '/workspace', createdAtMs: 10_500, diskDiscovered: false },
-  ], 60_000, 30_000).size, 0);
-
-  assert.equal(assignFreshIndexedProviderSessionIds(process, [
-    { id: 'candidate-a', kind: 'opencode', cwd: '/workspace', createdAtMs: 10_500, diskDiscovered: true },
-    { id: 'candidate-b', kind: 'opencode', cwd: '/workspace', createdAtMs: 11_000, diskDiscovered: true },
-  ], 60_000, 30_000).size, 0);
-});
-
-test('assignUniqueIndexedProviderSessionIds binds one late transcript to one long-running TUI', () => {
-  const process = [{
-    tmuxName: 'opencode',
-    tmux: tmux('$302', '@302', '%302'),
-    kind: 'opencode' as const,
-    cwd: '/workspace',
-    startedAtMs: 10_000,
-  }];
-  const assigned = assignUniqueIndexedProviderSessionIds(process, [{
-    id: 'late-session',
-    kind: 'opencode',
-    cwd: '/workspace',
-    createdAtMs: 80_000,
-    diskDiscovered: true,
-  }], new Map(), 90_000);
-  assert.equal(assigned.get(tmuxTargetKey(process[0].tmux)), 'late-session');
-});
-
-test('assignUniqueIndexedProviderSessionIds rejects candidates with missing or tied update evidence', () => {
-  const process = [{
-    tmuxName: 'opencode',
-    tmux: tmux('$303', '@303', '%303'),
-    kind: 'opencode' as const,
-    cwd: '/workspace',
-    startedAtMs: 10_000,
-  }];
-  assert.equal(assignUniqueIndexedProviderSessionIds(process, [
-    { id: 'session-a', kind: 'opencode', cwd: '/workspace', createdAtMs: 80_000, diskDiscovered: true },
-    { id: 'session-b', kind: 'opencode', cwd: '/workspace', createdAtMs: 81_000, diskDiscovered: true },
-  ], new Map(), 90_000).size, 0);
-
-  assert.equal(assignUniqueIndexedProviderSessionIds(process, [
-    {
-      id: 'session-a',
-      kind: 'opencode',
-      cwd: '/workspace',
-      createdAtMs: 80_000,
-      updatedAtMs: 89_000,
-      diskDiscovered: true,
-    },
-    {
-      id: 'session-b',
-      kind: 'opencode',
-      cwd: '/workspace',
-      createdAtMs: 81_000,
-      updatedAtMs: 89_000,
-      diskDiscovered: true,
-    },
-  ], new Map(), 90_000).size, 0);
-});
-
-test('assignUniqueIndexedProviderSessionIds refuses recency inference across concurrent TUIs in one cwd', () => {
-  const processes = [
-    {
-      tmuxName: 'opencode-a',
-      tmux: tmux('$305', '@305', '%305'),
-      kind: 'opencode' as const,
-      cwd: '/workspace',
-      startedAtMs: 10_000,
-    },
-    {
-      tmuxName: 'opencode-b',
-      tmux: tmux('$306', '@306', '%306'),
-      kind: 'opencode' as const,
-      cwd: '/workspace',
-      startedAtMs: 20_000,
-    },
-  ];
-  const sessions = [
-    {
-      id: 'session-a',
-      kind: 'opencode' as const,
-      cwd: '/workspace',
-      createdAtMs: 80_000,
-      updatedAtMs: 88_000,
-      diskDiscovered: true,
-    },
-    {
-      id: 'session-b',
-      kind: 'opencode' as const,
-      cwd: '/workspace',
-      createdAtMs: 81_000,
-      updatedAtMs: 89_000,
-      diskDiscovered: true,
-    },
-  ];
-
-  assert.equal(assignUniqueIndexedProviderSessionIds(processes, sessions, new Map(), 90_000).size, 0);
-});
-
-test('assignUniqueIndexedProviderSessionIds counts fresh and direct peers before late inference', () => {
-  const unresolved = {
-    tmuxName: 'opencode-unresolved',
-    tmux: tmux('$307', '@307', '%307'),
-    kind: 'opencode' as const,
-    cwd: '/workspace',
-    startedAtMs: 10_000,
-  };
-  const freshPeer = {
-    tmuxName: 'opencode-fresh',
-    tmux: tmux('$308', '@308', '%308'),
-    kind: 'opencode' as const,
-    cwd: '/workspace',
-    startedAtMs: 20_000,
-  };
-  const candidate = {
-    id: 'late-session',
-    kind: 'opencode' as const,
-    cwd: '/workspace',
-    createdAtMs: 80_000,
-    updatedAtMs: 89_000,
-    diskDiscovered: true,
-  };
-  const freshTargetKey = tmuxTargetKey(freshPeer.tmux);
-  const withFreshPeer = assignUniqueIndexedProviderSessionIds(
-    [unresolved, freshPeer],
-    [candidate],
-    new Map([[freshTargetKey, 'fresh-session']]),
-    90_000,
-  );
-  assert.equal(withFreshPeer.get(tmuxTargetKey(unresolved.tmux)), undefined);
-  assert.equal(withFreshPeer.get(freshTargetKey), 'fresh-session');
-
-  const directPeer = { ...freshPeer, providerSessionId: 'direct-session' };
-  const withDirectPeer = assignUniqueIndexedProviderSessionIds(
-    [unresolved],
-    [candidate],
-    new Map(),
-    90_000,
-    [unresolved, directPeer],
-  );
-  assert.equal(withDirectPeer.size, 0);
-});
-
-test('assignUniqueIndexedProviderSessionIds limits updated-time tie-breaking to OpenCode', () => {
-  for (const kind of ['cursor', 'omp'] as const) {
-    const process = {
-      tmuxName: kind,
-      tmux: tmux(`$${kind}`, `@${kind}`, `%${kind}`),
-      kind,
-      cwd: '/workspace',
-      startedAtMs: 10_000,
-    };
-    const candidates = [
-      {
-        id: `${kind}-older`,
-        kind,
-        cwd: '/workspace',
-        createdAtMs: 80_000,
-        updatedAtMs: 88_000,
-        diskDiscovered: true,
-      },
-      {
-        id: `${kind}-newer`,
-        kind,
-        cwd: '/workspace',
-        createdAtMs: 81_000,
-        updatedAtMs: 89_000,
-        diskDiscovered: true,
-      },
-    ];
-
-    assert.equal(assignUniqueIndexedProviderSessionIds([process], candidates, new Map(), 90_000).size, 0);
-  }
 });
 
 test('parsePsTree parses pid,ppid,comm rows and tolerates the header', () => {
@@ -635,25 +332,14 @@ test('parsePsTree optionally preserves argv from ps args', () => {
   ]);
 });
 
-test('extractCodexResumeThreadId reads native `codex resume <uuid>` argv', () => {
-  assert.equal(
-    extractCodexResumeThreadId('node /home/user/bin/codex resume 019f7b07-3def-7501-a53f-f519c88dd722'),
-    '019f7b07-3def-7501-a53f-f519c88dd722',
-  );
-  assert.equal(extractCodexResumeThreadId('codex --remote ws://127.0.0.1:4518'), null);
-});
-
-test('extractExternalResumeSessionId recognizes the Claude and Codex resume forms', () => {
+test('extractExternalResumeSessionId reads only the Claude resume form', () => {
   assert.equal(
     extractExternalResumeSessionId('claude', 'claude --resume 92869134-b4df-453e-b3a6-ed1d750d69d9'),
     '92869134-b4df-453e-b3a6-ed1d750d69d9',
   );
-  assert.equal(
-    extractExternalResumeSessionId('codex', 'codex resume 019f7b07-3def-7501-a53f-f519c88dd722'),
-    '019f7b07-3def-7501-a53f-f519c88dd722',
-  );
   assert.equal(extractExternalResumeSessionId('claude', 'claude --version'), null);
-  assert.equal(extractExternalResumeSessionId('codex', 'codex --resume 019f848f_ff71_77f0'), null);
+  // A Codex pane is a terminal: its argv never names a conversation to show.
+  assert.equal(extractExternalResumeSessionId('codex', 'codex resume 019f7b07-3def-7501-a53f-f519c88dd722'), null);
 });
 
 test('parseClaudeRuntimeSession accepts the PID-bound native Claude receipt', () => {
@@ -958,25 +644,7 @@ test('selectParkedClaudeReceipt follows the job id a parked pane receipt declare
   );
 });
 
-test('classifyExternalSessions auto-links a native Codex resume process to its transcript', () => {
-  const result = classifyExternalSessions({
-    panes: [{ name: 'native', tmux: tmux('$700', '@700', '%700'), pid: 700, command: 'node' }],
-    procs: [
-      { pid: 700, ppid: 1, comm: 'zsh', args: '-zsh' },
-      { pid: 701, ppid: 700, comm: 'node', args: 'node /home/user/bin/codex resume 019f7b07-3def-7501-a53f-f519c88dd722' },
-      { pid: 702, ppid: 701, comm: 'codex', args: '/vendor/codex resume 019f7b07-3def-7501-a53f-f519c88dd722' },
-    ],
-  });
-  assert.deepEqual(result, [{
-    tmuxName: 'native',
-    tmux: tmux('$700', '@700', '%700'),
-    kind: 'codex',
-    providerSessionId: '019f7b07-3def-7501-a53f-f519c88dd722', binding: 'inferred',
-    agentPid: 701,
-  }]);
-});
-
-test('classifyExternalSessions trusts a valid DodoMux spawn tag through a node launcher', () => {
+test('classifyExternalSessions trusts a DodoMux launch tag through a node launcher', () => {
   const result = classifyExternalSessions({
     panes: [{
       name: 'codex-fresh',
@@ -984,7 +652,6 @@ test('classifyExternalSessions trusts a valid DodoMux spawn tag through a node l
       pid: 1100,
       command: 'node',
       taggedKind: 'codex',
-      taggedSessionId: 'codex_tagged_123',
       fullAccess: true,
       cwd: '/workspace',
     }],
@@ -994,10 +661,17 @@ test('classifyExternalSessions trusts a valid DodoMux spawn tag through a node l
     tmuxName: 'codex-fresh',
     tmux: tmux('$1100', '@1100', '%1100'),
     kind: 'codex',
-    providerSessionId: 'codex_tagged_123', binding: 'inferred',
     cwd: '/workspace',
     fullAccess: true,
   }]);
+});
+
+test('classifyExternalSessions gives a Codex pane no session id, even one resumed by id', () => {
+  const result = classifyExternalSessions({
+    panes: [{ name: 'resumed', tmux: tmux('$1200', '@1200', '%1200'), pid: 1200, command: 'codex' }],
+    procs: [{ pid: 1200, ppid: 1, comm: 'codex', args: 'codex resume 019f7b07-3def-7501-a53f-f519c88dd722' }],
+  });
+  assert.deepEqual(result, [{ tmuxName: 'resumed', tmux: tmux('$1200', '@1200', '%1200'), kind: 'codex', agentPid: 1200 }]);
 });
 
 test('classifyExternalSessions: claude pane by pane_current_command (실측 shape)', () => {
@@ -1018,29 +692,6 @@ test('classifyExternalSessions: codex surfaces as node pane + codex descendant (
     ],
   });
   assert.deepEqual(result, [{ tmuxName: 'test', tmux: tmux('$360992', '@360992', '%360992'), kind: 'codex', agentPid: 1731394 }]);
-});
-
-test('classifyExternalSessions: tagged Codex pane exposes its transcript thread id', () => {
-  const result = classifyExternalSessions({
-    panes: [{
-      name: 'mobile',
-      tmux: tmux('$700', '@700', '%700'),
-      pid: 700,
-      command: 'node',
-      codexThreadId: '019f848f-ff71-77f0-8623-08625d24f037',
-    }],
-    procs: [
-      { pid: 700, ppid: 1, comm: 'node' },
-      { pid: 701, ppid: 700, comm: 'codex' },
-    ],
-  });
-  assert.deepEqual(result, [{
-    tmuxName: 'mobile',
-    tmux: tmux('$700', '@700', '%700'),
-    kind: 'codex',
-    providerSessionId: '019f848f-ff71-77f0-8623-08625d24f037', binding: 'inferred',
-    agentPid: 701,
-  }]);
 });
 
 test('classifyExternalSessions: gjc excludes only its exact pane (live lane contract)', () => {
@@ -1247,59 +898,17 @@ test('external CLI spawn terminates option parsing with -- before an initial pro
   });
 });
 
-test('Codex startup prefers a process-bound standalone runtime when supported', async (t) => {
-  for (const scenario of [
-    { name: 'supported', help: 'Options:\n      --no-daemon\n          Run without the shared background server', expected: true },
-    { name: 'tab and inline description', help: 'Options:\n\t--no-daemon  Run without the shared daemon', expected: true },
-    { name: 'legacy CLI', help: 'Options:\n      --model <MODEL>', expected: false },
-    { name: 'help failure', help: null, expected: false },
-    { name: 'prose is not an option', help: 'A configuration may mention --no-daemon.', expected: false },
-  ]) {
-    await t.test(scenario.name, async () => {
-      const calls: Array<{ command: string; args: string[] }> = [];
-      await spawnExternalCliSession('codex', 'standalone-codex', '/workspace', {
-        fullAccess: true,
-        prompt: '--literal prompt',
+test('an agent starts the way its own CLI would: no probe and no runtime flag', async (t) => {
+  for (const cli of ['claude', 'codex'] as const) {
+    await t.test(cli, async () => {
+      const calls: string[][] = [];
+      await spawnExternalCliSession(cli, `plain-${cli}`, '/workspace', {
         launch: async () => ({ command: 'tmux', prefixArgs: [] }),
-        run: async (command, args) => {
-          calls.push({ command, args });
-          if (args.at(-1) !== '--help') return '';
-          if (scenario.help === null) throw new Error('CLI unavailable');
-          return scenario.help;
-        },
+        run: async (_command, args) => { calls.push(args); return 'Options:\n      --no-daemon\n'; },
       });
-      assert.equal(calls[0].command, '/usr/bin/env');
-      assert.equal(calls[0].args[0].startsWith('PATH='), true);
-      assert.equal(calls[0].args[1].endsWith('codex'), true);
-      assert.equal(calls[0].args[2], '--help');
-      const startup = calls.find((call) => call.args[0] === 'new-session')!;
-      assert.equal(startup.args.includes(calls[0].args[0]), true, 'probe and startup use the same runtime PATH');
-      assert.equal(startup.args.includes('--no-daemon'), scenario.expected);
-      assert.deepEqual(startup.args.slice(scenario.expected ? -4 : -3), [
-        ...(scenario.expected ? ['--no-daemon'] : []),
-        '--dangerously-bypass-approvals-and-sandbox', '--', '--literal prompt',
-      ]);
-      assert.equal(calls.some((call) => call.args[0] === 'kill-session'), false);
+      const startup = calls.find((args) => args.includes('new-session'))!;
+      assert.ok(startup.at(-1)!.endsWith(cli), 'the executable is the last argument');
+      assert.ok(calls.every((args) => !args.includes('--help') && !args.includes('--no-daemon')));
     });
   }
-});
-
-test('shared Codex uses its configured runtime without a standalone probe or flag', async () => {
-  const calls: string[][] = [];
-  await spawnExternalCliSession('codex', 'shared-codex', '/workspace', {
-    codexRuntime: 'shared',
-    launch: async () => ({ command: 'tmux', prefixArgs: [] }),
-    run: async (_command, args) => { calls.push(args); return ''; },
-  });
-  assert.ok(calls.some((args) => args.includes('new-session')));
-  assert.ok(calls.every((args) => !args.includes('--help') && !args.includes('--no-daemon')));
-});
-
-test('Claude startup does not probe Codex runtime options', async () => {
-  const calls: string[][] = [];
-  await spawnExternalCliSession('claude', 'normal-claude', '/workspace', {
-    launch: async () => ({ command: 'tmux', prefixArgs: [] }),
-    run: async (_command, args) => { calls.push(args); return ''; },
-  });
-  assert.equal(calls.some((args) => args.at(-1) === '--help' || args.includes('--no-daemon')), false);
 });

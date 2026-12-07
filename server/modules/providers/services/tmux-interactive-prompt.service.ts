@@ -5,10 +5,7 @@ import { AppError } from '@/shared/utils.js';
 import type { TmuxRunner } from './tmux-runner.service.js';
 import {
   CLAUDE_ASK_HINT_RE,
-  CODEX_ASYNC_ASK_HINT_RE,
   parseClaudeAskCustomInputScreen,
-  parseCodexAsyncAskCustomInputScreen,
-  parseCodexAskCustomInputScreen,
   type TmuxAskQuestion,
 } from './tmux-ask-selection.service.js';
 import {
@@ -23,17 +20,11 @@ import type { VerifiedTmuxActionTarget } from './tmux-fresh-verifier.service.js'
 const ANSI_RE = /\u001b\[[0-?]*[ -/]*[@-~]/g;
 const SELECTED_RE = /^[❯›>]\s*/;
 const DIVIDER_RE = /^[\s╭╮╰╯├┤┬┴┼─━═╌▔]+$/;
-// The last question of a several-question form says "enter to submit all" (Codex 0.174).
-const CODEX_ASK_HINT_RE = /tab to add notes.*enter to submit (?:answer|all).*esc to interrupt/i;
-const CODEX_CONTINUE_HINT_RE = /press\s+enter\s+to\s+continue/i;
-// Claude Code before 2.1.337 asked the long form; 2.1.337 only "Would you like to proceed?".
 const CLAUDE_PLAN_LONG_QUESTION_RE =
   /Claude has written up a plan and is ready to execute\. Would you like to proceed\?/i;
 const CLAUDE_PLAN_SHORT_QUESTION_RE = /^Would you like to proceed\?$/i;
 const CLAUDE_ADVANCE_ROW_RE = /^([❯›>])?\s*(Next|Submit)$/;
 const ANSWERED_SUFFIX_RE = /\s+✔$/;
-const CODEX_APPROVAL_HEADER_RE =
-  /(?:Would you like to (?:run|make|apply|continue|grant)|Allow Codex to|Approve (?:this )?(?:app )?tool call|Do you trust the contents|Enable full access)/i;
 const NUMBERED_OPTION_RE = /^\s*([›>❯])?\s*(\d+)\.\s+(.+)$/;
 const CACHE_TTL_MS = 2_500;
 const CUSTOM_PROMPT_TTL_MS = 30 * 60_000;
@@ -56,18 +47,11 @@ export type TmuxInteractivePrompt = {
   checkedChoiceNumbers?: number[];
   customOptionNumber: number | null;
   cancelNumber: 0;
-  /** False when choice 0 is refused: the prompt has no safe way to back out. */
-  cancellable?: boolean;
 };
 
-type PromptProvider = 'codex' | 'claude';
+type PromptProvider = 'claude';
 type PromptResponder =
-  | 'codex-question'
-  | 'codex-async-question'
-  | 'codex-async-stack'
   | 'claude-question'
-  | 'codex-menu'
-  | 'codex-approval'
   | 'claude-approval'
   | 'claude-plan'
   | 'claude-review';
@@ -98,13 +82,12 @@ type CachedPrompt = {
 const promptCache = new Map<string, CachedPrompt>();
 const observedActivityCache = new Set<string>();
 const observedPromptContextCache = new Map<string, ParsedPrompt>();
-type CustomPrompt = { expiresAt: number; prompt: ParsedPrompt; providerSessionId: string | null };
+type CustomPrompt = { expiresAt: number; prompt: ParsedPrompt };
 const customPromptCache = new Map<string, CustomPrompt>();
 
-function currentCustomPrompt(key: string, target: Pick<VerifiedTmuxActionTarget, 'kind' | 'providerSessionId'>): CustomPrompt | undefined {
+function currentCustomPrompt(key: string): CustomPrompt | undefined {
   const cached = customPromptCache.get(key);
-  if (cached && (cached.expiresAt <= Date.now()
-    || (target.kind === 'codex' && cached.providerSessionId !== target.providerSessionId))) {
+  if (cached && cached.expiresAt <= Date.now()) {
     customPromptCache.delete(key);
     return undefined;
   }
@@ -186,7 +169,6 @@ function publicPrompt(prompt: ParsedPrompt): TmuxInteractivePrompt {
     checkedChoiceNumbers: prompt.checkedOptionIndices.map((index) => index + 1),
     customOptionNumber: prompt.customOptionNumber,
     cancelNumber: 0,
-    cancellable: prompt.responder !== 'codex-async-stack',
   };
 }
 
@@ -291,155 +273,6 @@ function sequentialRows(rows: NumberedRow[]): boolean {
   return rows.length > 0 && rows.every((row, index) => row.number === index + 1);
 }
 
-/** Parses pre-chat Codex menus such as update, sign-in, and migration prompts. */
-function parseCodexContinueMenu(screen: string): ParsedPrompt | null {
-  const lines = screen.replace(ANSI_RE, '').split(/\r?\n/);
-  const hintIndex = findLastIndex(lines, (line) => CODEX_CONTINUE_HINT_RE.test(cleanLine(line)));
-  if (hintIndex < 0) return null;
-  const rows = parseNumberedRows(lines, Math.max(0, hintIndex - 64), hintIndex);
-  if (!sequentialRows(rows) || rows.length < 2 || rows.filter((row) => row.selected).length !== 1) {
-    return null;
-  }
-  const body = lines
-    .slice(Math.max(0, rows[0].lineIndex - 16), rows[0].lineIndex)
-    .map(cleanLine)
-    .filter((line) => line && !isDivider(line))
-    .join('\n')
-    .slice(0, 12_000);
-  return finishPrompt({
-    kind: 'question',
-    title: 'Codex',
-    question: 'Choose how to continue',
-    body: body || null,
-    options: rows.map((row) => ({
-      label: row.label,
-      ...(row.description ? { description: row.description } : {}),
-    })),
-    multiSelect: false,
-    customOptionNumber: null,
-  }, 'codex', {
-    responder: 'codex-menu',
-    menuLabels: rows.map((row) => row.label),
-    selectedIndex: rows.findIndex((row) => row.selected),
-    checkedOptionIndices: [],
-    customMenuIndex: null,
-    rejectWithEscapeIndex: null,
-  });
-}
-
-function parseCodexQuestion(screen: string): ParsedPrompt | null {
-  const lines = screen.replace(ANSI_RE, '').split(/\r?\n/);
-  const hintIndex = findLastIndex(lines, (line) => CODEX_ASK_HINT_RE.test(line));
-  if (hintIndex < 0) return null;
-  const rows = parseNumberedRows(lines, Math.max(0, hintIndex - 48), hintIndex);
-  if (!sequentialRows(rows) || rows.filter((row) => row.selected).length !== 1) return null;
-  const customIndex = rows.findIndex((row) => /^None of the above\b/i.test(row.label));
-  if (customIndex !== rows.length - 1 || customIndex < 1) return null;
-  const question = nearestQuestion(lines, rows[0].lineIndex);
-  if (!question) return null;
-  const options = rows.slice(0, customIndex).map((row) => {
-    const [label, ...descriptionParts] = row.label.split(/\s{2,}/);
-    return {
-      label,
-      ...(descriptionParts.length > 0 ? { description: descriptionParts.join(' ') } : {}),
-    };
-  });
-  return finishPrompt({
-    kind: 'question',
-    title: 'Question',
-    question,
-    body: null,
-    options,
-    multiSelect: false,
-    customOptionNumber: options.length + 1,
-  }, 'codex', {
-    responder: 'codex-question',
-    menuLabels: rows.map((row) => row.label),
-    selectedIndex: rows.findIndex((row) => row.selected),
-    checkedOptionIndices: [],
-    customMenuIndex: customIndex,
-    rejectWithEscapeIndex: null,
-  });
-}
-
-function parseCodexAsyncQuestion(screen: string): ParsedPrompt | null {
-  const lines = screen.replace(ANSI_RE, '').split(/\r?\n/);
-  const hintIndex = findLastIndex(lines, (line) => CODEX_ASYNC_ASK_HINT_RE.test(line));
-  if (hintIndex < 0) return null;
-  const rows = parseNumberedRows(lines, Math.max(0, hintIndex - 48), hintIndex);
-  if (rows.length === 0 || !sequentialRows(rows) || rows.filter((row) => row.selected).length !== 1) {
-    return null;
-  }
-  const customIndex = rows.findIndex((row) => /^Other\b/i.test(row.label));
-  if (rows.length > 0 && (customIndex !== rows.length - 1 || customIndex < 1)) return null;
-  const question = nearestQuestion(lines, rows[0]?.lineIndex ?? hintIndex);
-  if (!question) return null;
-  const options = rows.slice(0, customIndex < 0 ? 0 : customIndex).map((row) => {
-    // Codex 0.174 writes an option as `Label — Description.` on one row.
-    const [label, ...descriptionParts] = row.label.split(' — ');
-    const description = descriptionParts.join(' — ') || row.description;
-    return { label, ...(description ? { description } : {}) };
-  });
-  return finishPrompt({
-    kind: 'question',
-    title: 'Question',
-    question,
-    body: null,
-    options,
-    multiSelect: false,
-    // "Other" is an in-place text field (verified on Codex 0.174); the custom
-    // answer is typed only while that row is focused and still empty.
-    customOptionNumber: options.length + 1,
-  }, 'codex', {
-    responder: 'codex-async-question',
-    menuLabels: rows.map((row) => row.label),
-    selectedIndex: rows.findIndex((row) => row.selected),
-    checkedOptionIndices: [],
-    customMenuIndex: customIndex,
-    rejectWithEscapeIndex: null,
-  });
-}
-
-/**
- * Codex queues an asynchronous question while it keeps working and shows only
- * a summary above the composer (`? 1 question · 5s` / `shift+← to answer`).
- * Its one choice opens the question panel, which is then a prompt of its own.
- * It cannot be cancelled: Esc would interrupt the running turn.
- */
-function parseCodexAsyncStack(screen: string): ParsedPrompt | null {
-  const lines = screen.replace(ANSI_RE, '').split(/\r?\n/);
-  const hintIndex = findLastIndex(lines, (line) => /^shift\s*\+?\s*←\s+to answer$/i.test(cleanLine(line)));
-  if (hintIndex < 0) return null;
-  let count: number | null = null;
-  for (let index = hintIndex - 1; index >= Math.max(0, hintIndex - 2); index -= 1) {
-    const match = cleanLine(lines[index]).match(/^\?\s+(\d+)\s+questions?\b/i);
-    if (match) {
-      count = Number.parseInt(match[1], 10);
-      break;
-    }
-  }
-  if (count === null || count < 1) return null;
-  // The summary sits right above the composer's top border, near the bottom.
-  const below = lines.slice(hintIndex + 1).filter((line) => cleanLine(line) !== '');
-  if (below.length === 0 || !isDivider(below[0]) || below.length > 12) return null;
-  return finishPrompt({
-    kind: 'question',
-    title: 'Queued question',
-    question: `Codex has ${count} queued question${count === 1 ? '' : 's'}`,
-    body: null,
-    options: [{ label: 'Open to answer' }],
-    multiSelect: false,
-    customOptionNumber: null,
-  }, 'codex', {
-    responder: 'codex-async-stack',
-    menuLabels: ['Open to answer'],
-    selectedIndex: 0,
-    checkedOptionIndices: [],
-    customMenuIndex: null,
-    rejectWithEscapeIndex: null,
-  });
-}
-
 function parseClaudeQuestion(screen: string): ParsedPrompt | null {
   const lines = screen.replace(ANSI_RE, '').split(/\r?\n/);
   const hintIndex = claudeAskHintIndex(lines);
@@ -483,7 +316,7 @@ function parseClaudeQuestion(screen: string): ParsedPrompt | null {
   // already given with a trailing ✔ when the user returns to its tab.
   const answered = (row: NumberedRow) => !multiSelect && ANSWERED_SUFFIX_RE.test(row.label);
   // Public options exclude the trailing "Type something." / "Chat about this"
-  // rows (mirroring the codex parser): validateChoices caps selections at
+  // rows: validateChoices caps selections at
   // customOptionNumber, so exposing those rows as numbered options would
   // surface phantom choices that are always rejected.
   const options = optionRows.map((row) => ({
@@ -651,40 +484,6 @@ function parseClaudeReview(screen: string): ParsedPrompt | null {
   });
 }
 
-function parseCodexApproval(screen: string): ParsedPrompt | null {
-  const lines = screen.replace(ANSI_RE, '').split(/\r?\n/);
-  const headerIndex = findLastIndex(lines, (line) =>
-    CODEX_APPROVAL_HEADER_RE.test(line) && !NUMBERED_OPTION_RE.test(line));
-  if (headerIndex < 0) return null;
-  const rows = parseNumberedRows(lines, headerIndex + 1, lines.length);
-  if (!sequentialRows(rows) || rows.length < 2 || rows.filter((row) => row.selected).length !== 1) {
-    return null;
-  }
-  const options = rows.map((row) => ({ label: row.label }));
-  const body = lines
-    .slice(headerIndex + 1, rows[0].lineIndex)
-    .map(cleanLine)
-    .filter(Boolean)
-    .join('\n')
-    .slice(0, 12_000);
-  return finishPrompt({
-    kind: 'approval',
-    title: cleanLine(lines[headerIndex]),
-    question: cleanLine(lines[headerIndex]),
-    body: body || null,
-    options,
-    multiSelect: false,
-    customOptionNumber: null,
-  }, 'codex', {
-    responder: 'codex-approval',
-    menuLabels: rows.map((row) => row.label),
-    selectedIndex: rows.findIndex((row) => row.selected),
-    checkedOptionIndices: [],
-    customMenuIndex: null,
-    rejectWithEscapeIndex: rows.findIndex((row) => /^(?:No|Reject|Cancel|Deny)\b/i.test(row.label)),
-  });
-}
-
 function parseClaudePermissionDialog(lines: string[]): ParsedPrompt | null {
   const questionIndex = findLastIndex(lines, (line) => /^Do you want to .+\?$/i.test(cleanLine(line)));
   if (questionIndex < 0) return null;
@@ -791,17 +590,6 @@ function promptTailIsActive(prompt: ParsedPrompt, screen: string): boolean {
     .filter((line) => line && !isDivider(line))
     .slice(-2);
   const last = tail.at(-1) ?? '';
-  if (prompt.responder === 'codex-menu') return CODEX_CONTINUE_HINT_RE.test(last);
-  if (prompt.responder === 'codex-question') return CODEX_ASK_HINT_RE.test(last);
-  if (prompt.responder === 'codex-async-question') {
-    return screen
-      .replace(ANSI_RE, '')
-      .split(/\r?\n/)
-      .slice(-4)
-      .some((line) => CODEX_ASYNC_ASK_HINT_RE.test(cleanLine(line)));
-  }
-  // parseCodexAsyncStack already requires the summary right above the composer.
-  if (prompt.responder === 'codex-async-stack') return true;
   if (prompt.responder === 'claude-question') {
     // The hint ends the screen, on one line or wrapped onto two.
     const previous = tail.length === 2 ? tail[0] : '';
@@ -810,9 +598,6 @@ function promptTailIsActive(prompt: ParsedPrompt, screen: string): boolean {
   }
   // The review menu has no key hint: its Cancel row must end the screen.
   if (prompt.responder === 'claude-review') return /^(?:[❯›>]\s*)?2\.\s+Cancel$/.test(last);
-  if (prompt.responder === 'codex-approval') {
-    return /press enter to confirm|esc to cancel|^\d+\.\s+(?:No|Reject|Cancel|Deny)\b/i.test(last);
-  }
   if (prompt.responder === 'claude-approval') {
     return /esc to cancel.*(?:tab|ctrl\+e)|ctrl\+e to explain/i.test(last);
   }
@@ -823,22 +608,16 @@ export function parseTmuxInteractivePrompt(
   kind: VerifiedTmuxActionTarget['kind'],
   screen: string,
 ): ParsedPrompt | null {
-  const candidates = kind === 'codex'
+  // Only Claude Code screens are parsed. A Codex pane is a plain terminal:
+  // its tasks are answered through the Codex app-server (modules/codex-tasks).
+  const candidates = kind === 'claude'
     ? [
-        parseCodexContinueMenu(screen),
-        parseCodexQuestion(screen),
-        parseCodexAsyncQuestion(screen),
-        parseCodexAsyncStack(screen),
-        parseCodexApproval(screen),
+        parseClaudeQuestion(screen),
+        parseClaudePreviewQuestion(screen),
+        parseClaudeReview(screen),
+        parseClaudeApproval(screen),
       ]
-    : kind === 'claude'
-      ? [
-          parseClaudeQuestion(screen),
-          parseClaudePreviewQuestion(screen),
-          parseClaudeReview(screen),
-          parseClaudeApproval(screen),
-        ]
-      : [];
+    : [];
   return candidates.find((candidate): candidate is ParsedPrompt =>
     candidate !== null && promptTailIsActive(candidate, screen)) ?? null;
 }
@@ -893,7 +672,7 @@ export function setObservedTmuxInteractiveActivity(
  * that may replace it after "Other" is selected outside DodoMux.
  */
 export function tmuxScreenHasInteractivePrompt(
-  target: Pick<VerifiedTmuxActionTarget, 'tmux' | 'process' | 'kind' | 'providerSessionId'>,
+  target: Pick<VerifiedTmuxActionTarget, 'tmux' | 'process' | 'kind'>,
   screen: string,
 ): boolean {
   const key = targetKey(target);
@@ -902,7 +681,7 @@ export function tmuxScreenHasInteractivePrompt(
     observedPromptContextCache.set(key, parsed);
     return true;
   }
-  const context = currentCustomPrompt(key, target)?.prompt ?? observedPromptContextCache.get(key);
+  const context = currentCustomPrompt(key)?.prompt ?? observedPromptContextCache.get(key);
   return context ? customInputIsActive(context, screen) : false;
 }
 
@@ -919,7 +698,7 @@ export async function getTmuxInteractivePrompt(
   const parsed = parseTmuxInteractivePrompt(target.kind, screen);
   if (!parsed) {
     const key = targetKey(target);
-    const custom = currentCustomPrompt(key, target);
+    const custom = currentCustomPrompt(key);
     if (custom && customInputIsActive(custom.prompt, screen)) {
       custom.expiresAt = Date.now() + CUSTOM_PROMPT_TTL_MS;
       cachePrompt(target, custom.prompt);
@@ -1051,28 +830,13 @@ export async function answerTmuxInteractivePrompt(
     requestedId,
   );
   const choices = validateChoices(prompt, requestedChoices);
-  if (prompt.responder === 'codex-async-stack') {
-    if (choices[0] === 0) {
-      throw new AppError('This prompt cannot be cancelled; open it and skip the question instead.', {
-        code: 'TMUX_INTERACTIVE_CHOICE_INVALID',
-        statusCode: 400,
-      });
-    }
-    // Shift+Left opens the queued question; the panel is answered as its own prompt.
-    await sendTmuxSelectionKeys(target, ['S-Left'], run);
-    promptCache.delete(targetKey(target));
-    customPromptCache.delete(targetKey(target));
-    return { action: 'selected' };
-  }
   if (choices.length === 1 && choices[0] === 0) {
     await sendTmuxSelectionKeys(
       target,
-      prompt.responder === 'codex-async-question'
-        ? ['S-Right']
-        // The review's own Cancel row declines the form (verified on 2.1.337).
-        : prompt.responder === 'claude-review'
-          ? [...navigationKeys(1 - prompt.selectedIndex), 'Enter']
-          : ['Escape'],
+      // The review's own Cancel row declines the form (verified on 2.1.337).
+      prompt.responder === 'claude-review'
+        ? [...navigationKeys(1 - prompt.selectedIndex), 'Enter']
+        : ['Escape'],
       run,
     );
     promptCache.delete(targetKey(target));
@@ -1095,17 +859,12 @@ export async function answerTmuxInteractivePrompt(
         statusCode: 400,
       });
     }
-    const keys = prompt.responder === 'codex-question'
-      ? [...navigationKeys(prompt.customMenuIndex - prompt.selectedIndex), 'Tab' as const]
-      : prompt.responder === 'codex-async-question'
-        ? navigationKeys(Math.max(0, prompt.customMenuIndex - prompt.selectedIndex))
-      : prompt.responder === 'claude-question' || prompt.responder === 'claude-plan'
-        ? navigationKeys(prompt.customMenuIndex - prompt.selectedIndex)
-        : [...navigationKeys(prompt.customMenuIndex - prompt.selectedIndex), 'Enter' as const];
+    const keys = prompt.responder === 'claude-question' || prompt.responder === 'claude-plan'
+      ? navigationKeys(prompt.customMenuIndex - prompt.selectedIndex)
+      : [...navigationKeys(prompt.customMenuIndex - prompt.selectedIndex), 'Enter' as const];
     if (keys.length > 0) await sendTmuxSelectionKeys(target, keys, run);
     customPromptCache.set(targetKey(target), {
       expiresAt: Date.now() + CUSTOM_PROMPT_TTL_MS,
-      providerSessionId: target.providerSessionId,
       prompt,
     });
     cachePrompt(target, prompt);
@@ -1140,10 +899,6 @@ function questionForCustom(prompt: ParsedPrompt): TmuxAskQuestion {
 
 function customInputIsActive(prompt: ParsedPrompt, screen: string): boolean {
   const question = questionForCustom(prompt);
-  if (prompt.responder === 'codex-question') return parseCodexAskCustomInputScreen(screen, question);
-  if (prompt.responder === 'codex-async-question') {
-    return parseCodexAsyncAskCustomInputScreen(screen, question);
-  }
   if (prompt.responder === 'claude-question') return parseClaudeAskCustomInputScreen(screen, question);
   if (prompt.responder === 'claude-plan') {
     return prompt.selectedIndex === prompt.customMenuIndex
@@ -1166,7 +921,7 @@ export async function submitTmuxInteractiveCustomResponse(
   }
   const screen = await captureTmuxPane(target, run);
   const key = targetKey(target);
-  const cached = currentCustomPrompt(key, target);
+  const cached = currentCustomPrompt(key);
   const current = parseTmuxInteractivePrompt(target.kind, screen);
   const prompt = assertPromptId(
     current ?? cached?.prompt ?? null,

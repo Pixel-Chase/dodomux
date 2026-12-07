@@ -48,6 +48,7 @@ import {
   notifyTmuxInputRequiredIfWatched,
   startCompletionOutboxDispatcher,
   startExternalTurnMonitor,
+  startCodexTaskMonitor,
   startStatusAlertMonitor,
 } from './modules/notifications/index.js';
 import { claudeQuotaIntegration } from './modules/status/index.js';
@@ -273,6 +274,7 @@ export function createDodoAppInstance({ serveStaticSpa = true } = {}) {
     server,
     wss,
     discoveryCollector,
+    codexTasks,
     tmuxOutputActivityMonitor,
     stopTranscriptDiscoveryRefresh,
     stopTranscriptPush,
@@ -280,7 +282,7 @@ export function createDodoAppInstance({ serveStaticSpa = true } = {}) {
   };
 }
 
-export async function initializeDodoBackgroundServices(discoveryCollector) {
+export async function initializeDodoBackgroundServices(discoveryCollector, codexTasks) {
   await initializeDatabase();
   configureWebPush();
   const completionOutboxDispatcher = startCompletionOutboxDispatcher();
@@ -302,7 +304,10 @@ export async function initializeDodoBackgroundServices(discoveryCollector) {
   });
   const statusAlertMonitor = startStatusAlertMonitor();
 
-  return { completionOutboxDispatcher, statusAlertMonitor };
+  // Shared Codex tasks: waiting and finished turns. It only reads the task list.
+  const codexTaskMonitor = codexTasks ? startCodexTaskMonitor(() => codexTasks.list()) : { stop() {} };
+
+  return { completionOutboxDispatcher, statusAlertMonitor, codexTaskMonitor };
 }
 
 function formatHostForUrl(host) {
@@ -339,7 +344,7 @@ export async function startStandaloneDodoServer() {
     }
   });
 
-  const bg = await initializeDodoBackgroundServices(runtime.discoveryCollector);
+  const bg = await initializeDodoBackgroundServices(runtime.discoveryCollector, runtime.codexTasks);
 
   runtime.server.listen(port, host, async () => {
     await writeLocalServerMarker(host, port).catch(() => {});
@@ -371,6 +376,7 @@ export async function startStandaloneDodoServer() {
     for (const client of runtime.wss.clients) client.terminate();
     runtime.wss.close();
     bg.statusAlertMonitor.stop();
+    bg.codexTaskMonitor.stop();
     await bg.completionOutboxDispatcher.stop().catch(() => {});
     await fsPromises.unlink(LOCAL_SERVER_MARKER_PATH).catch(() => {});
     process.exit(0);

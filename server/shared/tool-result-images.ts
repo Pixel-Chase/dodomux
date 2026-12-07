@@ -3,7 +3,7 @@ import type { ToolResultImage } from './types.js';
 /**
  * Images a tool returned to the agent and the transcript embedded: Claude
  * Code's Read of an image file or an MCP screenshot (`image` blocks with
- * base64 data), Codex's `view_image` (`input_image` data URLs).
+ * base64 data).
  *
  * Only embedded raster images are kept. A path or remote URL is never turned
  * into an image here: DodoMux shows what the agent saw, from the transcript,
@@ -40,7 +40,7 @@ export function toolImageFromBlock(block: unknown): ToolResultImage | null {
   return mediaType && data ? { mediaType, data } : null;
 }
 
-/** A `data:image/png;base64,…` URL, as Codex records `input_image`. */
+/** A `data:image/png;base64,…` URL. */
 export function toolImageFromDataUrl(url: unknown): ToolResultImage | null {
   if (typeof url !== 'string') return null;
   const match = url.match(/^data:([^;,]+);base64,(.*)$/s);

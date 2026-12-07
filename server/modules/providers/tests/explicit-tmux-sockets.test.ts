@@ -173,7 +173,7 @@ test('failed explicit socket keeps both display rows while fresh actions fail cl
   const capture = () => captureHostDiscoverySnapshot(async (command, args) => {
     if (command === 'ps') return '100 1 ssh ssh';
     if (failed && args[1] === '/tmp/first.sock') throw new Error('unavailable');
-    return `${args[1]}\t$0\t@0\t%0\tsame\t100\tssh\t\t/work\t\t`;
+    return `${args[1]}\t$0\t@0\t%0\tsame\t100\tssh\t/work\t\t`;
   }, Date.now, { env, socketInspector: async (socketPath) => ({ socketPath, generation: 'same' }) });
   const external = createExternalCliSessionDiscovery({ freshHostSnapshot: capture });
   const collector = createDiscoveryCollector({ scanHost: null, scanExternal: external.getExternalCliSessionsDetailedFresh });

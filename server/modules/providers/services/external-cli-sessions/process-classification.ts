@@ -4,8 +4,8 @@ import { basename } from 'node:path';
 import { recordHostCommand } from '../host-command-metrics.service.js';
 import { tmuxPaneIdentityKey } from '../../../../../shared/tmux.js';
 
-import type { ClaudeRuntimeReceipt, ExternalCliKind, ExternalCliSession, ExternalLocalCliKind, ExternalPane, ProcessTreeEntry, ExternalSessionBinding } from './contracts-and-resume.js';
-import { CLAUDE_RECEIPT_JOB_ID_RE, CLAUDE_RECEIPT_PANE_TAG_RE, CLAUDE_RECEIPT_PROC_START_RE, CLAUDE_SESSION_ID_RE, CODEX_THREAD_ID_RE, extractExternalResumeSessionId } from './contracts-and-resume.js';
+import type { ClaudeRuntimeReceipt, ExternalCliKind, ExternalCliSession, ExternalLocalCliKind, ExternalPane, ProcessTreeEntry } from './contracts-and-resume.js';
+import { CLAUDE_RECEIPT_JOB_ID_RE, CLAUDE_RECEIPT_PANE_TAG_RE, CLAUDE_RECEIPT_PROC_START_RE, CLAUDE_SESSION_ID_RE, extractExternalResumeSessionId } from './contracts-and-resume.js';
 import type { CustomProcessEvidence, CustomTerminalAgentDetectionOptions } from './custom-terminal-agents.js';
 import { couldMatchCustomCommand, isCustomTerminalShellInvocation, matchesCustomTerminalAgent, readCustomProcessEvidence, readCustomTerminalAgents } from './custom-terminal-agents.js';
 
@@ -87,14 +87,6 @@ export function isInteractiveShellProcess(proc: ProcessTreeEntry | undefined): b
   return Boolean(proc && /^(?:ba|da|z|k)?sh$|^(?:fish|nu)$/.test(proc.comm.toLowerCase()));
 }
 
-export function isCodexRuntimeProcess(
-  proc: Pick<ProcessTreeEntry, 'comm' | 'args'>,
-): boolean {
-  return processCliKind(proc) === 'codex'
-    && !proc.args?.includes(' app-server')
-    && !proc.args?.includes('code-mode');
-}
-
 export function isClaudeRuntimeProcess(
   proc: Pick<ProcessTreeEntry, 'comm' | 'args'>,
 ): boolean {
@@ -130,13 +122,6 @@ export function classifyExternalSessions(args: {
     if (pane.taggedKind) {
       taggedKinds.add(pane.taggedKind);
       kinds.add(pane.taggedKind);
-      if (pane.taggedSessionId) {
-        sessionIds.set(pane.taggedKind, new Set([pane.taggedSessionId]));
-      }
-    }
-    if (pane.codexThreadId && CODEX_THREAD_ID_RE.test(pane.codexThreadId)) {
-      kinds.add('codex');
-      sessionIds.set('codex', new Set([pane.codexThreadId]));
     }
 
     const subtreeKinds: Array<{
@@ -183,14 +168,11 @@ export function classifyExternalSessions(args: {
     )) ?? 'shell';
     const ids = kind === 'ssh' || kind === 'shell' ? [] : [...(sessionIds.get(kind) ?? [])];
     const agentPid = subtreeKinds.find((entry) => entry.kind === kind)?.proc.pid;
-    // A Codex TUI can switch threads without changing its argv or spawn tag.
-    const binding: ExternalSessionBinding = kind === 'codex' ? 'inferred'
-      : pane.taggedKind === kind && pane.taggedSessionId === ids[0] ? 'tagged' : 'observed';
     result.push({
       tmuxName: pane.name,
       tmux: pane.tmux,
       kind,
-      ...(ids.length === 1 ? { providerSessionId: ids[0], binding } : {}),
+      ...(ids.length === 1 ? { providerSessionId: ids[0], binding: 'observed' as const } : {}),
       ...(pane.cwd ? { cwd: pane.cwd } : {}),
       ...(agentPid !== undefined ? { agentPid } : {}),
       ...(pane.fullAccess && pane.taggedKind === kind ? { fullAccess: true } : {}),

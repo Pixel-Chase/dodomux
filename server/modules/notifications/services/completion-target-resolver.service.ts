@@ -25,11 +25,8 @@ type AppSessionRow = {
   jsonl_path: string | null;
   active: number;
 };
-const EXTERNAL_COMPLETION_PROVIDERS = new Set<ExternalCliSession['kind']>([
-  'claude',
-  'codex',
-]);
-const APP_COMPLETION_PROVIDERS = new Set(['claude', 'codex']);
+const EXTERNAL_COMPLETION_PROVIDERS = new Set<ExternalCliSession['kind']>(['claude']);
+const APP_COMPLETION_PROVIDERS = new Set(['claude']);
 
 function hasMappedActivityEvidence(_session: ExternalCliSession, app: AppSessionRow): boolean {
   if (!app.jsonl_path) return false;
@@ -42,7 +39,10 @@ function hasMappedActivityEvidence(_session: ExternalCliSession, app: AppSession
 }
 
 
-/** Cursor is deliberately excluded until it has a completion activity resolver. */
+/**
+ * Only a pane with a bound transcript can report a finished turn. A Codex pane
+ * is a terminal; Codex tasks notify through the Codex task monitor.
+ */
 export function isSupportedExternalCompletionProvider(session: ExternalCliSession): boolean {
   return EXTERNAL_COMPLETION_PROVIDERS.has(session.kind);
 }
@@ -122,7 +122,7 @@ function throwCompletionTargetIdentityConflict(
 
 
 /**
- * DodoMux notifies about every Claude Code / Codex session it discovers; the
+ * DodoMux notifies about every Claude Code session it discovers; the
  * phone's push switch (web-push subscription) is the single master toggle.
  * Set DODOMUX_NOTIFY_ALL_SESSIONS=0 to require explicit per-session watches.
  */

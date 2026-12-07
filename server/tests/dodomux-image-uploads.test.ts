@@ -42,12 +42,10 @@ test('validateIncomingImages checks raster magic bytes and enforces the 4-image 
   );
 });
 
-test('persistValidatedImages writes 0600 files inside 0700 buckets, and readUserTurnImage blocks path escapes', async (t) => {
+test('persistValidatedImages writes 0600 files inside 0700 buckets, and readUserTurnImage reads only inline data', async (t) => {
   const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dodomux-uploads-test-'));
-  const outsideDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dodomux-outside-test-'));
   t.after(async () => {
     await fs.rm(rootDir, { recursive: true, force: true });
-    await fs.rm(outsideDir, { recursive: true, force: true });
   });
 
   const validated = validateIncomingImages([{ mediaType: 'image/png', data: ONE_PIXEL_PNG }]);
@@ -61,29 +59,18 @@ test('persistValidatedImages writes 0600 files inside 0700 buckets, and readUser
   assert.equal(fileStat.mode & 0o777, 0o600);
   assert.equal(bucketStat.mode & 0o777, 0o700);
 
-  // Controlled upload path is readable.
-  const loadedFromDisk = await readUserTurnImage({ path: savedPath }, rootDir);
-  assert.equal(loadedFromDisk?.mediaType, 'image/png');
-  assert.deepEqual(loadedFromDisk?.bytes, Buffer.from(ONE_PIXEL_PNG, 'base64'));
-
-  // Inline base64 data URL is readable.
-  const loadedInline = await readUserTurnImage({ data: `data:image/png;base64,${ONE_PIXEL_PNG}` }, rootDir);
+  // An inline base64 data URL is decoded.
+  const loadedInline = readUserTurnImage({ data: `data:image/png;base64,${ONE_PIXEL_PNG}` });
   assert.equal(loadedInline?.mediaType, 'image/png');
+  assert.deepEqual(loadedInline?.bytes, Buffer.from(ONE_PIXEL_PNG, 'base64'));
 
-  // Arbitrary host file outside `rootDir` is refused even if it is a real PNG.
-  const outsidePng = path.join(outsideDir, 'secret.png');
-  await fs.writeFile(outsidePng, Buffer.from(ONE_PIXEL_PNG, 'base64'));
-  assert.equal(await readUserTurnImage({ path: outsidePng }, rootDir), null);
-
-  // Symlink inside `rootDir` pointing outside `rootDir` is refused.
-  const symlinkEscape = path.join(path.dirname(savedPath), 'escape.png');
-  await fs.symlink(outsidePng, symlinkEscape);
-  assert.equal(await readUserTurnImage({ path: symlinkEscape }, rootDir), null);
+  // A file path is never read, not even DodoMux's own upload.
+  assert.equal(readUserTurnImage({ path: savedPath } as never), null);
+  assert.equal(readUserTurnImage(undefined), null);
 
   // Expired files are pruned cleanly.
   const oldDate = new Date(Date.now() - 48 * 60 * 60 * 1000);
   await fs.utimes(savedPath, oldDate, oldDate);
-  await fs.rm(symlinkEscape, { force: true });
   await pruneExpiredUploads(rootDir, Date.now());
   await assert.rejects(fs.stat(savedPath));
 });

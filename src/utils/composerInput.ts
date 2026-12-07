@@ -59,7 +59,7 @@ export type ActiveSkillQuery = {
 const SKILL_FRAGMENT_RE = /^[a-zA-Z0-9_.:-]{0,64}$/;
 
 /**
- * Detects an active `/skill` or `$skill` token immediately preceding `cursorIndex`.
+ * Detects an active `/skill` token immediately preceding `cursorIndex`.
  * Only triggers at the start of the text or after whitespace so file paths
  * (`src/App.tsx`) and URLs (`https://example.com/foo`) never open the menu.
  */
@@ -75,7 +75,7 @@ export function detectSkillQuery(text: string, cursorIndex: number): ActiveSkill
   const token = before.slice(tokenStart);
   if (!token) return null;
   const first = token[0];
-  if (first !== '/' && first !== '$') return null;
+  if (first !== '/') return null;
 
   const query = token.slice(1);
   if (!SKILL_FRAGMENT_RE.test(query)) return null;
@@ -93,7 +93,7 @@ export function detectSkillQuery(text: string, cursorIndex: number): ActiveSkill
   };
 }
 
-/** Removes the in-progress `/query` or `$query` token once the user picks a skill chip. */
+/** Removes the in-progress `/query` token once the user picks a skill chip. */
 export function stripSkillQueryRange(
   text: string,
   range: Pick<ActiveSkillQuery, 'replaceStart' | 'replaceEnd'>,
@@ -117,13 +117,9 @@ export function skillToken(skill: Pick<DodoSkillItem, 'trigger' | 'name'>): stri
 export function filterSkills(
   skills: readonly DodoSkillItem[],
   query: string,
-  trigger?: SkillTrigger | null,
 ): DodoSkillItem[] {
   const needle = query.trim().toLowerCase();
   const candidates = skills.filter((item) => {
-    // Allow `/` on Codex to still surface `$` skills so mobile users don't have to hunt for `$`,
-    // while `$` specifically filters to `$` skills when present.
-    if (trigger === '$' && item.trigger !== '$') return false;
     if (!needle) return true;
     return (
       item.name.toLowerCase().includes(needle)

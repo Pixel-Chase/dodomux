@@ -49,7 +49,7 @@ export async function createTmuxE2EHarness(): Promise<TmuxE2EHarness> {
   let generation = 0;
   const start = async (
     sessionName: string, commandPrefix: readonly string[], cwd = workspace, commandSuffix: readonly string[] = [],
-    split = false, kind?: ExternalLocalCliKind, taggedSessionId?: string,
+    split = false, kind?: ExternalLocalCliKind,
   ): Promise<FakeTmuxAgent> => {
     assertSafeSessionName(sessionName);
     await mkdir(cwd, { recursive: true });
@@ -61,13 +61,13 @@ export async function createTmuxE2EHarness(): Promise<TmuxE2EHarness> {
     await tmux(split ? ['split-window', '-d', '-t', `=${sessionName}:`, '-c', cwd, command] : ['new-session', '-d', '-s', sessionName, '-c', cwd, command]);
     await ownedTmux.trackPane(sessionName);
     if (kind) await tmux(['set-option', '-t', sessionName, '@dodomux_cli_kind', kind]);
-    if (taggedSessionId) await tmux(['set-option', '-p', '-t', `=${sessionName}:`, '@dodomux_provider_session_id', taggedSessionId]);
     return agent;
   };
   const transcriptAgent = async (sessionName: string, sessionId: string, cwd = workspace): Promise<FakeTranscriptTmuxAgent> => {
     assertSessionId(sessionId);
-    const transcriptPath = path.join(home, '.codex', 'sessions', '2026', '08', '21', `rollout-2026-08-21T00-00-00-${sessionId}.jsonl`);
-    const agent = await start(sessionName, [process.execPath, fakeAgentPaths.codex], cwd, [transcriptPath, sessionId, cwd], false, 'codex', sessionId);
+    const transcriptPath = path.join(home, '.claude', 'projects', 'e2e', `${sessionId}.jsonl`);
+    // The resume id in the argv is the process-bound evidence discovery accepts.
+    const agent = await start(sessionName, [process.execPath, fakeAgentPaths.claude], cwd, [transcriptPath, sessionId, cwd, '--resume', sessionId], false, 'claude');
     const eventLog = agentLogs.get(agent);
     if (!eventLog) throw new TmuxHarnessContractError(`No event subscription for ${sessionName}.`);
     return withTranscript(agent, eventLog, sessionId, transcriptPath);
@@ -90,7 +90,7 @@ export async function createTmuxE2EHarness(): Promise<TmuxE2EHarness> {
       return agent;
     },
     startFakeCodex: (sessionName, cwd) => start(sessionName, [process.execPath, fakeAgentPaths.codex], cwd),
-    startFakeCodexWithTranscript: (sessionName, sessionId, cwd) => transcriptAgent(sessionName, sessionId, cwd),
+    startFakeClaudeWithTranscript: (sessionName, sessionId, cwd) => transcriptAgent(sessionName, sessionId, cwd),
     startFakeCodexPane: (sessionName, cwd) => start(sessionName, [process.execPath, fakeAgentPaths.codex], cwd, [], true),
   };
 }

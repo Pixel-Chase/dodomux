@@ -10,143 +10,6 @@ import {
 import type { TmuxRunner } from '@/modules/providers/services/tmux-runner.service.js';
 import { createVerifiedTmuxActionTarget } from '@/modules/providers/services/tmux-fresh-verifier.service.js';
 
-test('parses Codex questions and command approvals from the active TUI', () => {
-  const update = parseTmuxInteractivePrompt('codex', `
-  ✨ Update available! 0.146.0 -> 0.146.1
-
-  Release notes: https://github.com/openai/codex/releases/latest
-
-› 1. Update now (runs \`npm install -g @openai/codex\`)
-  2. Skip
-  3. Skip until next version
-
-  Press enter to continue
-`);
-  assert.equal(update?.kind, 'question');
-  assert.equal(update?.question, 'Choose how to continue');
-  assert.deepEqual(update?.options.map((option) => option.label), [
-    'Update now (runs `npm install -g @openai/codex`)',
-    'Skip',
-    'Skip until next version',
-  ]);
-
-  const question = parseTmuxInteractivePrompt('codex', `
-Question 1/1 (1 unanswered)
-Which export format should we use?
-
-› 1. ONNX               Export a portable ONNX model.
-  2. TensorRT           Build an NVIDIA TensorRT engine.
-  3. RKNN               Build an RKNN model.
-  4. None of the above  Optionally, add details in notes (tab).
-
-tab to add notes | enter to submit answer | esc to interrupt
-`);
-  assert.equal(question?.kind, 'question');
-  assert.equal(question?.question, 'Which export format should we use?');
-  assert.deepEqual(question?.options.map((option) => option.label), [
-    'ONNX',
-    'TensorRT',
-    'RKNN',
-  ]);
-  assert.equal(question?.options[0]?.description, 'Export a portable ONNX model.');
-  assert.equal(question?.customOptionNumber, 4);
-
-  const approval = parseTmuxInteractivePrompt('codex', `
-Would you like to run the following command?
-
-Environment: local
-$ curl -I https://example.com
-
-› 1. Yes, proceed (y)
-  2. Yes, and don't ask again for commands that start with curl
-  3. No, and tell Codex what to do differently (esc)
-
-Press enter to confirm or esc to cancel
-`);
-  assert.equal(approval?.kind, 'approval');
-  assert.equal(approval?.options.length, 3);
-  assert.match(approval?.body ?? '', /curl -I/);
-});
-
-test('parses Codex asynchronous Questions after the native question stack is opened', () => {
-  const prompt = parseTmuxInteractivePrompt('codex', `
-Which accelerator?
-
-› 1. CUDA
-  2. CPU
-  3. NPU
-  4. Other
-
-enter submit   ctrl + ] skip
-option 1/4   shift + → main prompt
-`);
-  assert.equal(prompt?.kind, 'question');
-  assert.equal(prompt?.question, 'Which accelerator?');
-  assert.deepEqual(prompt?.options.map((option) => option.label), ['CUDA', 'CPU', 'NPU']);
-  assert.equal(prompt?.customOptionNumber, 4);
-  assert.equal(parseTmuxInteractivePrompt('codex', `
-Why this backend?
-
-enter submit   ctrl + ] skip
-shift + → main prompt
-`), null);
-});
-
-test('answers a Codex pre-chat menu with its native cursor and Enter keys', async () => {
-  const screen = `
-  ✨ Update available! 0.146.0 -> 0.146.1
-
-› 1. Update now
-  2. Skip
-  3. Skip until next version
-
-  Press enter to continue
-`;
-  const prompt = parseTmuxInteractivePrompt('codex', screen);
-  assert.ok(prompt);
-  const calls: string[][] = [];
-  const run: TmuxRunner = async (args) => {
-    calls.push(args);
-    if (args.includes('capture-pane')) return { code: 0, output: screen };
-    if (args.includes('display-message')) return { code: 0, output: '$7\t@8\t%9\n' };
-    return { code: 0, output: '' };
-  };
-  const target = createVerifiedTmuxActionTarget(
-    {
-      socketPath: '/tmp/dodomux-interactive-test.sock',
-      sessionId: '$7',
-      windowId: '@8',
-      paneId: '%9',
-    },
-    { pid: 42, startedAtMs: 1234 },
-    'codex',
-    null,
-  );
-
-  await answerTmuxInteractivePrompt(target, prompt.id, [2], run);
-  assert.deepEqual(
-    calls.filter((args) => args.includes('send-keys')).map((args) => args.at(-1)),
-    ['Down', 'Enter'],
-  );
-});
-
-test('does not treat a passive Codex update banner as an active menu', () => {
-  const prompt = parseTmuxInteractivePrompt('codex', `
-╭─────────────────────────────────────────────────╮
-│ ✨ Update available! 0.146.0 -> 0.146.1          │
-│ Run npm install -g @openai/codex to update.     │
-╰─────────────────────────────────────────────────╯
-
-╭───────────────────────────────────────────╮
-│ >_ OpenAI Codex (v0.146.0)                │
-│ model: gpt-5.6-sol                        │
-╰───────────────────────────────────────────╯
-
-› Improve documentation in @filename
-`);
-  assert.equal(prompt, null);
-});
-
 test('parses Claude questions, command approvals, and plan approval without transcript data', () => {
   const question = parseTmuxInteractivePrompt('claude', `
 ☐ Dataset
@@ -329,30 +192,33 @@ Enter to select · ↑/↓ to navigate · Esc to cancel
   assert.equal(first.id, second?.id);
 });
 
-const codexApprovalScreen = (command: string) => `
-Would you like to run the following command?
+const approvalScreen = (command: string) => `
+Bash command
 
-Environment: local
-$ ${command}
+  ${command}
+  Run the command.
 
-› 1. Yes, proceed (y)
-  2. No, and tell Codex what to do differently (esc)
+This command requires approval
 
-Press enter to confirm or esc to cancel
+Do you want to proceed?
+❯ 1. Yes
+  2. No
+
+Esc to cancel · Tab to amend · ctrl+e to explain
 `;
 
 test('prompt id changes when the approval body changes', () => {
-  const first = parseTmuxInteractivePrompt('codex', codexApprovalScreen('curl -I https://example.com'));
-  const second = parseTmuxInteractivePrompt('codex', codexApprovalScreen('git push --force origin main'));
+  const first = parseTmuxInteractivePrompt('claude', approvalScreen('curl -I https://example.com'));
+  const second = parseTmuxInteractivePrompt('claude', approvalScreen('git push --force origin main'));
   assert.ok(first);
   assert.ok(second);
   assert.notEqual(first.id, second.id);
 });
 
 test('answers are rejected as stale when a same-shaped prompt with a different body replaces the original', async () => {
-  const original = parseTmuxInteractivePrompt('codex', codexApprovalScreen('curl -I https://example.com'));
+  const original = parseTmuxInteractivePrompt('claude', approvalScreen('curl -I https://example.com'));
   assert.ok(original);
-  const replacement = codexApprovalScreen('git push --force origin main');
+  const replacement = approvalScreen('git push --force origin main');
   const calls: string[][] = [];
   const run: TmuxRunner = async (args) => {
     calls.push(args);
@@ -368,7 +234,7 @@ test('answers are rejected as stale when a same-shaped prompt with a different b
       paneId: '%9',
     },
     { pid: 42, startedAtMs: 1234 },
-    'codex',
+    'claude',
     null,
   );
 
@@ -556,7 +422,6 @@ Review your answers
 ❯ 1. Submit answers
   2. Cancel
 
-
 `;
 
 const CLAUDE_ONE_QUESTION_MULTI_CHECKED = `
@@ -728,10 +593,6 @@ test('parses the Claude Code 2.1.337 plan approval', () => {
    1. Create notes.md in the working directory.
    2. Write one line: hello.
   ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
-
-
-
-
 
   ────────────────────────────────────────
    Would you like to proceed?
@@ -957,178 +818,57 @@ test('a preview question that no longer ends the screen is not a prompt', () => 
   );
 });
 
-// Screens captured from Codex 0.174 (request_user_input, request_user_input_async).
+const CLAUDE_CUSTOM_MENU = `
+☐ Action
 
-const CODEX_LAST_QUESTION = `
-› Ask me two questions.
-  Question 2/2 (1 unanswered)
-  Which checks should run?
+Choose an action
 
-  › 1. Lint               Run static checks.
-    2. Tests              Run the tests.
-    3. Build              Run the build.
-    4. None of the above  Optionally, add details in notes (tab)
+❯ 1. Allow
+  2. Reject
+  3. Type something.
+────────────────────────────
+  4. Chat about this
 
-  tab to add notes | enter to submit all | ←/→ to navigate questions | esc to interrupt
+Enter to select · ↑/↓ to navigate · Esc to cancel
 `;
 
-const CODEX_ASYNC_PANEL = `
-? Which region?
-  • EU — Europe.
-  • US — United States.
-  • APAC — Asia-Pacific.
-    ▸ Running sleep 90
-• Working (41s • esc to interrupt) · 1 background terminal running · /ps to view · /stop to close
-• Queued follow-up inputs
-  Which region?
-  › 1. EU — Europe.
-    2. US — United States.
-    3. APAC — Asia-Pacific.
-    4. Other
-  enter submit   ^] skip   shift+→ main prompt
+const CLAUDE_CUSTOM_INPUT = `
+Choose an action
+  1. Allow
+  2. Reject
+❯ 3. Type something.
+  4. Chat about this
+Enter to select · ↑/↓ to navigate · ctrl+g to edit in VS Code · Esc to cancel
 `;
 
-const CODEX_ASYNC_STACK = `
-? Which region?
-  • EU — Europe.
-  • US — United States.
-  • APAC — Asia-Pacific.
-    ▸ Running sleep 90
-• Working (35s • esc to interrupt) · 1 background terminal running · /ps to view · /stop to close
-• Queued follow-up inputs
-  ? 1 question · 5s
-    shift+← to answer
-────────────────────────────────────────
-› Ask Codex to do anything
-────────────────────────────────────────
-  GPT-6.1-Sol xhigh · ~/work/demo · Ask for a region
-  ← for agents · ? for shortcuts                               Plan mode · ⚠ 1 warning · f2 to view
-`;
-
-function codexTarget(thread: string | null = null) {
-  return createVerifiedTmuxActionTarget(
-    { socketPath: '/tmp/dodomux-interactive-test.sock', sessionId: '$7', windowId: '@8', paneId: '%9' },
-    { pid: 42, startedAtMs: 1234 },
-    'codex',
-    null,
-    thread,
-    thread ? 'observed' : null,
-  );
-}
-
-/** Serves each screen in turn (the last one repeats) and records keys and pasted text. */
-function codexRecorder(...screens: string[]) {
-  const calls: Array<{ args: string[]; input?: string }> = [];
-  let captures = 0;
-  const run: TmuxRunner = async (args, input) => {
-    calls.push({ args, input });
-    if (args.includes('capture-pane')) {
-      const screen = screens[Math.min(captures, screens.length - 1)];
-      captures += 1;
-      return { code: 0, output: screen };
-    }
-    if (args.includes('display-message')) return { code: 0, output: '$7\t@8\t%9\n' };
-    return { code: 0, output: '' };
-  };
-  return {
-    run,
-    keys: () => calls.filter(({ args }) => args.includes('send-keys')).map(({ args }) => args.at(-1) ?? ''),
-    pasted: () => calls.filter(({ args }) => args.includes('load-buffer')).map(({ input }) => input),
-  };
-}
-
-test('the last question of a Codex 0.174 question form ("enter to submit all") is a prompt', () => {
-  const prompt = parseTmuxInteractivePrompt('codex', CODEX_LAST_QUESTION);
-  assert.equal(prompt?.question, 'Which checks should run?');
-  assert.deepEqual(prompt?.options.map((option) => option.label), ['Lint', 'Tests', 'Build']);
-  assert.equal(prompt?.customOptionNumber, 4);
-});
-
-test('a Codex 0.174 asynchronous question splits its options and offers Other', () => {
-  const prompt = parseTmuxInteractivePrompt('codex', CODEX_ASYNC_PANEL);
-  assert.equal(prompt?.question, 'Which region?');
-  assert.deepEqual(prompt?.options, [
-    { label: 'EU', description: 'Europe.' },
-    { label: 'US', description: 'United States.' },
-    { label: 'APAC', description: 'Asia-Pacific.' },
-  ]);
-  assert.equal(prompt?.customOptionNumber, 4);
-});
-
-test('a Codex asynchronous Other answer is typed only into the focused, empty Other row', async () => {
-  const prompt = parseTmuxInteractivePrompt('codex', CODEX_ASYNC_PANEL);
+test('a typed answer is sent only while the Claude "Type something." field is focused', async () => {
+  const prompt = parseTmuxInteractivePrompt('claude', CLAUDE_CUSTOM_MENU);
   assert.ok(prompt);
-  const otherFocused = CODEX_ASYNC_PANEL
-    .replace('› 1. EU — Europe.', '  1. EU — Europe.')
-    .replace('    4. Other', '  › 4. Other');
+  assert.equal(prompt.customOptionNumber, 3);
 
-  const choose = codexRecorder(CODEX_ASYNC_PANEL);
+  const choose = keyRecorder(CLAUDE_CUSTOM_MENU);
   assert.deepEqual(
-    await answerTmuxInteractivePrompt(codexTarget(), prompt.id, [4], choose.run),
+    await answerTmuxInteractivePrompt(claudeTarget(), prompt.id, [3], choose.run),
     { action: 'other' },
   );
-  assert.deepEqual(choose.keys(), ['Down', 'Down', 'Down']);
+  assert.deepEqual(choose.keys(), ['Down', 'Down']);
 
-  const submit = codexRecorder(otherFocused);
-  await submitTmuxInteractiveCustomResponse(codexTarget(), prompt.id, 'Mars', submit.run);
-  assert.deepEqual(submit.pasted(), ['Mars']);
-  assert.deepEqual(submit.keys(), ['Enter']);
-
-  // Text someone already typed in the terminal is never appended to.
-  await answerTmuxInteractivePrompt(codexTarget(), prompt.id, [4], codexRecorder(CODEX_ASYNC_PANEL).run);
-  const typed = codexRecorder(otherFocused.replace('› 4. Other', '› 4. Ma'));
+  // The menu is back on another row: nothing is typed into it.
+  const moved = keyRecorder(CLAUDE_CUSTOM_MENU.replace('❯ 1. Allow', '  1. Allow').replace('  2. Reject', '❯ 2. Reject'));
+  const sent: string[] = [];
+  const recording = (recorder: { run: TmuxRunner }): TmuxRunner => async (args, input) => {
+    if (typeof input === 'string') sent.push(input);
+    return recorder.run(args, input);
+  };
   await assert.rejects(
-    submitTmuxInteractiveCustomResponse(codexTarget(), prompt.id, 'Mars', typed.run),
+    submitTmuxInteractiveCustomResponse(claudeTarget(), prompt.id, 'Mars', recording(moved)),
     { code: 'TMUX_INTERACTIVE_PROMPT_STALE' },
   );
-  assert.deepEqual(typed.pasted(), []);
-  assert.deepEqual(typed.keys(), []);
-});
+  assert.deepEqual(sent, []);
+  assert.deepEqual(moved.keys(), []);
 
-test('a direct-input screen cannot restore a cached question from a previous Codex thread', async () => {
-  const prompt = parseTmuxInteractivePrompt('codex', CODEX_LAST_QUESTION);
-  assert.ok(prompt);
-  const screen = [
-    prompt.question, 'None of the above', '› Add notes', 'tab or esc to clear notes | enter to submit answer',
-  ].join('\n');
-  const first = codexTarget('first');
-  await answerTmuxInteractivePrompt(first, prompt.id, [4], codexRecorder(CODEX_LAST_QUESTION).run);
-  assert.equal((await getTmuxInteractivePrompt(first, codexRecorder(screen).run))?.id, prompt.id);
-  const next = codexTarget('next');
-  const recorder = codexRecorder(screen);
-  await assert.rejects(submitTmuxInteractiveCustomResponse(next, prompt.id, 'answer', recorder.run),
-    { code: 'TMUX_INTERACTIVE_PROMPT_STALE' });
-  assert.deepEqual(recorder.pasted(), []);
-  assert.equal(await getTmuxInteractivePrompt(next, recorder.run), null);
-});
-
-test('a queued Codex question summary opens with Shift+Left and cannot be cancelled', async () => {
-  const recorder = codexRecorder(CODEX_ASYNC_STACK);
-  const prompt = await getTmuxInteractivePrompt(codexTarget(), recorder.run);
-  assert.equal(prompt?.question, 'Codex has 1 queued question');
-  assert.deepEqual(prompt?.options.map((option) => option.label), ['Open to answer']);
-  assert.equal(prompt?.cancellable, false);
-  assert.ok(prompt);
-
-  // The elapsed-time counter does not change the prompt.
-  assert.equal(parseTmuxInteractivePrompt('codex', CODEX_ASYNC_STACK.replace('· 5s', '· 12s'))?.id, prompt.id);
-
-  const cancel = codexRecorder(CODEX_ASYNC_STACK);
-  await assert.rejects(
-    answerTmuxInteractivePrompt(codexTarget(), prompt.id, [0], cancel.run),
-    { code: 'TMUX_INTERACTIVE_CHOICE_INVALID' },
-  );
-  assert.deepEqual(cancel.keys(), []);
-
-  const open = codexRecorder(CODEX_ASYNC_STACK);
-  await answerTmuxInteractivePrompt(codexTarget(), prompt.id, [1], open.run);
-  assert.deepEqual(open.keys(), ['S-Left']);
-});
-
-test('a queued-question summary that is not right above the composer is not a prompt', () => {
-  assert.equal(parseTmuxInteractivePrompt('codex', CODEX_ASYNC_STACK.replace(
-    '    shift+← to answer\n',
-    '    shift+← to answer\n• Answered.\n',
-  )), null);
-  assert.equal(parseTmuxInteractivePrompt('codex', CODEX_ASYNC_STACK.replace('? 1 question · 5s', 'Queued')), null);
+  await answerTmuxInteractivePrompt(claudeTarget(), prompt.id, [3], keyRecorder(CLAUDE_CUSTOM_MENU).run);
+  const focused = keyRecorder(CLAUDE_CUSTOM_INPUT);
+  await submitTmuxInteractiveCustomResponse(claudeTarget(), prompt.id, 'Mars', recording(focused));
+  assert.ok(sent.some((text) => text.includes('Mars')));
 });

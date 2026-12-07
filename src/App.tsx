@@ -24,7 +24,7 @@ import type {
   SessionDetailResponse,
   TranscriptTurn,
 } from './types/dodo';
-import { pairCodeFromSearch, parseRoute, routeUrl, urlWithoutPairCode, type AppRoute } from './utils/appRoute';
+import { pairCodeFromSearch, parseRoute, routeUrl, urlWithoutPairCode, type AppRoute, type SessionView } from './utils/appRoute';
 import { clearAllComposerDrafts } from './utils/composerDraftStore';
 import { apiFetch } from './utils/dodoApi';
 import { disablePush, enablePush, isPushActive } from './utils/pushSubscription';
@@ -40,7 +40,10 @@ function mergeTranscript(older: TranscriptTurn[], tail: TranscriptTurn[]): Trans
   return [...older.filter((turn) => !tailIds.has(turn.id)), ...tail];
 }
 
-type ActiveTab = 'conversation' | 'terminal';
+function currentRoute(): AppRoute {
+  const { pathname, hash, search } = window.location;
+  return parseRoute(pathname, hash, search);
+}
 
 function pushSupported(): boolean {
   return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
@@ -64,7 +67,7 @@ export const App: React.FC = () => {
   const [tmuxRuntime, setTmuxRuntime] = useState<'host' | 'unavailable'>('host');
   // The server could not read tmux: the listed sessions are unconfirmed, not gone.
   const [discoveryUnknown, setDiscoveryUnknown] = useState(false);
-  const [route, setRoute] = useState<AppRoute>(() => parseRoute(window.location.pathname, window.location.hash));
+  const [route, setRoute] = useState<AppRoute>(currentRoute);
   const activeSessionId = route.name === 'session' ? route.id : null;
   const [sessionsLoaded, setSessionsLoaded] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
@@ -72,14 +75,19 @@ export const App: React.FC = () => {
 
   const navigate = useCallback((next: AppRoute, mode: 'push' | 'replace' = 'push') => {
     const url = routeUrl(next);
-    if (mode === 'replace') window.history.replaceState({}, '', url);
-    else window.history.pushState({}, '', url);
+    if (mode === 'replace') window.history.replaceState(window.history.state, '', url);
+    else window.history.pushState({ from: currentRoute().name }, '', url);
     setRoute(next);
   }, []);
 
+  const returnToList = (name: 'list' | 'codex') => {
+    if (window.history.state?.from === name) window.history.back();
+    else navigate({ name }, 'replace');
+  };
+
   // The browser's back/forward buttons move between screens.
   useEffect(() => {
-    const onPop = () => setRoute(parseRoute(window.location.pathname, window.location.hash));
+    const onPop = () => setRoute(currentRoute());
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
@@ -89,10 +97,6 @@ export const App: React.FC = () => {
   activeSessionIdRef.current = activeSessionId;
   const [selectedTarget, setSelectedTarget] = useState<SelectedTarget | null>(null);
 
-  const [activeTab, setActiveTab] = useState<ActiveTab>(() =>
-    new URLSearchParams(window.location.search).get('tab') === 'terminal' ? 'terminal' : 'conversation',
-  );
-  const detailKey = useRef<string | null>(null);
   const [tailMessages, setTailMessages] = useState<TranscriptTurn[]>([]);
   const [tailHasMore, setTailHasMore] = useState(false);
   const [olderMessages, setOlderMessages] = useState<TranscriptTurn[]>([]);
@@ -189,15 +193,6 @@ export const App: React.FC = () => {
         return;
       }
       setDiscoveryUnknown(false);
-      const listedKey = listRes.sessions.find((session) => session.id === activeSessionId)?.conversationKey ?? null;
-      if (listedKey !== detailKey.current) {
-        detailKey.current = null;
-        setTailMessages([]);
-        setTailHasMore(false);
-        setOlderMessages([]);
-        setOlderHasMore(false);
-        setCustomInputActive(false);
-      }
       setSessions(listRes.sessions);
 
       // A requested session that ended (or a stale link) is never swapped for
@@ -213,13 +208,6 @@ export const App: React.FC = () => {
       );
       // The user moved to another session while this was loading.
       if (activeSessionIdRef.current !== resolvedId) return;
-      const key = detailRes.session.conversationKey ?? null;
-      if (key !== detailKey.current) {
-        setOlderMessages([]);
-        setOlderHasMore(false);
-        setCustomInputActive(false);
-      }
-      detailKey.current = key;
       setSessions((rows) => rows.map((row) => row.id === resolvedId ? detailRes.session : row));
       setCliOutput(detailRes.cliOutput ?? '');
       setTailMessages(detailRes.messages);
@@ -245,7 +233,6 @@ export const App: React.FC = () => {
     const oldest = (olderMessages[0] ?? tailMessages[0])?.id;
     if (!oldest) return;
     const requestedId = activeSessionId;
-    const requestedKey = detailKey.current;
     setLoadingOlder(true);
     try {
       const page = await apiFetch<SessionDetailResponse>(
@@ -253,7 +240,6 @@ export const App: React.FC = () => {
       );
       // An older page of the session the user has left belongs nowhere.
       if (activeSessionIdRef.current !== requestedId) return;
-      if (detailKey.current !== requestedKey || (page.session.conversationKey ?? null) !== requestedKey) return;
       if (page.cursorLost) {
         // The transcript was rewritten (e.g. compacted): start again from the tail.
         setOlderMessages([]);
@@ -378,7 +364,7 @@ export const App: React.FC = () => {
   // Actions are addressed to the chosen target; the server refuses them once it is stale.
   const actionTarget = lineageSafe ? selectedTarget : null;
 
-  const handleSelectSession = (id: string) => {
+  const handleSelectSession = (id: string, view?: SessionView) => {
     setActionError(null);
     setFlash(null);
     setTailMessages([]);
@@ -389,7 +375,7 @@ export const App: React.FC = () => {
     // Choosing a session (again) is what binds input to the process now in its pane.
     const chosen = sessions.find((session) => session.id === id);
     setSelectedTarget(chosen ? snapshotTarget(chosen) : null);
-    navigate({ name: 'session', id });
+    navigate({ name: 'session', id, view }, route.name === 'session' ? 'replace' : 'push');
     // Choosing the open session again changes no id, so nothing else reloads it.
     if (id === activeSessionId) void loadSessionsAndDetail();
   };
@@ -397,7 +383,9 @@ export const App: React.FC = () => {
   handleSelectSessionRef.current = handleSelectSession;
 
   const handleSessionSpawned = useCallback(async (result: SpawnedSessionResult) => {
-    if (result.sessionId && !(result.codexRuntime === 'shared' && result.hasPrompt)) {
+    // A Codex task that was given a prompt is followed in the Codex tab.
+    const codexTask = result.cli === 'codex' && result.hasPrompt;
+    if (result.sessionId && !codexTask) {
       for (let attempt = 0; attempt < 7; attempt += 1) {
         if (attempt > 0) {
           await new Promise((resolve) => window.setTimeout(resolve, 300));
@@ -417,9 +405,9 @@ export const App: React.FC = () => {
             if (spawnedSession) {
               setActionError(null);
               setFlash(null);
-              setActiveTab(result.hasPrompt && result.codexRuntime !== 'shared' ? 'conversation' : 'terminal');
+              const view = result.hasPrompt && result.cli === 'claude' ? 'conversation' : 'terminal';
               setSelectedTarget(snapshotTarget(spawnedSession));
-              navigate({ name: 'session', id: spawnedSession.id }, 'replace');
+              navigate({ name: 'session', id: spawnedSession.id, view }, 'replace');
               return;
             }
           }
@@ -430,7 +418,7 @@ export const App: React.FC = () => {
     }
     setFlash(tRef.current('list.started'));
     window.setTimeout(() => setFlash(null), 10_000);
-    navigate({ name: 'list' }, 'replace');
+    navigate({ name: codexTask ? 'codex' : 'list' }, 'replace');
     void loadSessionsAndDetailRef.current();
   }, [navigate]);
 
@@ -475,17 +463,18 @@ export const App: React.FC = () => {
       if (data?.type !== 'notification:navigate' || typeof data.urlPath !== 'string') return;
       const id = sessionIdFromPath(data.urlPath);
       if (id) {
-        setActiveTab(new URL(data.urlPath, window.location.origin).searchParams.get('tab') === 'terminal' ? 'terminal' : 'conversation');
-        handleSelectSessionRef.current(id);
+        const target = new URL(data.urlPath, window.location.origin);
+        const link = parseRoute(target.pathname, target.hash, target.search);
+        handleSelectSessionRef.current(id, link.name === 'session' ? link.view : undefined);
         return;
       }
       // Status alerts open `/#/status`: move there even if the browser keeps the page.
       const target = new URL(data.urlPath, window.location.origin);
-      setRoute(parseRoute(target.pathname, target.hash));
+      navigate(parseRoute(target.pathname, target.hash, target.search), 'replace');
     };
     navigator.serviceWorker.addEventListener('message', onMessage);
     return () => navigator.serviceWorker.removeEventListener('message', onMessage);
-  }, []);
+  }, [navigate]);
 
   const handleSendTurn = async (input: SendTurnInput): Promise<boolean> => {
     if (!actionTarget) return false;
@@ -499,7 +488,6 @@ export const App: React.FC = () => {
       }>(`/api/dodo/sessions/${encodeURIComponent(actionTarget.id)}/send`, {
         method: 'POST',
         body: JSON.stringify({
-          conversationKey: activeSession?.conversationKey,
           message: input.message,
           ...(input.images && input.images.length > 0 ? { images: input.images } : {}),
           tmux: actionTarget.tmux,
@@ -531,7 +519,6 @@ export const App: React.FC = () => {
           method: 'POST',
           body: JSON.stringify({
             ...body,
-            conversationKey: activeSession?.conversationKey,
             promptId: activeSession.pendingPrompt.id,
             tmux: actionTarget.tmux,
             generation: actionTarget.generation,
@@ -807,14 +794,17 @@ export const App: React.FC = () => {
     );
   }
 
-  const goTopLevel = (target: 'list' | 'status' | 'settings') => navigate({ name: target }, 'replace');
+  const goTopLevel = (target: 'list' | 'codex' | 'status' | 'settings') => navigate({ name: target }, 'replace');
   const pushPermission = pushSupported() ? Notification.permission : 'unsupported';
 
   return (
     <>
       {updateReady && <SwUpdateBanner applying={applyingUpdate} onUpdate={applyUpdate} />}
-      {route.name === 'list' && (
+      {(route.name === 'list' || route.name === 'codex') && (
         <SessionListScreen
+          key={route.name}
+          section={route.name}
+          sessionsLoaded={sessionsLoaded}
           sessions={sessions}
           tmuxRuntime={tmuxRuntime}
           discoveryUnknown={discoveryUnknown}
@@ -830,10 +820,7 @@ export const App: React.FC = () => {
           onToggleSessionWatch={(id) => void toggleWatch(id)}
           onRefresh={handleManualRefresh}
           onOpenTask={id => navigate({ name: 'codex-task', id })}
-          onOpenSession={(id, view) => {
-            setActiveTab(view);
-            handleSelectSession(id);
-          }}
+          onOpenSession={handleSelectSession}
           onEditAlias={(session) => openAliasDialog(session)}
           onRequestCloseSession={(session) => openCloseDialog(session)}
           onNewSession={() => navigate({ name: 'new' })}
@@ -841,7 +828,7 @@ export const App: React.FC = () => {
         />
       )}
 
-      {route.name === 'codex-task' && <CodexTaskScreen key={route.id} id={route.id} back={() => navigate({ name: 'list' })} />}
+      {route.name === 'codex-task' && <CodexTaskScreen key={route.id} id={route.id} back={() => returnToList('codex')} />}
 
       {route.name === 'session' && (
         <SessionScreen
@@ -850,10 +837,10 @@ export const App: React.FC = () => {
           discoveryUnknown={discoveryUnknown}
           selection={selection}
           lineageSafe={lineageSafe}
-          view={activeTab}
-          onViewChange={setActiveTab}
-          onBack={() => navigate({ name: 'list' })}
-          onChooseAgainProcess={() => activeSession && handleSelectSession(activeSession.id)}
+          view={route.view}
+          onViewChange={view => navigate({ ...route, view }, 'replace')}
+          onBack={() => returnToList('list')}
+          onChooseAgainProcess={() => activeSession && handleSelectSession(activeSession.id, route.view)}
           onRequestClose={() => activeSession && actionTarget && openCloseDialog(activeSession, actionTarget)}
           notificationWatch={activeSession ? watchBySessionId[activeSession.id] ?? null : null}
           globalNotificationsPaused={globalPaused}
@@ -865,8 +852,8 @@ export const App: React.FC = () => {
             if (next) handleSelectSession(next.id);
           }}
           foregroundNotice={foregroundPushNotice}
-          onInterruptRun={activeSession?.provider === 'codex' ? undefined : (key) => handleRawInput({ keys: [key] })}
-          messages={activeSession?.provider === 'codex' && (!activeSession.conversationKey || detailKey.current !== activeSession.conversationKey) ? [] : messages}
+          onInterruptRun={(key) => handleRawInput({ keys: [key] })}
+          messages={messages}
           hasMore={hasMoreHistory}
           loadingOlder={loadingOlder}
           onLoadOlder={loadOlderMessages}
@@ -887,7 +874,7 @@ export const App: React.FC = () => {
         <NewSessionScreen
           connectionState={connectionState}
           recentDirs={recentDirs}
-          onBack={() => navigate({ name: 'list' })}
+          onBack={() => returnToList('list')}
           onStarted={handleSessionSpawned}
         />
       )}

@@ -23,8 +23,8 @@ import {
 } from '@/modules/providers/services/host-command-metrics.service.js';
 
 const TMUX_OUTPUT = [
-  '/tmp/tmux\t$1\t@1\t%1\tcodex\t100\tcodex\t\t/work\tcodex\t\t1',
-  '/tmp/tmux\t$2\t@2\t%2\tgjc\t200\tgjc\t\t/work\t\t',
+  '/tmp/tmux\t$1\t@1\t%1\tcodex\t100\tcodex\t/work\tcodex\t1',
+  '/tmp/tmux\t$2\t@2\t%2\tgjc\t200\tgjc\t/work\t\t',
 ].join('\n');
 const PS_OUTPUT = [
   'PID PPID COMMAND COMMAND',
@@ -337,7 +337,7 @@ test('shared host command cost remains one tmux/ps pair per collector cadence', 
 
 const EXPLICIT_ENV = { DODOMUX_TMUX_SOCKETS: '[{"path":"/tmp/one.sock"},{"path":"/tmp/two.sock"}]' };
 const socketInspector = async (socketPath: string) => ({ socketPath, generation: 'generation-one' });
-const socketOutput = (socket: string): string => `${socket}\t$0\t@0\t%0\tsame\t100\tssh\t\t/work\t\t`;
+const socketOutput = (socket: string): string => `${socket}\t$0\t@0\t%0\tsame\t100\tssh\t/work\t\t`;
 
 test('explicit sockets preserve duplicate pane coordinates and share one ps per concurrent host capture', async () => {
   const commands: string[][] = [];

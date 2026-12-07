@@ -21,17 +21,6 @@ import {
 import { createVerifiedTmuxActionTarget } from '@/modules/providers/services/tmux-fresh-verifier.service.js';
 
 const SCREENS = {
-  codex: `
-Would you like to run the following command?
-
-$ curl -I https://example.com
-
-› 1. Yes, proceed (y)
-  2. Yes, and don't ask again for commands that start with curl
-  3. No, and tell Codex what to do differently (esc)
-
-Press enter to confirm or esc to cancel
-`,
   claude: `
 Ready to code?
 
@@ -51,22 +40,6 @@ Claude has written up a plan and is ready to execute. Would you like to proceed?
 type SupportedKind = keyof typeof SCREENS;
 
 const CUSTOM_SCREENS: Record<SupportedKind, { menu: string; input: string }> = {
-  codex: {
-    menu: `
-Question 1/1 (1 unanswered)
-Choose an action
-› 1. Allow
-  2. Reject
-  3. None of the above
-tab to add notes | enter to submit answer | esc to interrupt
-`,
-    input: `
-Choose an action
-3. None of the above
-› Add notes
-tab or esc to clear notes | enter to submit answer
-`,
-  },
   claude: {
     menu: `
 ☐ Action
@@ -92,7 +65,7 @@ Enter to select · ↑/↓ to navigate · ctrl+g to edit in VS Code · Esc to ca
   },
 };
 
-function row(kind: SupportedKind, index: number): DiscoveryRow {
+function row(kind: SupportedKind | 'codex', index: number): DiscoveryRow {
   return {
     key: `external-${kind}-${index}`,
     lane: 'external',
@@ -158,10 +131,7 @@ async function waitFor(predicate: () => boolean | Promise<boolean>, timeoutMs = 
 
 function targetFor(session: DiscoveryRow) {
   assert.ok(session.process);
-  assert.ok(
-    session.kind === 'codex'
-    || session.kind === 'claude',
-  );
+  assert.equal(session.kind, 'claude');
   return createVerifiedTmuxActionTarget(
     session.tmux,
     session.process,
@@ -223,7 +193,7 @@ test('control-mode observers exclude their client from tmux size calculation', {
   }
 });
 
-test('keeps Codex and Claude INPUT states without an open chat', async () => {
+test('keeps a Claude INPUT state without an open chat', async () => {
   const rows = (Object.keys(SCREENS) as SupportedKind[]).map((kind, index) => row(kind, index + 1));
   const collector = fakeCollector(snapshot(rows));
   const screens = new Map<string, string>(rows.map((session) => [
@@ -290,7 +260,7 @@ test('keeps Codex and Claude INPUT states without an open chat', async () => {
 
 test('coalesces an output burst and captures only the changed pane once', async () => {
   const session = {
-    ...row('codex', 20),
+    ...row('claude', 20),
     providerSessionId: null,
     activity: 'unknown' as const,
   };
@@ -317,7 +287,7 @@ test('coalesces an output burst and captures only the changed pane once', async 
   monitor.start();
   await waitFor(() => captures === 1 && outputRef.current !== null);
 
-  screen = SCREENS.codex;
+  screen = SCREENS.claude;
   const emitOutput = outputRef.current;
   assert.ok(emitOutput);
   for (let index = 0; index < 20; index += 1) emitOutput(session.tmux.paneId);
@@ -375,7 +345,7 @@ test('uses the transcript bell for a mapped RUN pane without keeping a control c
 });
 
 test('emits one action edge when a RUN pane becomes INPUT', async () => {
-  const session = row('codex', 26);
+  const session = row('claude', 26);
   const collector = fakeCollector(snapshot([session]));
   const transcriptRef: { current: ((change: {
     provider: SupportedKind;
@@ -398,14 +368,14 @@ test('emits one action edge when a RUN pane becomes INPUT', async () => {
     onInputRequired: (target) => { actions.push(target.tmux.paneId); },
   });
   const emitTranscript = () => transcriptRef.current?.({
-    provider: 'codex',
+    provider: 'claude',
     providerSessionId: session.providerSessionId,
     changedAtMs: Date.now(),
   });
 
   monitor.start();
   await waitFor(() => transcriptRef.current !== null);
-  screen = SCREENS.codex;
+  screen = SCREENS.claude;
   emitTranscript();
   await waitFor(() => actions.length === 1);
   emitTranscript();
@@ -415,21 +385,21 @@ test('emits one action edge when a RUN pane becomes INPUT', async () => {
   screen = 'Working';
   emitTranscript();
   await waitFor(() => getCachedTmuxInteractiveActivity(targetFor(session)) === null);
-  screen = SCREENS.codex;
+  screen = SCREENS.claude;
   emitTranscript();
   await waitFor(() => actions.length === 2);
   monitor.dispose();
 });
 
 test('baselines startup and rebound INPUT panes until their RUN state is observed', async () => {
-  const session = row('codex', 27);
+  const session = row('claude', 27);
   const collector = fakeCollector(snapshot([session]));
   const transcriptRef: { current: ((change: {
     provider: SupportedKind;
     providerSessionId: string | null;
     changedAtMs: number;
   }) => void) | null } = { current: null };
-  let screen: string = SCREENS.codex;
+  let screen: string = SCREENS.claude;
   const occurrences: string[] = [];
   const monitor = createTmuxOutputActivityMonitor(collector.source, {
     quietMs: 5,
@@ -445,7 +415,7 @@ test('baselines startup and rebound INPUT panes until their RUN state is observe
     onInputRequired: (_target, occurrenceKey) => { occurrences.push(occurrenceKey); },
   });
   const emitTranscript = (providerSessionId = session.providerSessionId) => transcriptRef.current?.({
-    provider: 'codex',
+    provider: 'claude',
     providerSessionId,
     changedAtMs: Date.now(),
   });
@@ -459,11 +429,11 @@ test('baselines startup and rebound INPUT panes until their RUN state is observe
   screen = 'Working';
   emitTranscript();
   await waitFor(() => getCachedTmuxInteractiveActivity(targetFor(session)) === null);
-  screen = SCREENS.codex;
+  screen = SCREENS.claude;
   emitTranscript();
   await waitFor(() => occurrences.length === 1);
 
-  const rebound = { ...session, providerSessionId: 'codex-session-27-rebound' };
+  const rebound = { ...session, providerSessionId: 'claude-session-27-rebound' };
   collector.emit(snapshot([rebound], 2));
   await waitFor(() => (
     getCachedTmuxInteractiveActivity(targetFor(rebound)) === 'asking_user'
@@ -473,14 +443,14 @@ test('baselines startup and rebound INPUT panes until their RUN state is observe
   screen = 'Working';
   emitTranscript(rebound.providerSessionId);
   await waitFor(() => getCachedTmuxInteractiveActivity(targetFor(rebound)) === null);
-  screen = SCREENS.codex;
+  screen = SCREENS.claude;
   emitTranscript(rebound.providerSessionId);
   await waitFor(() => occurrences.length === 2);
   assert.notEqual(occurrences[0], occurrences[1]);
   monitor.dispose();
 });
 
-test('keeps INPUT while every provider switches from Other to direct input', async () => {
+test('keeps INPUT while Claude switches from Other to direct input', async () => {
   const rows = (Object.keys(CUSTOM_SCREENS) as SupportedKind[])
     .map((kind, index) => row(kind, index + 40));
   const collector = fakeCollector(snapshot(rows));
@@ -582,7 +552,7 @@ test('falls back to screen inspection when control-mode observation is unsafe', 
 });
 
 test('publishes only activity state transitions with finished run semantics', async () => {
-  const unobserved = { ...row('codex', 31), activity: 'unknown' as const };
+  const unobserved = { ...row('claude', 31), activity: 'unknown' as const };
   const collector = fakeCollector(snapshot([unobserved]));
   const transitions: TmuxOutputActivityTransition[] = [];
   const transcriptRef: { current: (() => void) | null } = { current: null };
@@ -599,7 +569,7 @@ test('publishes only activity state transitions with finished run semantics', as
     },
     subscribeTranscript: (listener) => {
       transcriptRef.current = () => listener({
-        provider: 'codex',
+        provider: 'claude',
         providerSessionId: unobserved.providerSessionId,
         changedAtMs: Date.now(),
       });
@@ -667,4 +637,27 @@ test('control-mode observation is unsafe when destroy-unattached is set at any s
   assert.equal(await tmuxObserverIsSafe(identity, runner({ global: 'off', session: '', exit: 'on' })), false);
   // Unknown settings are unsafe, never a green light to attach.
   assert.equal(await tmuxObserverIsSafe(identity, runner({ global: 'off', session: '', exit: 'off' }, true)), false);
+});
+
+test('a Codex pane is a terminal: its screen is never captured or observed', async () => {
+  const collector = fakeCollector(snapshot([row('codex', 60)]));
+  let captures = 0;
+  const monitor = createTmuxOutputActivityMonitor(collector.source, {
+    quietMs: 5,
+    maxWaitMs: 20,
+    clearConfirmMs: 10,
+    fallbackMs: 60_000,
+    canObserveSession: async () => true,
+    observerFactory: () => ({ close: () => undefined }),
+    capture: async () => {
+      captures += 1;
+      return SCREENS.claude;
+    },
+    subscribeTranscript: () => () => undefined,
+  });
+  monitor.start();
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.equal(captures, 0);
+  assert.equal(monitor.observerCount(), 0);
+  monitor.dispose();
 });

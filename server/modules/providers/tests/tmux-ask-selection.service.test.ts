@@ -4,7 +4,6 @@ import test from 'node:test';
 import {
   parseClaudeAskCustomInputScreen,
   parseClaudeAskSelectionScreen,
-  parseCodexAskCustomInputScreen,
 } from '@/modules/providers/services/tmux-ask-selection.service.js';
 
 const question = {
@@ -47,19 +46,7 @@ Enter to select · ↑/↓ to navigate · Esc to cancel
   );
 });
 
-test('custom answer parsers fail closed unless the provider-specific input is active', () => {
-  assert.equal(parseCodexAskCustomInputScreen(`
-테스트 선택
-4. None of the above
-› Add notes
-tab or esc to clear notes | enter to submit answer
-`, question), true);
-  assert.equal(parseCodexAskCustomInputScreen(`
-다른 질문
-4. None of the above
-› Add notes
-tab or esc to clear notes | enter to submit answer
-`, question), false);
+test('the custom answer parser fails closed unless the Claude input is active', () => {
   assert.equal(parseClaudeAskCustomInputScreen(`
 테스트 선택
   1. 승인
@@ -104,21 +91,4 @@ Enter to select · ${navigate} to navigate · ${focused ? 'ctrl+g to edit in Vim
     true,
   );
   assert.equal(parseClaudeAskCustomInputScreen(screen(' ☐ Deploy', '↑/↓', false), deploy), false);
-});
-
-test('Codex 0.174 notes on the last question ("enter to submit all") count as the custom input', () => {
-  const checks = { question: 'Which checks should run?', options: [{ label: 'Lint' }, { label: 'Tests' }, { label: 'Build' }] };
-  assert.equal(parseCodexAskCustomInputScreen(`
-  Question 2/2 (1 unanswered)
-  Which checks should run?
-
-    1. Lint               Run static checks.
-    2. Tests              Run the tests.
-    3. Build              Run the build.
-  › 4. None of the above  Optionally, add details in notes (tab)
-  ────────────────────────────────────────
-  › Add notes
-  ────────────────────────────────────────
-  tab or esc to clear notes | enter to submit all
-`, checks), true);
 });

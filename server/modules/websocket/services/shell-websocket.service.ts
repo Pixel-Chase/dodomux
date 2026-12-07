@@ -475,18 +475,10 @@ function buildShellCommand(
     (!!initialCommand && !hasSession) ||
     provider === 'plain-shell';
 
-  if (isPlainShell) {
+  // Only Claude Code is started or resumed here. Any other provider name gets
+  // the plain shell: it is never turned into a Claude command.
+  if (isPlainShell || provider !== 'claude') {
     return initialCommand;
-  }
-
-  if (provider === 'codex') {
-    if (resumeSessionId) {
-      if (os.platform() === 'win32') {
-        return `codex resume "${resumeSessionId}"; if ($LASTEXITCODE -ne 0) { codex }`;
-      }
-      return `codex resume "${resumeSessionId}" || codex`;
-    }
-    return 'codex';
   }
 
   const command = initialCommand || 'claude';
@@ -972,11 +964,10 @@ export function handleShellConnection(
         }));
         if (!typedAttach) {
           let welcomeMsg = `\x1b[36mStarting terminal in: ${projectPath}\x1b[0m\r\n`;
-          if (!isPlainShell) {
-            const providerName = provider === 'codex' ? 'Codex' : 'Claude';
+          if (!isPlainShell && provider === 'claude') {
             welcomeMsg = hasSession && resumeSessionId
-              ? `\x1b[36mResuming ${providerName} session ${resumeSessionId} in: ${projectPath}\x1b[0m\r\n`
-              : `\x1b[36mStarting new ${providerName} session in: ${projectPath}\x1b[0m\r\n`;
+              ? `\x1b[36mResuming Claude session ${resumeSessionId} in: ${projectPath}\x1b[0m\r\n`
+              : `\x1b[36mStarting new Claude session in: ${projectPath}\x1b[0m\r\n`;
           }
           ws.send(
             JSON.stringify({

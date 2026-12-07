@@ -75,12 +75,14 @@ test('detectSkillQuery triggers at start or after whitespace without matching fi
     replaceEnd: 4,
   });
 
-  assert.deepEqual(detectSkillQuery('please run $find-sk next', 19), {
-    trigger: '$',
+  assert.deepEqual(detectSkillQuery('please run /find-sk next', 19), {
+    trigger: '/',
     query: 'find-sk',
     replaceStart: 11,
     replaceEnd: 19,
   });
+  // Only `/` opens the menu.
+  assert.equal(detectSkillQuery('please run $find-sk next', 19), null);
 
   // File paths and URLs must not open the skill menu.
   assert.equal(detectSkillQuery('check src/App.tsx', 17), null);
@@ -92,20 +94,20 @@ test('detectSkillQuery triggers at start or after whitespace without matching fi
   assert.equal(stripSkillQueryRange('/st rest', detectSkillQuery('/st rest', 3)!), 'rest');
 });
 
-test('filterSkills ranks prefix matches first and lets slash search surface Codex $ skills', () => {
+test('filterSkills ranks name-prefix matches first and also searches descriptions', () => {
   const catalog: DodoSkillItem[] = [
-    { name: 'stitch-design-assets', description: 'Fetch Stitch screens', scope: 'user', trigger: '$' },
+    { name: 'stitch-design-assets', description: 'Fetch Stitch screens', scope: 'user', trigger: '/' },
     { name: 'review', description: 'Review git diff and Stitch changes', scope: 'builtin', trigger: '/' },
-    { name: 'find-skills', description: 'Discover skills', scope: 'project', trigger: '$' },
+    { name: 'find-skills', description: 'Discover skills', scope: 'project', trigger: '/' },
   ];
 
   assert.deepEqual(
-    filterSkills(catalog, 'stitch', '/').map((item) => item.name),
+    filterSkills(catalog, 'stitch').map((item) => item.name),
     ['stitch-design-assets', 'review'],
   );
   assert.deepEqual(
-    filterSkills(catalog, '', '$').map((item) => item.name),
-    ['stitch-design-assets', 'find-skills'],
+    filterSkills(catalog, '').map((item) => item.name),
+    ['stitch-design-assets', 'review', 'find-skills'],
   );
 });
 

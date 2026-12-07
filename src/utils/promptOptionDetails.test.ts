@@ -16,7 +16,6 @@ const screenPrompt: PendingPrompt = {
   multiSelect: false,
   checkedChoiceNumbers: [],
   customOptionNumber: null,
-  cancellable: true,
 };
 
 const asked: TranscriptAskQuestion = {

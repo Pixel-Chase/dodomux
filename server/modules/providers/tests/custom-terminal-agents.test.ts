@@ -312,7 +312,6 @@ test('all built-in providers, SSH, spawn tags and GJC exclusion retain precedenc
   for (const taggedKind of ['claude', 'codex'] as const) {
     const f = fixture();
     f.panes[0].taggedKind = taggedKind;
-    f.panes[0].taggedSessionId = '12345678-1234-1234-1234-123456789abc';
     assert.deepEqual(await f.classify(), f.base());
     assert.deepEqual(f.reads, []);
   }

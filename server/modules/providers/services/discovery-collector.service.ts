@@ -155,9 +155,7 @@ function hostPaneFingerprint(panes: readonly HostDiscoveryPane[]): string {
       pane.pid,
       pane.command,
       pane.cwd ?? '',
-      pane.codexThreadId ?? '',
       pane.taggedKind ?? '',
-      pane.taggedSessionId ?? '',
       pane.fullAccess ? '1' : '',
       pane.alias ?? '',
     ].join('\0'))

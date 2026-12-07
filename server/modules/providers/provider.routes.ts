@@ -30,7 +30,6 @@ router.post(
       name?: unknown;
       cwd?: unknown;
       cli?: unknown;
-      codexRuntime?: unknown;
       fullAccess?: unknown;
       prompt?: unknown;
     };
@@ -50,10 +49,6 @@ router.post(
     const cli: ExternalSpawnCli = body.cli === undefined
       ? 'codex'
       : body.cli as ExternalSpawnCli;
-    const codexRuntime = body.codexRuntime;
-    if (codexRuntime !== undefined && (cli !== 'codex' || (codexRuntime !== 'standalone' && codexRuntime !== 'shared'))) {
-      throw new AppError('Invalid Codex runtime mode.', { code: 'INVALID_CODEX_RUNTIME', statusCode: 400 });
-    }
     if (body.fullAccess !== undefined && typeof body.fullAccess !== 'boolean') {
       throw new AppError('fullAccess must be a boolean.', {
         code: 'INVALID_FULL_ACCESS',
@@ -97,7 +92,6 @@ router.post(
     try {
       spawned = await spawnExternalCliSession(cli, body.name, cwd, {
         fullAccess,
-        codexRuntime,
         prompt,
         readPaneIdentity: true,
       });
