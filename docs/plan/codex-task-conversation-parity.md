@@ -2,11 +2,11 @@
 
 ## 状态与范围
 
-- 状态：用户已确认要做，交由实施者按本文执行。阶段边界、默认取舍和待验证项见下文。
+- 状态：方案已按审查结论修订，功能待实施。阶段验收区分现有基线、模拟回归和真实 Codex 会话验证。
 - 记录时间：2026-12-07。
-- 代码快照：`9ac586c`（分支 `fix/session-navigation`，尚未合入 `main`）。其中已包含"已保存任务目录"改动（`/codex-tasks/catalog`、`CodexTask.unloaded`、`Attachment.send` 对已保存任务先 `thread/resume` 再 `turn/start`），本文以这批改动的行为为准。
+- 行为基线：`fix/session-navigation` 的 `9ac586c`，包含已保存任务目录和原线程续发。方案初稿见 `2c2117f`。
 - 核对环境：WSL2、Codex CLI `0.174.0`。
-- 本次核对全部只读：阅读源码，用 `codex app-server generate-json-schema --experimental` 导出协议 schema。没有连接 Codex 后台，没有运行测试，没有改动代码。
+- 既有证据：基线已在真实会话验证过卸载后发送纯文本，两轮归属同一线程。后续审查核对了源码、0.174.0 schema 和官方文档，8 项现有定向测试通过；另用两条运行中命令复现了错误折叠。技能、图片和中断的真实行为仍按下文验收。
 
 本文不记录会话 ID、socket 路径、技能路径、上传路径或消息正文。
 
@@ -26,14 +26,14 @@
 2. 能附带图片（"上传文件"在本文中指图片，原因见"范围之外"）。
 3. 界面一致：输入框、消息列表、批准/提问卡片、运行中状态、头部、错误提示用同一套组件和视觉。
 
-要统一的是**外观和输入能力**，不是**安全语义**。Codex 任务按 thread id 寻址、没有 tmux 窗格身份，这条边界不变（见 AGENTS.md "Product scope"、`server/modules/codex-tasks/README.md`）。
+共享组件负责呈现和收集输入。Codex 页面和服务端负责按线程、连接、轮次和审批请求校验操作目标。相关边界见 [项目约定](../../AGENTS.md) 与 [Codex 任务模块说明](../../server/modules/codex-tasks/README.md)。
 
 ## 结论
 
-- 协议层没有障碍：0.174 的 app-server 原生支持技能输入、图片输入和中断（F1–F3）。差距全部在 DodoMux 实现上：服务端只发纯文本（F4），前端是一套独立的简化界面（F5）。
-- 分两个 PR 做：
-  1. **阶段 1：纯前端统一**。不改协议，Codex 详情页改用 Claude 会话的共享组件；技能和图片按钮先隐藏。
-  2. **阶段 2：补技能、图片、中断**。后端新增/扩展三个接口，前端打开对应按钮，加运行中提示和停止按钮。
+- 0.174.0 的 schema 声明了技能、图片和中断所需的输入。实际执行、删除图片后的续聊和多端状态变化分别验收。
+- 分两个阶段。阶段 2 的中断和丰富输入各自验证、各自提交：
+  1. **阶段 1：共享对话界面**。复用输入框和列表，保留旧会话发送契约，修正 Codex 工具状态映射。技能和图片入口暂时隐藏。
+  2. **阶段 2A：停止当前轮次**。在阶段 1 上独立交付。**阶段 2B：技能与图片**。按 V1、V3、V4、V6 验证后开放相应输入。
 - 以下几处有意保持不同，不算割裂：不加终端按钮、不加关闭按钮、不加单任务通知铃；停止只有一个按钮（见"有意保持不同的地方"）。
 
 ## 本次核对到的事实
@@ -74,8 +74,8 @@
 
 **证据等级：静态确认。**
 
-- `server/modules/codex-tasks/index.ts` 的 `Attachment.send` 组装的 `input` 固定为 `[{ type: 'text', text }]`。
-- `server/routes/codex-tasks.ts` 的 `POST /:id/messages` 只读取 `attachment`、`text`、`expectedTurnId`。
+- `Attachment.sendMessage` 当前只组装 `[{ type: 'text', text }]`。
+- `POST /:id/messages` 已读取 `attachment`、`text`、`expectedTurnId` 和 `lastStoredTurnId`。已卸载线程缺少最后一个字段会返回 409；恢复后还会复核最后一轮。
 - 没有技能接口和中断接口。
 - `presentation.ts` 把用户消息里的 `image` / `localImage` 只算成 `imageCount`，不提供图片内容。
 
@@ -85,7 +85,7 @@
 
 | 项目 | Claude 会话 | Codex 任务（现状） |
 | --- | --- | --- |
-| 输入框 | `ConversationComposer`：自动增高、可展开、Enter 发送规则、草稿与暂存图片持久化 | 两行 `textarea` + 文字"发送"按钮 |
+| 输入框 | `ConversationComposer`：自动增高、可展开、Enter 发送规则；文字和技能存入 sessionStorage，暂存图片在当前页面内存中按会话保存 | 两行 textarea 和发送按钮 |
 | 技能 | `/` 按钮打开选择器 + 行内自动补全，选中后显示为标签 | 无；草稿里 `selectedSkills` 固定存 `[]` |
 | 图片 | 选择或粘贴，最多 4 张，缩略图可删除 | 无 |
 | 运行中 | "运行中"提示 + 停止按钮（二次确认） | 无提示，不能中断 |
@@ -93,18 +93,18 @@
 | 消息列表 | `groupTranscriptTurns` 把工具调用折叠成组；"回到底部"按钮；空状态 | 逐条平铺，不分组，没有回到底部按钮 |
 | 头部 | `ProviderIcon` + 状态点 + 标题 | 标题 + 右侧 `StatusBadge`（已保存任务显示"可继续"） |
 | 版式 | 列表 `px-5`、`space-y-6` | `px-4`、`space-y-4` |
-| 出错 | 显示具体错误 | 一律显示 `task.actionError` |
+| 出错 | 显示具体错误 | 操作有通用失败提示，草稿目标变化另有复核提示 |
 
 ### F6：Claude 侧可复用的图片与技能实现
 
 **证据等级：静态确认。**
 
-- 图片校验和落盘在 `server/modules/dodo/image-uploads.ts`，经 `server/modules/dodo/index.ts` 导出：`validateIncomingImages`（只在内存中校验，拒绝 SVG 和文件头不符的数据，最多 4 张、每张 10 MiB），`persistValidatedImages(key, images, rootDir)`（写入 `0700` 目录、`0600` 文件，24 小时后清理）。上传根目录是 `defaultDodoUploadRoot()`。
+- 图片校验和落盘在 `server/modules/dodo/image-uploads.ts`，经 `server/modules/dodo/index.ts` 导出：`validateIncomingImages`（只在内存中校验，拒绝 SVG 和文件头不符的数据，最多 4 张、每张 10 MiB），`persistValidatedImages(key, images, rootDir)`（写入 `0700` 目录、`0600` 文件，后续上传触发清理超过 24 小时的文件）。上传根目录是 `defaultDodoUploadRoot()`。
 - `readUserTurnImage` 的规则是：只提供记录里内联的 `data:` 图片，**从不按记录里写的路径去读主机文件**。
 - Claude 技能接口 `GET /api/dodo/sessions/:id/skills` 不返回主机路径（`server/routes/dodo-takeover.ts`）。
 - Claude 发送技能的方式是把 `/name` 拼到正文前面（`src/utils/composerInput.ts` 的 `composePromptMessage`）。
 - `SkillTrigger` 目前只有 `'/'`，`detectSkillQuery` 写死识别 `/`。
-- 全局 JSON 请求体上限 25 MB（`server/index.js`），`/api/dodo/codex-tasks` 同样适用。
+- 全局 JSON 请求体上限是 25 MiB，覆盖 Base64、正文和 JSON 外壳。两张各 10 MiB 的 GIF 均可通过单图检查，编码后合计约 26.7 MiB，超过该上限。
 
 ## 设计决定
 
@@ -115,12 +115,15 @@
 1. **`ConversationComposer` 去掉 tmux 依赖。** 用 `draftKey`（草稿存储键）、`agentLabel` 和 `inputLabel` 替换 `sessionId` / `provider` / `paneId`。Claude 继续用会话 id 作 `draftKey`；Codex 用 `'codex/' + threadId`，与现在的草稿键一致，已有草稿不会丢。
 2. **技能的两种发送方式。** 输入框新增属性 `skillMode: 'text' | 'structured'`：
    - `'text'`（Claude）：保持现在的行为，用 `composePromptMessage` 把技能拼进正文。Claude 的发送内容必须和改动前逐字节一致。
-   - `'structured'`（Codex）：正文原样发送，技能名放在单独的 `skills: string[]` 里。
-   `SendTurnInput` 增加可选字段 `skills?: string[]`。
+   - `'structured'`（Codex）：输入框交出正文和选中的技能标识。发送适配器按 V1 组装正文中的 `$name` 和结构化 `skill` 项，处理正文已有同一引用和仅选技能的情况。
+   `SendTurnInput` 增加可选的 `skillIds?: string[]`。Codex 标签按选择标识去重，Claude 仍沿用现有的文本拼接。
 3. **技能前缀按 agent 区分。** `SkillTrigger` 扩展为 `'/' | '$'`，`detectSkillQuery` 改为接收前缀参数。Codex 用 `$`（用户已确定，2026-12-07），工具栏上的技能按钮显示对应前缀字符。选择器、标签、自动补全的样式两边完全一样。
 4. **能力开关。** 输入框增加 `skillsEnabled`、`imagesEnabled` 属性，为 false 时不渲染对应按钮，也不响应粘贴图片。阶段 1 中 Codex 两项都设为 false。
-5. **发送失败时保留草稿。** `onSend` 返回 false 时，输入框保留正文、技能和图片。现在 Codex 的"草稿必须对应开始输入时的 attachment 和 turn"检查（`draftTarget`）挪进 Codex 自己的 `onSend` 实现里，不进共享组件。
+5. **在开始编辑时绑定草稿目标。** 共享输入框在草稿从空变为非空时同步通知调用方，覆盖首次输入文字、选择技能、选择或粘贴图片。异步图片处理在用户选择或粘贴时捕获目标。Codex 页面记录 `threadId`、`attachment`、`activeTurnId` 和 `lastStoredTurnId`，轮询不更新这份快照。清空整份草稿或发送成功后解除绑定。
+   - 发送前比较快照和最新详情。目标变化就保留正文、技能和图片，展示最新轮次，首次提交不发请求；用户核对并再次明确发送后才使用新目标。恢复已有草稿而缺少可核对的目标时也需先复核。连接 token 仅在内存使用。
+   - 服务端返回 409、413、503 或发送结果未确认时，`onSend` 返回 false，保留草稿并说明原因，不自动重发。
 6. **抽出共享消息列表。** 把 `ConversationPane` 中的滚动区域（`groupTranscriptTurns` 分组、跟随底部、加载更早时保持阅读位置、回到底部按钮、空状态）抽成一个与数据来源无关的组件，Claude 和 Codex 都用它。`TaskMessage` 现在已经直接传给 `TranscriptTurnView`，结构上兼容；如果类型检查不通过，在 Codex 侧做一个显式的映射函数，不要放宽 `TranscriptTurn`。Codex 没有 `sessionId`，工具图片和用户图片按现在的方式只显示数量。
+   - 阶段 1 同步修正 `server/modules/codex-tasks/presentation.ts` 的映射。当前 `item/started` 已带上 `toolResult`，共享分组会把相邻运行中命令折叠。按实际生命周期和终态生成结果：运行中单独展示，失败单独展示，只有连续两项以上成功且无图片的工具调用参与折叠。实时事件与分页历史使用一致的判定。
 7. **批准卡片只共享外观。** 从 `PromptPanel` 抽出卡片外壳（琥珀色左边框、图标 + 标题、正文区）和按钮配色函数，`PromptPanel` 和 Codex 的 `Decision` 都用它。Codex 的答复语义不变：仍按 daemon 的请求 token 提交 `accept` / `decline` / `cancel`，或提交 `{ [questionId]: 选项或文字 }`。**不要**把 Codex 的请求改造成 `PromptPanel` 的"按编号选菜单"模型：Claude 的编号对应屏幕上的菜单行，Codex 的是 daemon 的结构化请求，两者不能互相套用。
    - 配色：`accept` 用主色（mint），`decline` 用危险色，`cancel` 用中性色。权限请求的 `accept` 仍显示"仅本轮允许"。
    - 提问：原生单选框改成和 `PromptPanel` 一样的可选项按钮列表；`freeText` 用和 `PromptPanel` 自定义回答相同样式的文本框。
@@ -129,6 +132,7 @@
    - `409` / `CODEX_STALE`：任务状态已变化，请看清最新内容后再发送（保留草稿）。
    - `503` / `CODEX_OFFLINE`：沿用 `task.offline`。
    - `400` / `INVALID_TASK_INPUT`、`UNKNOWN_SKILL`、图片错误码（`TOO_MANY_IMAGES`、`INVALID_IMAGE_PAYLOAD` 等）：对应的具体说明。
+   - HTTP 413：提示附件和正文合计超过请求上限，用户可移除附件后重试。
    - `draftTarget` 不一致：任务有了新进展，请核对后再发送。
    - 其他：沿用 `task.actionError`。
 
@@ -136,27 +140,27 @@
 
 10. **技能接口** `GET /api/dodo/codex-tasks/:id/skills?attachment=<token>`
     - 按 token 取到对应的 attachment（与其他读写一样，token 不符返回 409），用该任务的 `cwd` 调 `skills/list({ cwds: [cwd] })`，已加载任务和已保存任务都适用。
-    - 只返回 `enabled` 的技能，每项只含 `{ name, description, scope, trigger: '$' }`。`description` 依次取 `interface.shortDescription`、`shortDescription`、`description`。
+    - 只返回启用项，每项含 `{ id, name, description, scope, trigger: '$' }`。服务端生成不含路径、可在同一任务重新列举时核对的选择标识；同名的不同来源有不同标识。说明依次取 `interface.shortDescription`、`shortDescription`、`description`。选择器展示可区分来源的信息。
     - scope 映射：`repo` → `project`，`user` → `user`，`system` 和 `admin` → `builtin`。
     - **不返回** `path`、`pluginId`、图标路径或 `errors` 里的内容。`errors` 非空时只在服务端计数，不写路径到日志。
-11. **发送接口扩展** `POST /api/dodo/codex-tasks/:id/messages`，请求体为 `{ attachment, text, expectedTurnId, skills?, images? }`。
-    - 先在内存中校验，不碰 daemon：`text` 长度不超过 16000；`skills` 是去重后的字符串数组，最多 8 个，每个名字匹配保守的正则（例如 `^[\w.:-]{1,128}$`）；`images` 交给 `validateIncomingImages`（经 `@/modules/dodo/index.js` 引入，遵守跨模块导入规则）。`text`、`skills`、`images` 至少一项非空。
-    - 然后在 `Attachment.send` 里沿用现有流程：确认任务当前状态（已保存任务先 resume），检查 `expectedTurnId`。
-    - 技能：用 `skills/list` 按任务的 `cwd` **重新查找**，要求名字完全一致且 `enabled`，用查到的 `path` 组装 `{ type: 'skill', name, path }`。查不到就返回 400 `UNKNOWN_SKILL`，什么都不发送。**客户端永远不能提供路径。**
-    - 图片：任务状态确认之后、发送 turn 之前调用 `persistValidatedImages('codex/' + threadId, images, uploadRoot)`，组装成 `{ type: 'localImage', path }`（见 V3）。上传根目录和 Claude 共用 `defaultDodoUploadRoot()`，通过 `CodexTasks` 的构造参数注入，方便测试使用临时目录。
-    - `input` 的顺序：正文（非空时）、图片、技能。如果 V1 验证发现官方客户端用的顺序或写法不同，以官方客户端为准。
+11. **发送接口扩展** `POST /api/dodo/codex-tasks/:id/messages`，请求体为 `{ attachment, text, expectedTurnId, lastStoredTurnId?, skillIds?, images? }`。已加载线程沿用现有字段语义。已卸载线程必须显式提交 `expectedTurnId: null` 和页面看到的 `lastStoredTurnId`：有历史时为最后一轮 ID，无历史时为 `null`。缺失与显式 `null` 分别处理。
+    - 先做内存校验：正文最多 16000 字符，技能标识最多 8 个且去重，图片复用 `validateIncomingImages`。有效正文、技能、图片至少有一项。客户端按实际序列化的 UTF-8 JSON 字节数预检 25 MiB，计入 Base64、正文和其余字段；预检超限提示减量，服务端保留现有请求体上限及 413。
+    - 先核对 attachment 与任务，解析技能。打开旧会话、列技能均保持线程卸载。用户明确发送时复核已保存线程资格，按原 ID 执行 `thread/resume`，检查返回的线程 ID、空闲状态及最后一轮与 `lastStoredTurnId` 一致。缺字段、换连接或另一端已推进轮次均返回 409，不启动或引导任何轮次。
+    - 发送时按任务当前 `cwd` 重查选择标识对应的启用项，只使用服务端解析出的 `name` 和 `path`。未知、失效或无法唯一解析的标识返回 400，不调用 `turn/*`。客户端提交的路径不能参与解析。
+    - 图片校验通过、目标已确认后，以 `persistValidatedImages('codex/' + threadId, images, uploadRoot)` 暂存本次附件，再构造 `localImage`。上传根目录通过构造参数注入。传输和清理策略以 V3、V4 的实际内容验证为准。
+    - 技能的文本引用和结构化项按 V1 核实的格式组装。查技能和写图片都可能耗时，在提交 turn 前再次核对目标和轮次状态；状态变化返回 409，保留草稿。
     - 之后按现有逻辑走 `turn/steer`（运行中）或 `turn/start`（空闲）。
 12. **中断接口** `POST /api/dodo/codex-tasks/:id/interrupt`，请求体 `{ attachment, expectedTurnId }`。
-    - token 不符、任务是已保存状态、任务不在 `RUN` / `WAIT`，或用 `thread/turns/list` 读到的进行中 turn 和 `expectedTurnId` 不一致：一律返回 409，不调用 `turn/interrupt`。
-    - 通过后调用 `turn/interrupt({ threadId, turnId: expectedTurnId })`。
-    - 与 `send` 共用 `sending` 锁，防止同时发送和中断。
+    - 首版仅允许已加载、状态为 `RUN`、有进行中轮次且无待处理请求的任务。服务端在操作边界核对连接 token、待处理请求和 `thread/turns/list` 的进行中轮次。任一条件失效返回 409，不恢复线程、不发送中断。
+    - 使用首次点击时固定的轮次调用 `turn/interrupt({ threadId, turnId: expectedTurnId })`。RPC 应答表示请求已受理；按该轮最终的 `interrupted` 状态显示停止结果。
+    - 与发送共用同一 attachment 的操作锁。其他客户端仍可推进轮次，跨设备竞争由目标轮次校验处理。
 13. **共享契约。** 在 `shared/codex-tasks.ts` 中加入 `TaskSkill` 和发送/中断请求体类型，服务端和前端都从这里引用。
 14. **日志。** 不记录技能路径、上传路径、图片数据或正文，与 README 中现有规则一致。
 
 ### 前端（阶段 2）
 
 15. Codex 详情页打开 `skillsEnabled`、`imagesEnabled`。技能列表在进入页面、拿到 attachment 后请求一次，attachment 变化时重新请求。
-16. **运行中提示和停止按钮。** 任务为 `RUN`、有 `activeTurnId` 且没有待处理请求时，显示和 Claude 一样的"运行中"提示和"停止"按钮；点击后二次确认，确认后调用中断接口并带上当前 `activeTurnId`。Codex 只有一个"停止"选项，没有 Esc / Ctrl-C 二选一。
+16. **运行中提示和停止按钮。** 按第 12 条的条件显示停止按钮。首次点击时固定 `{ threadId, attachment, expectedTurnId: activeTurnId }`，打开二次确认。轮次结束或更换、连接重建、出现待处理请求或离开该任务时撤销确认。确认请求只使用首次点击的快照，服务端 409 后刷新详情，用户需重新选择操作。
 
 ## 有意保持不同的地方
 
@@ -171,72 +175,69 @@
 
 ## 待验证
 
-实施者需要先验证这些项（V2 已决定，不用验证）再写依赖它们的代码。验证要连接用户正在运行的 Codex 后台，并新建一个一次性任务（放在临时目录、不在用户项目里）：**动手前先征得用户同意**，验证完把该任务归档。不要在用户已有的任务里做实验。
+以下真实验证在实施对应阶段时执行。使用获准的本机后台和临时目录中的一次性线程，结束后归档验收线程。用户已有任务不作为实验对象。V2 是既定交互选择。
 
 | 编号 | 内容 | 默认做法 | 验证方法 | 不成立时 |
 | --- | --- | --- | --- | --- |
-| V1 | `skill` 输入项和正文的关系：官方客户端在正文里是否也写 `$name`，是否用 `text_elements` 标出区间，`input` 的顺序 | 正文原样发送，技能只作为 `skill` 项 | 在一次性任务里用官方 Codex TUI 调用一次技能，再用 `thread/read` 看该条 `userMessage` 的 `content` 结构（只看结构，不记录正文） | 按官方客户端的写法组装 |
+| V1 | 所选技能是否生效 | 以官方示例的正文 `$name` 加结构化 `skill` 项为起点 | 用一次性技能定义只有该技能提供的可观察响应；分别经 `turn/start` 和带原轮次 ID 的 `turn/steer` 调用，核对实际结果。通过 `thread/items/list`（旧格式用 `thread/turns/list`）检查输入项、引用次数和顺序。若与本机官方客户端有差异，再对照同一版本 TUI 的记录 | 修正输入组装，重测两条路径；对应路径通过后再开放 |
 | V2 | （已决定）Codex 的技能前缀 | 用户已确定用 `$`，不需要验证 | — | — |
-| V3 | daemon 能否读取 DodoMux 上传目录里的 `localImage`（同一用户，目录权限 0700） | `localImage` | 在一次性任务里发一张图，看 turn 是否正常、模型是否看到图片 | 改用 `image` + `data:` URL，并验证 daemon 接受 data URL |
-| V4 | 上传文件 24 小时后被清理，是否影响已发送 turn 的历史或之后的 resume | 不影响（预期发送时图片已编码进记录） | 发图后删除该文件，再 `thread/read` 并 resume | 该 thread 的上传文件不参与 TTL 清理，并在 README 记录 |
-| V5 | turn 带着待处理批准请求时被中断，daemon 是否发出 `serverRequest/resolved` | 是；界面靠下一次刷新更新 | 在一次性任务里触发命令批准，然后中断 | 中断成功后主动丢弃该 turn 的待处理请求 |
-| V6 | 工作目录已不存在时 `skills/list` 的行为 | 返回空列表或 `errors`，不抛错 | 对一个不存在的目录调用 | 捕获错误，返回空列表 |
+| V3 | 后台是否实际收到图片内容 | 先验证 `localImage` | 发送有随机图形和随机标记的测试图，文件名、正文均不含答案。分别通过新轮发送和运行中补充输入要求识别图形，核对实际回答 | 改用 `image` 内联 data URL，重复相同内容验证 |
+| V4 | 清理暂存文件并卸载后能否继续使用旧图 | 使用 V3 通过的传输方式 | 第一轮只问图形，把随机标记留作下一轮答案；确认此前的文本对话中没有该标记。删除本次测试源图和暂存副本，确认线程 `notLoaded`。在手机打开原线程，不重新传图，发送下一条任务要求读出标记；核对答案正确、同一 `threadId` 下新增一轮 | 改用经验证的内联传输并复测；仍失败则暂缓图片交付，另行明确持久附件的容量、保留期限和删除方式 |
+| V5 | 能否只停止最初选中的轮次 | 只允许 RUN 且无待处理请求 | 在一次性线程停止一个运行轮次，确认该轮最终为 `interrupted`。用可控回归场景在确认期间让 A 结束、B 开始，检查 B 收到零次中断 | 保留中断入口关闭，修正目标绑定后再测。WAIT 和有待处理请求的中断留待单独设计 |
+| V6 | 工作目录已不存在时能否区分技能不可用与后台离线 | 显式使用任务的 `cwd` | 在测试目录移除后读取技能列表，并与后台断连的结果分别核对 | 对目录不可用返回对应提示；连接错误沿用离线提示 |
 
-验证结论记到 `server/modules/codex-tasks/README.md` 的 "Codex compatibility" 一节（只写结论，不写路径和正文），并把 `skills/list`、`turn/interrupt` 加进"已对照 0.174.0 schema 核对"的方法列表。
+核实协议与记录真实执行结果时，分别标明 CLI 版本、调用路径及是否通过，写入 `server/modules/codex-tasks/README.md` 的兼容性一节。只记录结论。参考 [Codex App Server 技能调用](https://learn.chatgpt.com/docs/app-server#start-a-turn-invoke-a-skill) 和 [同名技能的来源](https://learn.chatgpt.com/docs/build-skills#where-codex-loads-local-skills)。
 
 ## 实施阶段
 
 ### 阶段 0：前置
 
 - `fix/session-navigation` 上的已保存任务目录改动（`9ac586c`）先合入 `main`。
-- 从最新的 `main` 开分支，一个阶段一个分支：`feat/codex-task-ui-parity`、`feat/codex-task-input-parity`。按 AGENTS.md "Working safely"，并行工作要用独立的 worktree，新 worktree 先执行 `npm ci`。
+- 各实现分支以包含上述行为的最新 `main` 为基线。阶段 1 合入后，2A 和 2B 可分别提交；2A 只依赖中断验证 V5。并行编辑遵守仓库的独立 worktree 约定。
 
-### 阶段 1：纯前端统一（PR 1）
+### 阶段 1：共享对话界面与旧会话续发回归
 
-改动：设计决定 1–9。
+改动：设计决定 1–9，含 Codex 工具消息的生命周期映射。本阶段只开放纯文本发送。
 
 验收：
 
 - Codex 详情页和 Claude 会话的对话视图使用同一个输入框组件、同一个消息列表组件和同一个卡片外壳；在 375 px 宽的手机视口截图对比，内外边距、圆角、字号、按钮形态一致。
-- Codex 的工具调用折叠成组；离开底部时出现"回到底部"按钮；加载更早消息时阅读位置不跳。
-- 批准和提问卡片的答复内容与改动前一致（已有服务端测试不需要修改）。
+- 把两条运行中命令经 Codex 映射后送入实际分组函数，两条都应单独显示；完成一条、第二条失败时仍分别显示，两条均成功且无图才折叠。实时与历史各测一次。上翻加载时保持阅读位置，可返回底部。
+- 批准和提问卡片的答复内容与改动前一致，并通过现有审批回归用例。
 - Claude 的发送内容逐字节不变：`composePromptMessage` 的已有测试通过，`skillMode: 'text'` 走原来的路径。
-- 发送失败（409、503、`draftTarget` 不一致）时草稿保留，显示具体原因。
-- 已保存任务可以输入，首次发送后状态正常切换。
+- 在 A 轮开始编辑，另一端开启 B 或连接 token 更新，首次提交发出零次写请求，草稿保留，复核后可显式发送。覆盖清空、恢复草稿及服务端 409、503。
+- 真实纯文本续聊回归：从列表打开 `notLoaded` 会话，浏览后仍保持卸载，从页面直接发送，核对新轮完成且前后 `threadId` 相同。模拟后台补测两类结果：无历史时显式传 `null` 可启动第一轮；缺失 `lastStoredTurnId`、旧轮次 ID 或过期 token 均返回 409，后台收到零次 `turn/start` 和 `turn/steer`。
 
-### 阶段 2：技能、图片、中断（PR 2）
+### 阶段 2A：独立交付停止当前轮次
 
-改动：设计决定 10–16，先完成 V1 和 V3–V6。
+实现设计决定 12、16 及对应请求类型。以下为本阶段验收条件，V5 随中断功能独立验证。
 
-验收：
+- 手机首次点停止后取消，后台收到零次中断；确认时仍为原连接和 A 轮，只向 A 发一次中断，并观察到该轮最终状态。
+- 在确认框打开期间分别模拟 A 结束后 B 开始、连接重建、进入 WAIT、出现审批请求。确认框失效，B 收到零次中断；重放过期确认请求应得 409。已卸载任务的中断请求也应得 409，线程保持卸载。
+- 同一连接并发发送与中断只允许一项进入；在另一客户端推进轮次的场景独立验证目标绑定。
 
-- 技能接口的响应不包含任何路径；不在 `enabled` 中的技能不出现。
-- 发送未知技能名返回 400，daemon 不收到任何 `turn/*` 调用。
-- 无效图片在任何 daemon 调用和磁盘写入之前就返回 400。
-- 有效图片写入上传根目录下以 `codex/<threadId>` 哈希命名的子目录，文件权限 0600，作为 `localImage` 发出（若 V3 不成立则按回退方案）。
-- 中断时 turn id 不符、token 过期或任务是已保存状态，都返回 409，且不调用 `turn/interrupt`。
-- 中断和发送不能同时进行。
-- README 更新：接口表、规则（技能在服务端按名字解析、路径不出服务端；图片的校验与存放；中断绑定 turn id）和兼容性说明。
+### 阶段 2B：技能与图片输入
+
+实现设计决定 2、4、5、10、11、13–15 中的丰富输入部分。以下为本阶段验收条件，技能对应 V1、V6，图片对应 V3、V4。
+
+- **旧会话续发。** 从已卸载的会话分别发送纯文本、仅技能、仅图片以及技能加图片。打开和读取技能列表后仍为 `notLoaded`；有效发送恢复原线程并新增一轮，核对相同 `threadId`、不同 turn ID 与实际回复。在另一端先完成新一轮并再次卸载的场景，旧快照得到 409，原草稿保留。
+- **草稿目标。** 用户的首个动作分别为选技能和贴图片，随后电脑端开始新轮次。手机首次提交不发送，正文、已选技能和图片均保留；图片准备期间发生轮次变化也应覆盖。
+- **技能身份与效果。** 设置两个同名且可区分效果的技能，逐项选择后验证实际使用所选来源。列表不暴露路径；禁用、删除和未知选择返回明确错误，后台无 turn 调用。仅选技能即可发送，带正文时引用不重复；V1 的新轮与运行中补充两条路径均要有执行证据。
+- **图片传输与清理。** 有效图片走 V3 通过的传输路径。走暂存路径时核对目录 0700、文件 0600；V4 核对删除源文件后在原线程读出标记。写入或传输失败时记录结果，明确未提交的临时文件应清理。
+- **图片边界。** 非法格式、超单图限制、超过四张均在校验阶段拒绝，无 daemon 调用或文件写入。分别测试编码后完整请求略低于和超过 25 MiB；用两张各 10 MiB 的 GIF 验证页面能在发送前提示总量超限，直接提交超限请求得到 HTTP 413，草稿和附件保留。
+- 更新模块 README，记录新接口、技能标识、图片传输及清理规则，以及真实验证通过的 Codex 版本和路径。
 
 ## 测试
 
-先运行直接覆盖改动的最小测试（本仓库的 `npx` 是 pnpm 包装，请直接用本地 `tsx`）：
+先运行直接覆盖改动的基线测试：
 
 ```sh
-node_modules/.bin/tsx --test server/tests/codex-task-takeover.test.ts
-node_modules/.bin/tsx --test src/utils/composerInput.test.ts
+node_modules/.bin/tsx --test server/tests/codex-task-takeover.test.ts src/utils/composerInput.test.ts src/utils/groupTranscriptTurns.test.ts
 ```
 
-提交前运行完整检查：`npm run verify`。
-
-需要新增的测试：
-
-- **服务端**（在 `server/tests/codex-task-takeover.test.ts` 的假 daemon 上扩展，补上 `skills/list`、`turn/interrupt` 的模拟）：
-  - 技能接口：去掉路径和未启用的技能；scope 映射正确；token 过期返回 409。
-  - 发送：未知技能返回 400 且没有 turn 调用；技能项使用服务端查到的路径；图片校验失败时没有 daemon 调用、没有写文件；图片写入临时上传目录且权限为 0600；已保存任务带技能和图片发送时，先 resume 再 `turn/start`，且 `input` 内容完整；运行中任务走 `turn/steer` 且 `expectedTurnId` 一致。
-  - 中断：turn id 不符、token 过期、已保存任务都返回 409，且没有 `turn/interrupt` 调用；正常情况只用页面看到的 turn id 中断一次；与发送互斥。
-  - 测试不能写到真实的 `HOME` 或 `~/.dodomux`；上传根目录用临时目录。
-- **前端纯函数**（`node:test`）：`detectSkillQuery` 支持 `$` 前缀；`structured` 模式下正文不拼技能；`text` 模式下结果与原来一致；错误码到 i18n 键的映射。
+- **模拟后台**：扩展接管测试，记录被调用的 thread ID、turn ID 和调用次数。覆盖已卸载续发、连接换代、历史轮次变化、选择标识失效、图片拒收和中断竞争。图片总量的 413 测试需经过真实 JSON 解析中间件。数据库、上传目录和需要的 HOME 均使用隔离目录。
+- **前端交互**：通过实际共享输入框触发首个编辑动作，控制轮询更新，再点击发送或确认停止。断言发出的请求、草稿内容和确认框状态。纯函数测试补充触发前缀、技能去重、工具分组、请求大小与错误提示映射。
+- **真实会话**：按各阶段验收核对同一线程的前后轮次、技能可观察结果、图片标记和停止终态；与模拟测试证据分别记录。各实现 PR 提交前运行 `npm run verify`。
 
 ## 范围之外
 
