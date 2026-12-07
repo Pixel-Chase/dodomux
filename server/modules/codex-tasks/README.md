@@ -18,7 +18,10 @@ nothing here discovers, binds or controls a pane. Pane sessions stay in
   Group by the daemon's project assignment, falling back to the full working directory.
   Reading a saved thread leaves it unloaded. Sending from that view revalidates its
   catalog membership, resumes the selected thread ID and checks its live state
-  before starting a turn. A changed active turn requires a fresh decision.
+  before starting a turn. A draft binds to the attachment, active turn and latest
+  stored turn at its first edit. The phone checks all three again on submit,
+  including when another client completed an entire turn between polls.
+  A restored draft or changed target requires a separate explicit send.
 - Every write names the attachment token it was shown with. A reconnect mints a
   new token, so a stale screen gets `409` instead of acting on a new connection.
 - Input to a running turn goes through `turn/steer` with the turn id the phone
@@ -29,6 +32,29 @@ nothing here discovers, binds or controls a pane. Pane sessions stay in
 - A request this module cannot render is `unsupported` and is left for the
   client that can; it is never answered with a guess.
 - Thread paths, the socket path and message bodies do not go to logs.
+
+### 技能和图片
+
+`GET /api/dodo/codex-tasks/:id/skills?attachment=…` 按当前任务的工作目录列出启用技能，
+返回选择标识、名称、说明、作用域和触发符。已卸载的任务在浏览和列举技能后保持卸载。
+同名来源使用不同标识。发送前，服务端强制刷新技能目录、核对标识，再取出选定来源的路径。
+
+`POST /api/dodo/codex-tasks/:id/messages` 接受正文及可选的 `skillIds`、`images`。
+支持只选技能或只发图片。每次最多 8 个技能、4 张图片，每张图片最多 10 MiB。
+手机按完整 JSON 的 UTF-8 字节数预检 25 MiB 上限。技能目录加载失败时单独提示，输入框仍可编辑正文和图片。
+草稿在首次选技能或开始读取图片时即绑定轮次，校验失败时保留正文和附件。
+
+图片沿用 Claude 的栅格图片校验及 24 小时暂存清理，暂存目录权限为 0700，文件为 0600。
+发送边界会再次核对目标。明确未提交的暂存图片会删除；请求发出后连接中断时，保留至常规清理。
+手机历史显示图片数量和技能名称。
+
+### 停止当前轮次
+
+手机首次点停止时固定线程、连接和轮次。用户确认后，手机调用
+`POST /api/dodo/codex-tasks/:id/interrupt`，提交 `attachment` 和 `expectedTurnId`。
+服务端在当前连接重新读取运行状态和最近轮次，仅在已加载、RUN、该轮仍在进行且没有待处理请求时调用
+`turn/interrupt`。校验期间收到状态变化也返回 409。中断和发送共用同一连接的操作锁。
+请求受理后，页面等待后台报告该轮进入 `interrupted` 才显示已停止。
 
 ## Notifications
 
@@ -49,6 +75,20 @@ names used here were checked against the schema exported by Codex CLI `0.174.0`
 (`codex app-server generate-json-schema --experimental`). Check them again after
 a Codex upgrade. A missing socket or a failed handshake is reported as offline
 and does not affect pane sessions.
+
+Codex CLI `0.174.0` 的导出 schema 声明 `turn/interrupt` 接受 `threadId` 和 `turnId`。
+已用真实后台和手机视口验证，取消产生零次中断，确认产生一次中断，目标轮最终为 `interrupted`。
+另一端换轮后，重放旧确认返回 409，新轮正常完成。
+
+Codex CLI `0.174.0` 已用一次性真实线程验证以下行为：
+
+- `turn/start` 使用正文中的 `$name` 和结构化 `skill` 项。对 `turn/steer`，仅发送同名引用与结构化项时，
+  后台虽保存所选路径，模型仍可能询问使用哪个来源。运行中追加改用服务端生成的带来源链接的引用和结构化项。
+  两个同名技能分别返回了各自的校验词；手机端在发送及展示用户消息时只使用公开标识和名称。
+- `turn/start` 和 `turn/steer` 的 `localImage` 均通过图形内容识别。删除源文件和暂存副本、
+  确认线程卸载后，从手机在原线程续发仍能读出此前未在文本中出现的图中标记。
+- 对缺失目录，`skills/list` 仍可能返回全局技能且没有错误。服务端单独检查任务目录，
+  用 422 区分目录不可用，后台连接断开返回 503。
 
 Not verified against a live daemon: whether a running turn continues, and its
 pending requests stay answerable, after the last subscriber disconnects (the

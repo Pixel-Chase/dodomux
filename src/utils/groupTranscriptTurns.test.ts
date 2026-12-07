@@ -42,6 +42,8 @@ test('groupTranscriptTurns collapses 2+ consecutive succeeded image-free tool tu
       toolName: 'view_image',
       toolImages: [{ index: 0, mediaType: 'image/png', bytes: 1024 }],
     }),
+    makeToolTurn('t9', { imageCount: 1 }),
+    makeToolTurn('t10'),
   ];
 
   const grouped = groupTranscriptTurns(turns);
@@ -51,6 +53,6 @@ test('groupTranscriptTurns collapses 2+ consecutive succeeded image-free tool tu
         ? `group:${entry.turns.map((t) => t.id).join(',')}`
         : `turn:${entry.turn.id}`,
     ),
-    ['turn:u1', 'group:t1,t2,t3', 'turn:t4', 'turn:t5', 'turn:t6', 'turn:t7', 'turn:t8'],
+    ['turn:u1', 'group:t1,t2,t3', 'turn:t4', 'turn:t5', 'turn:t6', 'turn:t7', 'turn:t8', 'turn:t9', 'turn:t10'],
   );
 });

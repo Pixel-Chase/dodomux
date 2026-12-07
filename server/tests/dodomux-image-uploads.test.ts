@@ -42,6 +42,19 @@ test('validateIncomingImages checks raster magic bytes and enforces the 4-image 
   );
 });
 
+test('persistValidatedImages removes both finished and partial files after a write fails', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'dodomux-uploads-test-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const [image] = validateIncomingImages([{ mediaType: 'image/png', data: ONE_PIXEL_PNG }]);
+  const broken = {
+    ...image!,
+    get bytes(): Buffer { throw new Error('simulated write failure'); },
+  };
+  await assert.rejects(persistValidatedImages('codex/test', [image!, broken], root), /simulated write failure/);
+  const [bucket] = await fs.readdir(root);
+  assert.deepEqual(await fs.readdir(path.join(root, bucket!)), []);
+});
+
 test('persistValidatedImages writes 0600 files inside 0700 buckets, and readUserTurnImage reads only inline data', async (t) => {
   const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dodomux-uploads-test-'));
   t.after(async () => {

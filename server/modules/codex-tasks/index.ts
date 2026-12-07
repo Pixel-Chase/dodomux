@@ -1,11 +1,15 @@
 import { randomUUID } from 'node:crypto';
+import { rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
+import { defaultDodoUploadRoot, persistValidatedImages, validateIncomingImages, type ValidatedUploadImage } from '@/modules/dodo/index.js';
 import { AppError } from '@/shared/utils.js';
 
 import {
   isCodexThreadId,
+  MAX_TASK_SKILLS,
+  type TaskSendRequest,
   type CodexTask,
   type CodexCatalogPage,
   type TaskDetail,
@@ -16,7 +20,9 @@ import {
 
 import { CodexConnection, offline, stale, type Packet } from './connection.js';
 import { taskMessage, taskPrompt, taskResponse, taskSummary } from './presentation.js';
+import { listSkillEntries, resolveSkills, skillText } from './skills.js';
 
+type MessageInput = { text: string; skillIds: string[]; images: ValidatedUploadImage[] };
 type Fields = Record<string, unknown>;
 type Entry = { turnId: string; item: Fields; startedAtMs?: number };
 type Pending = { id: number | string; prompt: TaskPrompt; finish?: (err?: Error) => void };
@@ -82,12 +88,15 @@ class Attachment {
   private completed = new Set<string>();
   private legacyHistory = false;
   private stored = false;
-  private sending?: Promise<void>;
+  private mutation?: Promise<void>;
+  private interruptRequestedFor?: string;
+  private interruptRevision = 0;
   private timer: NodeJS.Timeout | undefined;
 
   constructor(
     socket: string,
     readonly id: string,
+    private readonly uploadRoot: string,
     onClose: () => void,
   ) {
     this.connection = new CodexConnection(
@@ -146,12 +155,39 @@ class Attachment {
     return task;
   }
 
-  send(text: string, expectedTurnId: unknown, expectedLastTurnId: unknown) {
-    if (this.sending) throw stale();
-    this.sending = this.sendMessage(text, expectedTurnId, expectedLastTurnId).finally(() => {
-      this.sending = undefined;
+  async skills() {
+    const token = this.token;
+    const task = await this.currentTask();
+    const entries = await listSkillEntries(this.connection, task.cwd, this.id, false);
+    if (token !== this.token) throw stale();
+    return { skills: entries.map(e => e.choice) };
+  }
+
+  send(input: MessageInput, expectedTurnId: unknown, expectedLastTurnId: unknown) {
+    return this.mutate(() => this.sendMessage(input, expectedTurnId, expectedLastTurnId));
+  }
+
+  private mutate(action: () => Promise<void>) {
+    if (this.mutation) throw stale();
+    this.mutation = action().finally(() => {
+      this.mutation = undefined;
     });
-    return this.sending;
+    return this.mutation;
+  }
+
+  interrupt(expectedTurnId: unknown) {
+    return this.mutate(async () => {
+      if (typeof expectedTurnId !== 'string' || !expectedTurnId || this.stored ||
+          this.pending.size || this.interruptRequestedFor === expectedTurnId) throw stale();
+      const revision = this.interruptRevision;
+      if ((await this.currentTask()).status !== 'RUN') throw stale();
+      const latest = await this.latestTurn();
+      // Status, turn or approval notifications received during the reads invalidate that observation.
+      if (revision !== this.interruptRevision || this.pending.size ||
+          latest?.status !== 'inProgress' || latest.id !== expectedTurnId) throw stale();
+      await this.connection.call('turn/interrupt', { threadId: this.id, turnId: expectedTurnId });
+      this.interruptRequestedFor = expectedTurnId;
+    });
   }
 
   private async latestTurn() {
@@ -161,22 +197,60 @@ class Attachment {
     return turns.data[0];
   }
 
-  private async sendMessage(text: string, expectedTurnId: unknown, expectedLastTurnId: unknown) {
-    let task = await this.currentTask();
-    if (this.stored) {
-      if (expectedTurnId !== null || expectedLastTurnId === undefined) throw stale();
-      await this.subscribe();
-      task = await this.currentTask();
-      // Another client may have run a whole turn since the phone read this conversation.
-      if (task.status !== 'READY' || ((await this.latestTurn())?.id ?? null) !== expectedLastTurnId) throw stale();
+  private async checkTarget(task: CodexTask, expectedTurnId: unknown, lastStored: unknown) {
+    if (task.status === 'READY' && expectedTurnId === null) {
+      if (this.stored && lastStored === undefined) throw stale();
+      if (lastStored !== undefined && ((await this.latestTurn())?.id ?? null) !== lastStored) throw stale();
+      return;
     }
-    const params = { threadId: this.id, input: [{ type: 'text', text }] };
-    if (task.status === 'RUN' || task.status === 'WAIT') {
-      if (typeof expectedTurnId !== 'string' || !expectedTurnId) throw stale();
-      await this.connection.call('turn/steer', { ...params, expectedTurnId });
-    } else {
-      if (task.status !== 'READY' || expectedTurnId !== null) throw stale();
-      await this.connection.call('turn/start', params);
+    if (this.stored || (task.status !== 'RUN' && task.status !== 'WAIT') || typeof expectedTurnId !== 'string') throw stale();
+    const turn = await this.latestTurn();
+    if (turn?.id !== expectedTurnId || turn.status !== 'inProgress') throw stale();
+  }
+
+  private async sendMessage(message: MessageInput, expectedTurnId: unknown, lastStored: unknown) {
+    const task = await this.currentTask();
+    await this.checkTarget(task, expectedTurnId, lastStored);
+    const skills = message.skillIds.length
+      ? resolveSkills(await listSkillEntries(this.connection, task.cwd, this.id, true), message.skillIds)
+      : [];
+    const text = skillText(message.text, skills, typeof expectedTurnId === 'string');
+    let paths: string[] = [];
+    let dispatched = false;
+    try {
+      if (message.images.length) {
+        try {
+          paths = await persistValidatedImages('codex/' + this.id, message.images, this.uploadRoot);
+        } catch {
+          throw new AppError('Could not stage images.', { statusCode: 500, code: 'IMAGE_UPLOAD_FAILED' });
+        }
+      }
+      if (skills.length || paths.length) {
+        const current = await this.currentTask();
+        if (current.cwd !== task.cwd) throw stale();
+        await this.checkTarget(current, expectedTurnId, lastStored);
+      }
+      if (this.stored) {
+        await this.subscribe();
+        const resumed = await this.currentTask();
+        if (resumed.cwd !== task.cwd) throw stale();
+        await this.checkTarget(resumed, expectedTurnId, lastStored);
+      }
+      const input = [
+        ...(text.trim() ? [{ type: 'text', text }] : []),
+        ...paths.map(path => ({ type: 'localImage', path })),
+        ...skills,
+      ];
+      const params = { threadId: this.id, input };
+      dispatched = true;
+      if (expectedTurnId === null) await this.connection.call('turn/start', params);
+      else await this.connection.call('turn/steer', { ...params, expectedTurnId });
+    } catch (error) {
+      // A disconnect after dispatch may hide a successful submission. Leave those files to TTL cleanup.
+      if (!dispatched || (error instanceof AppError && ['CODEX_STALE', 'CODEX_UNSUPPORTED'].includes(error.code))) {
+        await Promise.all(paths.map(path => rm(path, { force: true }).catch(() => {})));
+      }
+      throw error;
     }
   }
 
@@ -191,11 +265,15 @@ class Attachment {
     if (!p || p.threadId !== this.id) return;
     if (packet.method === 'thread/closed' || packet.method === 'thread/archived') {
       this.connection.close();
+    } else if (packet.method === 'thread/status/changed' || packet.method === 'turn/started' ||
+               packet.method === 'turn/completed') {
+      this.interruptRevision++;
     } else if (packet.method === 'serverRequest/resolved') {
       const id = p.requestId as number | string;
       this.pending.get(id)?.finish?.();
       this.pending.delete(id);
     } else if (packet.id !== undefined && packet.method && !this.pending.has(packet.id)) {
+      this.interruptRevision++;
       this.pending.set(packet.id, { id: packet.id, prompt: taskPrompt(randomUUID(), packet.method, p) });
     } else if ((packet.method === 'item/started' || packet.method === 'item/completed') && p.item) {
       const item = p.item as Fields;
@@ -255,9 +333,14 @@ class Attachment {
       for (const [id, message] of this.live) {
         // The persisted copy can still be streaming. Only discard an overlay once it caught up.
         const saved = tail.get(id);
-        if (
+        if (saved?.toolResult && !message.toolResult) {
+          this.live.delete(id);
+          this.completed.delete(id);
+        } else if (
           saved &&
           saved.content.length >= message.content.length &&
+          saved.imageCount === message.imageCount &&
+          saved.toolResult?.isError === message.toolResult?.isError &&
           saved.toolResult?.content === message.toolResult?.content
         ) {
           if (this.completed.delete(id)) this.live.delete(id);
@@ -275,19 +358,21 @@ class Attachment {
   }
 
   async detail(): Promise<TaskDetail> {
-    await this.sending?.catch(() => {});
+    await this.mutation?.catch(() => {});
     const token = this.token;
     const task = await this.currentTask();
     const [page, latest] = await Promise.all([
       this.page(null),
-      task.unloaded || task.status === 'RUN' || task.status === 'WAIT' ? this.latestTurn() : undefined,
+      this.latestTurn(),
     ]);
     if (token !== this.token) throw stale();
     return {
       ...page,
       task,
-      activeTurnId: latest?.status === 'inProgress' && !task.unloaded ? latest.id : null,
-      lastStoredTurnId: task.unloaded ? latest?.id ?? null : undefined,
+      activeTurnId: latest?.status === 'inProgress' && (task.status === 'RUN' || task.status === 'WAIT') ? latest.id : null,
+      lastStoredTurnId: latest?.id ?? null,
+      interruption: latest?.status === 'interrupted' ? 'interrupted' :
+        latest?.status === 'inProgress' && latest.id === this.interruptRequestedFor ? 'requested' : null,
       attachment: this.token,
       prompts: [...this.pending.values()].map((p) => p.prompt),
     };
@@ -328,6 +413,7 @@ export class CodexTasks {
       'app-server-control',
       'app-server-control.sock',
     ),
+    private readonly uploadRoot = defaultDodoUploadRoot(),
   ) {}
 
   list() {
@@ -384,7 +470,7 @@ export class CodexTasks {
   private async open(id: string) {
     let view = this.attachments.get(id);
     if (!view) {
-      view = new Attachment(this.socket, id, () => {
+      view = new Attachment(this.socket, id, this.uploadRoot, () => {
         if (this.attachments.get(id) === view) this.attachments.delete(id);
       });
       this.attachments.set(id, view);
@@ -410,9 +496,22 @@ export class CodexTasks {
   answer(id: string, attachment: unknown, prompt: string, answer: unknown) {
     return this.selected(id, attachment).answer(prompt, answer);
   }
-  async send(id: string, attachment: unknown, text: unknown, expectedTurnId: unknown, expectedLastTurnId: unknown) {
-    if (typeof text !== 'string' || !text.trim() || text.length > 16000) throw badInput();
-    await this.selected(id, attachment).send(text, expectedTurnId, expectedLastTurnId);
+  interrupt(id: string, attachment: unknown, expectedTurnId: unknown) {
+    return this.selected(id, attachment).interrupt(expectedTurnId);
+  }
+
+  skills(id: string, token: unknown) {
+    return this.selected(id, token).skills();
+  }
+
+  async send(id: string, body: TaskSendRequest) {
+    const { attachment, expectedTurnId, lastStoredTurnId, text = '', skillIds = [] } = body ?? {};
+    if (typeof text !== 'string' || text.length > 16000 || !Array.isArray(skillIds) ||
+        skillIds.length > MAX_TASK_SKILLS || skillIds.some(id => typeof id !== 'string' || !id || id.length > 128)) throw badInput();
+    const images = validateIncomingImages(body?.images);
+    if (!text.trim() && !images.length && !skillIds.length) throw badInput();
+    const message = { text, images, skillIds: [...new Set(skillIds)] };
+    await this.selected(id, attachment).send(message, expectedTurnId, lastStoredTurnId);
   }
 
   close() {

@@ -17,6 +17,26 @@ export type CodexCatalogPage = {
   nextCursor: string | null;
 };
 
+export const MAX_TASK_SKILLS = 8;
+export const MAX_TASK_REQUEST_BYTES = 25 * 1024 * 1024;
+
+export type TaskSkill = {
+  id: string;
+  name: string;
+  description: string;
+  scope: 'project' | 'user' | 'builtin';
+  trigger: '$';
+};
+
+export type TaskSendRequest = {
+  attachment: string;
+  expectedTurnId: string | null;
+  lastStoredTurnId?: string | null;
+  text: string;
+  skillIds?: string[];
+  images?: { mediaType: string; data: string }[];
+};
+
 export type TaskMessage = {
   id: string;
   role: 'assistant' | 'user' | 'tool';
@@ -45,10 +65,17 @@ export type TaskPrompt = { token: string } & (
   | { kind: 'unsupported' }
 );
 export type TaskPage = { messages: TaskMessage[]; nextCursor: string | null };
+export type TaskInterruptRequest = {
+  attachment: string;
+  expectedTurnId: string;
+};
+
 export type TaskDetail = TaskPage & {
   task: CodexTask;
   prompts: TaskPrompt[];
   attachment: string;
   activeTurnId: string | null;
-  lastStoredTurnId?: string | null;
+  lastStoredTurnId: string | null;
+  /** Status for lastStoredTurnId. Only the daemon's terminal state confirms an interruption. */
+  interruption: 'requested' | 'interrupted' | null;
 };

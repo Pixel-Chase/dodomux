@@ -3,20 +3,22 @@ import React, { useState } from 'react';
 import { AppHeader, BackButton } from '../components/AppHeader';
 import { ConversationPane } from '../components/ConversationPane';
 import { MaterialIcon } from '../components/MaterialIcon';
+import { ConversationStatusDot } from '../components/ConversationStatusDot';
 import { ProviderIcon } from '../components/ProviderIcon';
 import { TerminalPane, type RawTerminalInput, type TerminalHeaderMeta } from '../components/TerminalPane';
 import type { SessionWatchEntry } from '../hooks/useSessionNotificationWatch';
 import { useVisualViewportHeight } from '../hooks/useVisualViewportHeight';
 import { useI18n } from '../i18n/useI18n';
-import type { DodoSession, DodoSkillItem, RawTerminalKey, SendTurnInput, SessionStatus, TranscriptTurn } from '../types/dodo';
+import type { DodoSession, DodoSkillItem, RawTerminalKey, SendTurnInput, TranscriptTurn } from '../types/dodo';
 import { paneView, type SessionView } from '../utils/appRoute';
+import { discoveryNoticeMessageKey, type DiscoveryNotice } from '../utils/discoveryHealth';
 
 type SessionScreenProps = {
   /** The session being shown; null when it is not in the list (ended, or a stale link). */
   session: DodoSession | null;
   /** The first session list has arrived; before that a missing session is not yet "gone". */
   sessionsLoaded: boolean;
-  discoveryUnknown: boolean;
+  discoveryNotice: DiscoveryNotice;
   /** `replaced`: the pane now runs another agent process than the one the user opened. */
   selection: 'none' | 'current' | 'replaced';
   lineageSafe: boolean;
@@ -54,13 +56,6 @@ const TONE_STYLES: Record<TerminalHeaderMeta['tone'], { dot: string; text: strin
   info: { dot: 'bg-cyan-signal', text: 'text-cyan-signal' },
   pending: { dot: 'bg-pending', text: 'text-pending' },
   danger: { dot: 'bg-danger', text: 'text-danger' },
-};
-
-const SESSION_STATUS_DOT: Record<SessionStatus, string> = {
-  RUN: 'animate-pulse bg-success',
-  READY: 'bg-muted/65',
-  WAIT: 'animate-pulse bg-pending',
-  ERROR: 'bg-danger',
 };
 
 const BellSvg: React.FC<{ muted: boolean }> = ({ muted }) => (
@@ -123,12 +118,7 @@ export const SessionScreen: React.FC<SessionScreenProps> = (props) => {
               <div className="min-w-0">
                 <div className="flex min-w-0 items-center gap-1.5">
                   {!inTerminal && (
-                    <span
-                      role="img"
-                      aria-label={t(`status.${session.status}`)}
-                      title={t(`status.${session.status}`)}
-                      className={`size-2 shrink-0 rounded-full ${SESSION_STATUS_DOT[session.status]}`}
-                    />
+                    <ConversationStatusDot status={session.status} />
                   )}
                   <h1 className="truncate font-display text-body-md leading-tight font-bold text-ink">
                     {session.title}
@@ -246,18 +236,18 @@ export const SessionScreen: React.FC<SessionScreenProps> = (props) => {
     />
   );
 
+  const unknownText = props.discoveryNotice === 'none' ? '' : t(discoveryNoticeMessageKey(props.discoveryNotice));
+
   if (!session) {
     const message = !props.sessionsLoaded
       ? t('common.loading')
-      : props.discoveryUnknown
-        ? t('list.unknown')
-        : t('session.gone');
+      : unknownText || t('session.gone');
     return (
       <div className="flex h-dvh flex-col bg-canvas">
         {header}
         <main className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center gap-4 p-6 text-center text-sm text-muted">
           <p>{message}</p>
-          {props.sessionsLoaded && !props.discoveryUnknown && (
+          {props.sessionsLoaded && props.discoveryNotice === 'none' && (
             <button
               type="button"
               onClick={onBack}
@@ -304,13 +294,13 @@ export const SessionScreen: React.FC<SessionScreenProps> = (props) => {
         </div>
       )}
 
-      {props.discoveryUnknown && (
+      {unknownText && (
         <div
           role="status"
           className={`mx-auto w-full shrink-0 pb-2 ${inTerminal ? 'px-safe pt-2' : 'max-w-md px-5 md:max-w-2xl'}`}
         >
           <div className="rounded-xl border-l-4 border-pending bg-surface px-3.5 py-2 text-xs text-pending">
-            {t('list.unknown')}
+            {unknownText}
           </div>
         </div>
       )}

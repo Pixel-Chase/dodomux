@@ -17,6 +17,7 @@ import type { SessionWatchEntry } from '../hooks/useSessionNotificationWatch';
 import { useI18n } from '../i18n/useI18n';
 import type { DodoSession } from '../types/dodo';
 import { paneView, type SessionView } from '../utils/appRoute';
+import { discoveryNoticeMessageKey, terminalListBody, type DiscoveryNotice } from '../utils/discoveryHealth';
 import { formatRelativeTime } from '../utils/relativeTime';
 import { getSessionList, groupCodexTasks, mergeCodexTasks, type ListSection, type SessionListFilter as Filter } from '../utils/sessionList';
 
@@ -36,7 +37,7 @@ type SessionListScreenProps = {
   sessions: DodoSession[];
   tmuxRuntime: 'host' | 'unavailable';
   /** tmux could not be read: the list shown is the last known one, not a verdict. */
-  discoveryUnknown: boolean;
+  discoveryNotice: DiscoveryNotice;
   connectionState: SocketConnectionState;
   /** A one-off notice such as "session started"; null when there is none. */
   flash: string | null;
@@ -344,7 +345,7 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
   sessionsLoaded,
   sessions,
   tmuxRuntime,
-  discoveryUnknown,
+  discoveryNotice,
   connectionState,
   flash,
   onDismissFlash,
@@ -437,6 +438,13 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
     ? t(tasks?.length ? 'task.emptyFiltered' : 'task.empty')
     : t(sessions.length ? 'list.emptyFiltered' : tmuxRuntime === 'unavailable' ? 'list.emptyNoTmux' : 'list.emptyNone');
   const searchLabel = t(isCodex ? 'task.search' : 'list.search');
+  const listBody = terminalListBody({
+    loaded: sessionsLoaded,
+    notice: discoveryNotice,
+    knownCount: sessions.length,
+    visibleCount: visiblePanes.length,
+  });
+  const unknownText = discoveryNotice === 'none' ? '' : t(discoveryNoticeMessageKey(discoveryNotice));
   const taskConnection = offline ? 'offline' : loading ? 'reconnecting' : 'connected';
 
   const renderPane = (session: DodoSession) => {
@@ -713,9 +721,9 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
             </span>
           </div>
         )}
-        {!isCodex && discoveryUnknown && (
+        {discoveryNotice !== 'none' && listBody !== 'unknown' && (
           <div role="status" className="rounded-2xl border-l-4 border-pending bg-surface px-4 py-3 text-sm text-pending">
-            {t('list.unknown')}
+            {unknownText}
           </div>
         )}
         {flash && (
@@ -766,7 +774,7 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
                       : 'bg-transparent font-medium text-body hover:text-ink'
                   }`}
                 >
-                  {t(`list.filter.${value}`, { count: counts[value] })}
+                  {t(`list.filter.${value}`, { count: listBody === 'unknown' ? '–' : counts[value] })}
                 </button>
               );
             })}
@@ -788,10 +796,25 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
             <ul className="space-y-4">{visiblePanes.map(renderPane)}</ul>
           </section>
         )}
-        {!visiblePanes.length && (
+        {listBody === 'unknown' && (
+          <div className="space-y-4 py-16 text-center" role="status">
+            <MaterialIcon name="warning" size={36} className="text-pending" />
+            <p className="mx-auto max-w-xs text-sm text-pending">{unknownText}</p>
+            <button
+              type="button"
+              onClick={() => void handleManualRefreshClick()}
+              disabled={refreshing}
+              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-surface px-4 text-sm font-semibold text-ink transition-all hover:bg-soft active:scale-95 disabled:opacity-60"
+            >
+              <MaterialIcon name="refresh" size={16} className={refreshing ? 'animate-spin' : ''} />
+              <span>{t('list.retryNow')}</span>
+            </button>
+          </div>
+        )}
+        {(listBody === 'loading' || listBody === 'empty') && (
           <div className="space-y-2 py-16 text-center" role="status">
             <MaterialIcon name="terminal" size={36} className="text-muted" />
-            <p className="text-sm text-muted">{loading ? t('common.loading') : emptyText}</p>
+            <p className="text-sm text-muted">{listBody === 'loading' ? t('common.loading') : emptyText}</p>
           </div>
         )}
       </main>

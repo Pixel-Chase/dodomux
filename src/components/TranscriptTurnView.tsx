@@ -148,6 +148,7 @@ const ToolTurn: React.FC<{ turn: TranscriptTurn; sessionId?: string }> = ({ turn
           className={`shrink-0 text-muted transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
         />
       </button>
+      {!sessionId && !!turn.imageCount && <ImageCount count={turn.imageCount} />}
       {sessionId && turn.toolId && turn.toolImages && turn.toolImages.length > 0 && (
         <ToolImages sessionId={sessionId} toolId={turn.toolId} images={turn.toolImages} />
       )}

@@ -65,7 +65,14 @@ export function validateIncomingImages(raw: unknown): ValidatedUploadImage[] {
         statusCode: 400,
       });
     }
-    const decoded = decodeToolImage({ mediaType, data });
+    // Buffer.from tolerates non-base64 characters and silently discards trailing
+    // garbage. Reject those payloads before staging bytes for either agent.
+    const compact = data.replace(/\s+/g, '');
+    if (compact.length > 4 * Math.ceil(MAX_SEND_IMAGE_BYTES / 3) || compact.length % 4 === 1 ||
+        (compact.includes('=') && compact.length % 4 !== 0) || !/^[A-Za-z0-9+/]+={0,2}$/.test(compact)) {
+      throw new AppError('Invalid or oversized image data.', { code: 'INVALID_IMAGE_PAYLOAD', statusCode: 400 });
+    }
+    const decoded = decodeToolImage({ mediaType, data: compact });
     if (!decoded || decoded.bytes.length === 0 || decoded.bytes.length > MAX_SEND_IMAGE_BYTES) {
       throw new AppError('Unsupported, corrupted, or oversized raster image.', {
         code: 'INVALID_IMAGE_PAYLOAD',
@@ -158,11 +165,20 @@ export async function persistValidatedImages(
 
   const now = Date.now();
   const writtenPaths: string[] = [];
-  for (const image of images) {
-    const fileName = `${now}-${randomUUID()}.${image.extension}`;
-    const filePath = path.join(bucketDir, fileName);
-    await fs.writeFile(filePath, image.bytes, { mode: 0o600 });
-    writtenPaths.push(filePath);
+  try {
+    for (const image of images) {
+      const filePath = path.join(bucketDir, `${now}-${randomUUID()}.${image.extension}`);
+      const file = await fs.open(filePath, 'wx', 0o600);
+      writtenPaths.push(filePath);
+      try {
+        await file.writeFile(image.bytes);
+      } finally {
+        await file.close();
+      }
+    }
+  } catch (error) {
+    await Promise.all(writtenPaths.map(file => fs.rm(file, { force: true })));
+    throw error;
   }
 
   if (now - lastPruneAtMs >= PRUNE_MIN_INTERVAL_MS) {
