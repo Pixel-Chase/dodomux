@@ -88,7 +88,9 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({
       footer={
         <>
           {session.status === 'RUN' && lineageSafe && !session.pendingPrompt && (
+            // Keyed by session: a confirmation opened on one pane never stops another.
             <RunningBar
+              key={session.id}
               busy={busyAction}
               stopOptions={
                 onInterruptRun && [
