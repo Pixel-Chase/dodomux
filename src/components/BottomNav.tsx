@@ -11,16 +11,16 @@ export const BottomNav: React.FC<{ active: NavTarget; onNavigate: (target: NavTa
   const { t } = useI18n();
   const items: ReadonlyArray<{ target: NavTarget; label: string; icon: string }> = [
     { target: 'list', label: t('nav.terminals'), icon: 'terminal' },
-    { target: 'codex', label: t('agent.codex'), icon: 'chat' },
+    { target: 'codex', label: t('agent.codex'), icon: 'code_blocks' },
     { target: 'status', label: t('nav.status'), icon: 'monitoring' },
     { target: 'settings', label: t('nav.settings'), icon: 'settings' },
   ];
   return (
     <nav
       aria-label={t('nav.label')}
-      className="pb-safe fixed inset-x-0 bottom-0 z-50 border-t border-line/30 bg-canvas/90 backdrop-blur-md"
+      className="pb-safe fixed inset-x-0 bottom-0 z-50 bg-[#1e293b]/95 shadow-md backdrop-blur-md"
     >
-      <div className="mx-auto grid h-16 max-w-md grid-cols-4 items-center px-2 md:max-w-2xl">
+      <div className="mx-auto grid max-w-md grid-cols-4 items-center gap-1 px-2 py-2 md:max-w-2xl">
         {items.map(({ target, label, icon }) => {
           const isActive = target === active;
           return (
@@ -29,12 +29,14 @@ export const BottomNav: React.FC<{ active: NavTarget; onNavigate: (target: NavTa
               type="button"
               aria-current={isActive ? 'page' : undefined}
               onClick={() => onNavigate(target)}
-              className={`flex min-h-11 flex-col items-center justify-center gap-1 rounded-xl px-1 py-1.5 transition-colors ${
-                isActive ? 'font-semibold text-mint' : 'font-medium text-muted hover:text-ink'
+              className={`flex min-h-11 flex-col items-center justify-center rounded-xl px-3 py-1.5 transition-all duration-150 ease-out active:scale-95 ${
+                isActive
+                  ? 'bg-mint-on text-mint-strong'
+                  : 'text-[#94a3b8] hover:bg-[#334155] hover:text-[#f8fafc]'
               }`}
             >
               <MaterialIcon name={icon} size={22} filled={isActive} />
-              <span className="text-[11px]">{label}</span>
+              <span className="mt-0.5 text-xs font-medium">{label}</span>
             </button>
           );
         })}

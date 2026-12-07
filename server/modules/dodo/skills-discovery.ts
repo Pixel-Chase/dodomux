@@ -2,9 +2,9 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-export type DodoSkillProvider = 'claude' | 'codex';
+export type DodoSkillProvider = 'claude';
 export type DodoSkillScope = 'project' | 'user' | 'builtin';
-export type DodoSkillTrigger = '/' | '$';
+export type DodoSkillTrigger = '/';
 
 /**
  * Metadata for one skill or built-in slash command exposed to the mobile UI.
@@ -44,27 +44,6 @@ const CLAUDE_BUILTIN_COMMANDS: readonly DodoSkillItem[] = [
   {
     name: 'init',
     description: 'Analyze the codebase and generate a CLAUDE.md project guide.',
-    scope: 'builtin',
-    trigger: '/',
-  },
-];
-
-const CODEX_BUILTIN_COMMANDS: readonly DodoSkillItem[] = [
-  {
-    name: 'review',
-    description: 'Inspect and review pending working tree or branch changes.',
-    scope: 'builtin',
-    trigger: '/',
-  },
-  {
-    name: 'compact',
-    description: 'Compact the conversation thread to reclaim context budget.',
-    scope: 'builtin',
-    trigger: '/',
-  },
-  {
-    name: 'clear',
-    description: 'Start a clean conversation context in the active session.',
     scope: 'builtin',
     trigger: '/',
   },
@@ -273,12 +252,11 @@ export type DiscoverSessionSkillsOptions = {
   provider: DodoSkillProvider;
   projectPath?: string | null;
   homeDir?: string;
-  codexHomeDir?: string;
 };
 
 /**
  * Discovers project-scoped skills, global user skills, and built-in commands
- * for a verified Claude Code or Codex tmux session.
+ * for a verified Claude Code tmux session.
  *
  * Project directories enforce realpath containment inside `projectPath` so an
  * untrusted repository symlink cannot read metadata outside the workspace.
@@ -287,7 +265,6 @@ export async function discoverSessionSkills(
   options: DiscoverSessionSkillsOptions,
 ): Promise<DodoSkillItem[]> {
   const homeDir = options.homeDir ?? os.homedir();
-  const codexHome = options.codexHomeDir ?? (process.env.CODEX_HOME?.trim() || path.join(homeDir, '.codex'));
 
   const rawProject = options.projectPath?.trim() ?? '';
   const projectRootReal =
@@ -297,73 +274,38 @@ export async function discoverSessionSkills(
 
   const collected: DodoSkillItem[] = [];
 
-  if (options.provider === 'claude') {
-    if (projectRootReal) {
-      collected.push(
-        ...(await scanSkillSubdirs({
-          dirPath: path.join(projectRootReal, '.claude', 'skills'),
-          scope: 'project',
-          trigger: '/',
-          containmentRootReal: projectRootReal,
-        })),
-        ...(await scanFlatCommandMarkdownFiles({
-          dirPath: path.join(projectRootReal, '.claude', 'commands'),
-          scope: 'project',
-          trigger: '/',
-          containmentRootReal: projectRootReal,
-        })),
-      );
-    }
-
+  if (projectRootReal) {
     collected.push(
       ...(await scanSkillSubdirs({
-        dirPath: path.join(homeDir, '.claude', 'skills'),
-        scope: 'user',
+        dirPath: path.join(projectRootReal, '.claude', 'skills'),
+        scope: 'project',
         trigger: '/',
-        containmentRootReal: null,
+        containmentRootReal: projectRootReal,
       })),
       ...(await scanFlatCommandMarkdownFiles({
-        dirPath: path.join(homeDir, '.claude', 'commands'),
-        scope: 'user',
+        dirPath: path.join(projectRootReal, '.claude', 'commands'),
+        scope: 'project',
         trigger: '/',
-        containmentRootReal: null,
+        containmentRootReal: projectRootReal,
       })),
-      ...CLAUDE_BUILTIN_COMMANDS,
-    );
-  } else {
-    if (projectRootReal) {
-      collected.push(
-        ...(await scanSkillSubdirs({
-          dirPath: path.join(projectRootReal, '.agents', 'skills'),
-          scope: 'project',
-          trigger: '$',
-          containmentRootReal: projectRootReal,
-        })),
-        ...(await scanSkillSubdirs({
-          dirPath: path.join(projectRootReal, '.codex', 'skills'),
-          scope: 'project',
-          trigger: '$',
-          containmentRootReal: projectRootReal,
-        })),
-      );
-    }
-
-    collected.push(
-      ...(await scanSkillSubdirs({
-        dirPath: path.join(codexHome, 'skills'),
-        scope: 'user',
-        trigger: '$',
-        containmentRootReal: null,
-      })),
-      ...(await scanSkillSubdirs({
-        dirPath: path.join(homeDir, '.agents', 'skills'),
-        scope: 'user',
-        trigger: '$',
-        containmentRootReal: null,
-      })),
-      ...CODEX_BUILTIN_COMMANDS,
     );
   }
+
+  collected.push(
+    ...(await scanSkillSubdirs({
+      dirPath: path.join(homeDir, '.claude', 'skills'),
+      scope: 'user',
+      trigger: '/',
+      containmentRootReal: null,
+    })),
+    ...(await scanFlatCommandMarkdownFiles({
+      dirPath: path.join(homeDir, '.claude', 'commands'),
+      scope: 'user',
+      trigger: '/',
+      containmentRootReal: null,
+    })),
+    ...CLAUDE_BUILTIN_COMMANDS,
+  );
 
   const deduped: DodoSkillItem[] = [];
   const seen = new Set<string>();

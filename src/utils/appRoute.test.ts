@@ -50,16 +50,13 @@ test('an invalid Codex task link returns to the Codex list', () => {
   assert.deepEqual(parseRoute('/', '#/codex/invalid'), { name: 'codex' });
 });
 
-test('Claude can switch either way and Codex panes default to terminal', () => {
-  const claude = { provider: 'claude', transcript: 'unverified' } as const;
+test('a Claude pane can switch either way and a Codex pane is always a terminal', () => {
+  const claude = { provider: 'claude' } as const;
   assert.deepEqual(paneView(claude), { view: 'conversation', hasConversation: true });
   assert.deepEqual(paneView(claude, 'terminal'), { view: 'terminal', hasConversation: true });
-  const codex = { provider: 'codex', transcript: 'verified', conversationKey: 'bound' } as const;
-  assert.deepEqual(paneView(codex), { view: 'terminal', hasConversation: true });
-  assert.deepEqual(paneView(codex, 'conversation'), { view: 'conversation', hasConversation: true });
-  for (const unbound of [{ ...codex, transcript: 'unverified' as const }, { ...codex, conversationKey: null }]) {
-    assert.deepEqual(paneView(unbound, 'conversation'), { view: 'terminal', hasConversation: false });
-  }
+  const codex = { provider: 'codex' } as const;
+  assert.deepEqual(paneView(codex), { view: 'terminal', hasConversation: false });
+  assert.deepEqual(paneView(codex, 'conversation'), { view: 'terminal', hasConversation: false });
 });
 
 test('the status page lives in the hash', () => {

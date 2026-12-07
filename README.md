@@ -2,7 +2,7 @@
 
 **DodoMux** 是基于 [devswha/chatmux](https://github.com/devswha/chatmux) 定制的手机接管工具。你可以在手机上接手办公机或 WSL 上运行的 Codex 共享任务，以及 tmux 中的 Claude Code 和 Codex 会话。
 
-「终端」列出 tmux 中的 Claude Code 和 Codex 窗格。打开 Claude 窗格后，可以用右上角按钮在对话与原始终端之间切换。Codex 窗格默认打开原始终端。左上角返回窗格列表。
+「终端」列出 tmux 中的 Claude Code 和 Codex 窗格。打开 Claude 窗格后，可以用右上角按钮在对话与原始终端之间切换。Codex 窗格只提供原始终端，对话、审批和通知都在「Codex」里按任务处理。左上角返回窗格列表。
 
 「Codex」列出同一共享后台已加载的任务，包括没有 tmux 窗格的任务。选择任务后可以查看对话、回答审批或问题，并继续发指令。返回会回到 Codex 任务列表。同一目录中的多项任务按各自的 thread ID 区分。DodoMux 通过当前服务用户的 Codex 控制 socket 连接已有后台（跟随 `CODEX_HOME`，已验证 Codex 0.174.0）。停止或升级 DodoMux 时，任务仍由 Codex 管理。
 
@@ -49,9 +49,9 @@ dodo pair
 4. **单机精简与纯移动端触控体验**：
    - 剥离内置自更新器（`updater`）与多机联邦模块（`Fleet`），升级由 `install.sh` 完成。
    - 移动端抽屉式会话切换（`RUN` / `WAIT` / `READY` / `ERROR`）+ `Conversation` / `Terminal` 双标签秒切。
-   - **对话视图**：把 tmux 里的会话按 transcript 还原为手机可读的对话：Markdown 回复、折叠的思考过程、每个工具调用一张卡片（摘要、结果、错误；Claude / Codex 读取的图片直接显示在卡片上），实时推送更新、向上翻页加载历史。只展示经进程身份验证过的 transcript，无法确认归属时宁可不显示。
-   - **审批与提问面板**：自动识别 Claude Code / Codex 的工具审批、计划确认与选择题（含多选、多问题表单及其提交确认、自定义回答），在对话视图中直接作答；界面一旦变化，旧答案会被拒绝。
-   - **通知**：所有 Claude / Codex 会话的“回复完成”“需要处理”推送到手机（PWA Web Push）。
+   - **对话视图**（Claude 窗格）：把 tmux 里的会话按 transcript 还原为手机可读的对话：Markdown 回复、折叠的思考过程、每个工具调用一张卡片（摘要、结果、错误；Claude 读取的图片直接显示在卡片上），实时推送更新、向上翻页加载历史。只展示经进程身份验证过的 transcript，无法确认归属时宁可不显示。
+   - **审批与提问面板**（Claude 窗格）：自动识别 Claude Code 的工具审批、计划确认与选择题（含多选、多问题表单及其提交确认、自定义回答），在对话视图中直接作答；界面一旦变化，旧答案会被拒绝。
+   - **通知**：Claude 窗格和 Codex 任务的“回复完成”“需要处理”推送到手机（PWA Web Push）。Codex 窗格本身不推送。
    - **状态页**：底部导航的“状态”页显示这台机器的 CPU、内存、磁盘、网络、运行时长，以及 Claude / Codex 的剩余额度和重置倒计时；额度用尽、额度重置、磁盘或内存告警时推送提醒，会话列表顶部同时显示最严重的那一项。
      - Codex 额度直接读取 Codex 写入会话记录的用量事件，只读、不碰凭据。
      - Claude Code 只把额度交给它的状态栏命令，因此 Claude 额度需要在状态页或设置中**手动开启**：DodoMux 会把 `~/.claude/settings.json` 的 `statusLine` 指向自己写的脚本，脚本只保存额度百分比和重置时间，并照常执行你原来的状态栏命令；关闭（或 `dodo uninstall`）时原样恢复。DodoMux 不读取 Claude 登录凭据，也不会自行调用 Anthropic 接口。

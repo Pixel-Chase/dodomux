@@ -212,7 +212,7 @@ test('process stop respawns a shell when the agent shares the pane root process 
   ]);
   assert.deepEqual(calls.slice(2).map(({ args }) => args.slice(2)), [
     // Tags written under the upstream name before the rename are cleared too.
-    ...['cli_kind', 'full_access', 'provider_session_id', 'codex_thread_id'].flatMap((tag) => [
+    ...['cli_kind', 'full_access'].flatMap((tag) => [
       ['set-option', '-p', '-t', identity.paneId, `@dodomux_${tag}`, ''],
       ['set-option', '-p', '-t', identity.paneId, `@chatmux_${tag}`, ''],
     ]),
@@ -235,7 +235,7 @@ test('process stop signals the agent job group, confirms its exit against the ve
   assert.equal(calls.some(({ args }) => args.includes('respawn-pane')), false, 'the user shell in the pane survives');
   assert.deepEqual(
     calls.slice(1).map(({ args }) => args[2]),
-    Array.from({ length: 8 }, () => 'set-option'),
+    Array.from({ length: 4 }, () => 'set-option'),
   );
 });
 

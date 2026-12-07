@@ -187,6 +187,9 @@ function buildNotificationPayload(event) {
     'live.turn_end': normalizedEvent.meta?.stopReason === 'error'
       ? 'Turn ended with an error in the tmux session'
       : 'Reply ready — the tmux session finished its turn',
+    'task.input_required': 'Input required — the task is waiting for you',
+    'task.turn_end': 'Reply ready — the task finished its turn',
+    'task.failed': 'The task ended with an error',
     'agent.notification': normalizedEvent.meta?.message ? String(normalizedEvent.meta.message) : 'You have a new notification',
     'status.alert': normalizedEvent.meta?.message ? String(normalizedEvent.meta.message) : 'The server status needs your attention',
     'push.enabled': 'Push notifications are now enabled!'
@@ -348,6 +351,31 @@ function notifyStatusAlert({ userId, provider, key, message, occurrence }) {
 }
 
 /**
+ * A shared Codex task (an app-server thread, not a tmux pane) started waiting
+ * for the user, or finished its turn. One tag per task: a later push about the
+ * same task replaces the earlier one on the phone. `sessionId` stays empty
+ * because a thread id is not an app session and must not be resolved as one.
+ *
+ * @param {{ userId: number, taskId: string, title: string, event: 'wait' | 'done' | 'error', occurrence: number }} args
+ */
+function notifyCodexTask({ userId, taskId, title, event, occurrence }) {
+  const wait = event === 'wait';
+  notifyUserIfEnabled({
+    userId,
+    event: createNotificationEvent({
+      provider: 'codex',
+      kind: wait ? 'action_required' : 'stop',
+      code: wait ? 'task.input_required' : event === 'error' ? 'task.failed' : 'task.turn_end',
+      meta: { sessionName: title || 'Codex', tag: `dodomux-codex-task:${taskId}` },
+      severity: wait ? 'warning' : 'info',
+      requiresUserAction: wait,
+      dedupeKey: `codex-task:${taskId}:${event}:${occurrence}`,
+      href: `/#/codex/${taskId}`,
+    }),
+  });
+}
+
+/**
  * Sends a safe diagnostic test push directly to all subscriptions registered
  * for the authenticated user, bypassing the 20s event deduplication window.
  *
@@ -407,5 +435,6 @@ export {
   notifyRunFailed,
   notifyInputRequired,
   notifyStatusAlert,
+  notifyCodexTask,
   sendTestWebPush,
 };

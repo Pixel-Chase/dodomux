@@ -1,5 +1,5 @@
 import type { CodexTask } from '../../shared/codex-tasks';
-import type { DodoSession, ProviderKind, SessionStatus } from '../types/dodo';
+import type { DodoSession, SessionStatus } from '../types/dodo';
 
 export type SessionListFilter = 'all' | Exclude<SessionStatus, 'ERROR'>;
 
@@ -9,12 +9,11 @@ export function getSessionList(
   section: ListSection,
   sessions: DodoSession[],
   tasks: CodexTask[] | undefined,
-  provider: ProviderKind | 'all',
   filter: SessionListFilter,
   query: string,
 ) {
   const availableTasks = section === 'codex' ? tasks ?? [] : [];
-  const panes = section === 'list' ? sessions.filter(p => provider === 'all' || p.provider === provider) : [];
+  const panes = section === 'list' ? sessions : [];
 
   const counts = { all: 0, WAIT: 0, RUN: 0, READY: 0 };
   for (const row of [...availableTasks, ...panes]) {

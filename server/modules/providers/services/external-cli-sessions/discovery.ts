@@ -1,9 +1,3 @@
-import { homedir } from 'node:os';
-import { join, relative, sep, isAbsolute } from 'node:path';
-import { realpath } from 'node:fs/promises';
-
-import Database from 'better-sqlite3';
-
 import type { HostDiscoverySnapshot } from '../host-discovery-snapshot.service.js';
 import type { TmuxPaneIdentity } from '../../../../../shared/tmux.js';
 import { hostDiscoverySnapshotSource } from '../host-discovery-snapshot.service.js';
@@ -14,7 +8,7 @@ import type { CurrentTmuxPaneIdentity } from './inference-and-spawn.js';
 import type { ExternalCliSession, ExternalCliSessionsDetailedResult, ExternalLocalCliKind, ExternalPane, ProcessTreeEntry } from './contracts-and-resume.js';
 import type { ExternalCliSessionCommandRunner } from './process-classification.js';
 import type { CustomTerminalAgentDetectionOptions } from './custom-terminal-agents.js';
-import { CODEX_THREAD_ID_RE, TMUX_FIELD_SEP } from './contracts-and-resume.js';
+import { TMUX_FIELD_SEP } from './contracts-and-resume.js';
 import { addExternalRuntimeMetadata, applyObservedProviderSessionIds } from './provider-runtime-inference.js';
 import { classifyCustomTerminalSessions, classifyExternalSessions, runCommand } from './process-classification.js';
 import { inferExternalProviderSessionIds } from './inference-and-spawn.js';
@@ -64,36 +58,6 @@ export async function getCurrentTmuxPaneIdentity(): Promise<TmuxPaneIdentity | n
   return current.state === 'hosted' ? current.tmux : null;
 }
 
-/** Finds and validates Codex's JSONL rollout path for immediate transcript indexing. */
-export async function resolveCodexRolloutPath(threadId: string): Promise<string | null> {
-  if (!CODEX_THREAD_ID_RE.test(threadId)) return null;
-
-  let db: Database.Database | null = null;
-  try {
-    db = new Database(join(homedir(), '.codex', 'state_5.sqlite'), {
-      readonly: true,
-      fileMustExist: true,
-    });
-    const row = db.prepare('SELECT rollout_path FROM threads WHERE id = ? LIMIT 1')
-      .get(threadId) as { rollout_path?: unknown } | undefined;
-    if (typeof row?.rollout_path !== 'string' || !row.rollout_path.endsWith('.jsonl')) {
-      return null;
-    }
-
-    const [sessionsRoot, rolloutPath] = await Promise.all([
-      realpath(join(homedir(), '.codex', 'sessions')),
-      realpath(row.rollout_path),
-    ]);
-    const rel = relative(sessionsRoot, rolloutPath);
-    if (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return null;
-    return rolloutPath;
-  } catch {
-    return null;
-  } finally {
-    db?.close();
-  }
-}
-
 /**
  * Scans local coding-agent tmux sessions. Command failures are unavailable so
  * callers can avoid treating a failed scan as a confirmed empty result.
@@ -121,12 +85,10 @@ export async function discoverExternalCliSessions(
       tmux: pane.tmux,
       pid: pane.pid,
       command: pane.command,
-      ...(pane.codexThreadId ? { codexThreadId: pane.codexThreadId } : {}),
       ...(pane.cwd ? { cwd: pane.cwd } : {}),
       ...(pane.taggedKind && ['claude', 'codex'].includes(pane.taggedKind)
         ? { taggedKind: pane.taggedKind as ExternalLocalCliKind }
         : {}),
-      ...(pane.taggedSessionId ? { taggedSessionId: pane.taggedSessionId } : {}),
       ...(pane.fullAccess ? { fullAccess: true } : {}),
       ...(pane.alias ? { alias: pane.alias } : {}),
     }));
@@ -137,7 +99,7 @@ export async function discoverExternalCliSessions(
     try {
       tmuxOutput = await runDiscoveryCommand(commandRunner, 'tmux', [
         'list-panes', '-a', '-F',
-        `#{socket_path}${TMUX_FIELD_SEP}#{session_id}${TMUX_FIELD_SEP}#{window_id}${TMUX_FIELD_SEP}#{pane_id}${TMUX_FIELD_SEP}#{session_name}${TMUX_FIELD_SEP}#{pane_pid}${TMUX_FIELD_SEP}#{pane_current_command}${TMUX_FIELD_SEP}${paneTagFormat('codex_thread_id')}${TMUX_FIELD_SEP}#{pane_current_path}${TMUX_FIELD_SEP}${paneTagFormat('cli_kind')}${TMUX_FIELD_SEP}${paneTagFormat('provider_session_id')}${TMUX_FIELD_SEP}${paneTagFormat('full_access')}${TMUX_FIELD_SEP}${PANE_ALIAS_FORMAT}`,
+        `#{socket_path}${TMUX_FIELD_SEP}#{session_id}${TMUX_FIELD_SEP}#{window_id}${TMUX_FIELD_SEP}#{pane_id}${TMUX_FIELD_SEP}#{session_name}${TMUX_FIELD_SEP}#{pane_pid}${TMUX_FIELD_SEP}#{pane_current_command}${TMUX_FIELD_SEP}#{pane_current_path}${TMUX_FIELD_SEP}${paneTagFormat('cli_kind')}${TMUX_FIELD_SEP}${paneTagFormat('full_access')}${TMUX_FIELD_SEP}${PANE_ALIAS_FORMAT}`,
       ]);
       psOutput = await runDiscoveryCommand(commandRunner, 'ps', ['-eo', 'pid,ppid,comm,args']);
     } catch {

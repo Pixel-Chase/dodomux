@@ -97,7 +97,6 @@ export const App: React.FC = () => {
   activeSessionIdRef.current = activeSessionId;
   const [selectedTarget, setSelectedTarget] = useState<SelectedTarget | null>(null);
 
-  const detailKey = useRef<string | null>(null);
   const [tailMessages, setTailMessages] = useState<TranscriptTurn[]>([]);
   const [tailHasMore, setTailHasMore] = useState(false);
   const [olderMessages, setOlderMessages] = useState<TranscriptTurn[]>([]);
@@ -194,15 +193,6 @@ export const App: React.FC = () => {
         return;
       }
       setDiscoveryUnknown(false);
-      const listedKey = listRes.sessions.find((session) => session.id === activeSessionId)?.conversationKey ?? null;
-      if (listedKey !== detailKey.current) {
-        detailKey.current = null;
-        setTailMessages([]);
-        setTailHasMore(false);
-        setOlderMessages([]);
-        setOlderHasMore(false);
-        setCustomInputActive(false);
-      }
       setSessions(listRes.sessions);
 
       // A requested session that ended (or a stale link) is never swapped for
@@ -218,13 +208,6 @@ export const App: React.FC = () => {
       );
       // The user moved to another session while this was loading.
       if (activeSessionIdRef.current !== resolvedId) return;
-      const key = detailRes.session.conversationKey ?? null;
-      if (key !== detailKey.current) {
-        setOlderMessages([]);
-        setOlderHasMore(false);
-        setCustomInputActive(false);
-      }
-      detailKey.current = key;
       setSessions((rows) => rows.map((row) => row.id === resolvedId ? detailRes.session : row));
       setCliOutput(detailRes.cliOutput ?? '');
       setTailMessages(detailRes.messages);
@@ -250,7 +233,6 @@ export const App: React.FC = () => {
     const oldest = (olderMessages[0] ?? tailMessages[0])?.id;
     if (!oldest) return;
     const requestedId = activeSessionId;
-    const requestedKey = detailKey.current;
     setLoadingOlder(true);
     try {
       const page = await apiFetch<SessionDetailResponse>(
@@ -258,7 +240,6 @@ export const App: React.FC = () => {
       );
       // An older page of the session the user has left belongs nowhere.
       if (activeSessionIdRef.current !== requestedId) return;
-      if (detailKey.current !== requestedKey || (page.session.conversationKey ?? null) !== requestedKey) return;
       if (page.cursorLost) {
         // The transcript was rewritten (e.g. compacted): start again from the tail.
         setOlderMessages([]);
@@ -402,7 +383,9 @@ export const App: React.FC = () => {
   handleSelectSessionRef.current = handleSelectSession;
 
   const handleSessionSpawned = useCallback(async (result: SpawnedSessionResult) => {
-    if (result.sessionId && !(result.codexRuntime === 'shared' && result.hasPrompt)) {
+    // A Codex task that was given a prompt is followed in the Codex tab.
+    const codexTask = result.cli === 'codex' && result.hasPrompt;
+    if (result.sessionId && !codexTask) {
       for (let attempt = 0; attempt < 7; attempt += 1) {
         if (attempt > 0) {
           await new Promise((resolve) => window.setTimeout(resolve, 300));
@@ -422,7 +405,7 @@ export const App: React.FC = () => {
             if (spawnedSession) {
               setActionError(null);
               setFlash(null);
-              const view = result.hasPrompt && result.codexRuntime !== 'shared' ? 'conversation' : 'terminal';
+              const view = result.hasPrompt && result.cli === 'claude' ? 'conversation' : 'terminal';
               setSelectedTarget(snapshotTarget(spawnedSession));
               navigate({ name: 'session', id: spawnedSession.id, view }, 'replace');
               return;
@@ -435,7 +418,7 @@ export const App: React.FC = () => {
     }
     setFlash(tRef.current('list.started'));
     window.setTimeout(() => setFlash(null), 10_000);
-    navigate({ name: result.codexRuntime === 'shared' && result.hasPrompt ? 'codex' : 'list' }, 'replace');
+    navigate({ name: codexTask ? 'codex' : 'list' }, 'replace');
     void loadSessionsAndDetailRef.current();
   }, [navigate]);
 
@@ -505,7 +488,6 @@ export const App: React.FC = () => {
       }>(`/api/dodo/sessions/${encodeURIComponent(actionTarget.id)}/send`, {
         method: 'POST',
         body: JSON.stringify({
-          conversationKey: activeSession?.conversationKey,
           message: input.message,
           ...(input.images && input.images.length > 0 ? { images: input.images } : {}),
           tmux: actionTarget.tmux,
@@ -537,7 +519,6 @@ export const App: React.FC = () => {
           method: 'POST',
           body: JSON.stringify({
             ...body,
-            conversationKey: activeSession?.conversationKey,
             promptId: activeSession.pendingPrompt.id,
             tmux: actionTarget.tmux,
             generation: actionTarget.generation,
@@ -871,8 +852,8 @@ export const App: React.FC = () => {
             if (next) handleSelectSession(next.id);
           }}
           foregroundNotice={foregroundPushNotice}
-          onInterruptRun={activeSession?.provider === 'codex' ? undefined : (key) => handleRawInput({ keys: [key] })}
-          messages={activeSession?.provider === 'codex' && (!activeSession.conversationKey || detailKey.current !== activeSession.conversationKey) ? [] : messages}
+          onInterruptRun={(key) => handleRawInput({ keys: [key] })}
+          messages={messages}
           hasMore={hasMoreHistory}
           loadingOlder={loadingOlder}
           onLoadOlder={loadOlderMessages}

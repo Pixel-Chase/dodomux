@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
@@ -48,7 +47,9 @@ import type { NormalizedMessage } from '@/shared/types.js';
 import { AppError } from '@/shared/utils.js';
 
 /**
- * Mobile takeover API for Claude Code and Codex sessions running in tmux.
+ * Mobile takeover API for Claude Code and Codex panes running in tmux. A
+ * Claude pane has a conversation built from its transcript; a Codex pane is a
+ * terminal (Codex conversations are the tasks under `/api/dodo/codex-tasks`).
  *
  * tmux is the only source of truth: sessions are discovered from live panes,
  * and every action revalidates the exact pane identity and process generation
@@ -79,7 +80,7 @@ export type DodoProcessGeneration = {
  * A menu the agent is waiting on in its terminal: a tool approval, a plan
  * confirmation, a question (single/multi choice, optionally free text), or
  * the review of a question form. Choices are 1-based option numbers; 0
- * cancels (usually Esc) unless `cancellable` is false. The id is derived from
+ * cancels (usually Esc). The id is derived from
  * the screen, so an answer is refused once the menu on screen changes.
  */
 export type DodoPendingPrompt = {
@@ -93,19 +94,17 @@ export type DodoPendingPrompt = {
   multiSelect: boolean;
   checkedChoiceNumbers: number[];
   customOptionNumber: number | null;
-  /** False when 0 (cancel) is refused, e.g. Codex's queued-question summary. */
-  cancellable: boolean;
 };
 
 /**
  * How the pane's conversation is known:
  * - `verified`: the pane is bound to its transcript by the process itself
- *   (runtime receipt, resume id, open file) or by a DodoMux spawn tag;
- * - `unverified`: only a cwd/time guess exists, so no transcript is shown
- *   (it could belong to another session in the same folder);
- * - `unavailable`: no transcript is indexed for the pane yet.
+ *   (runtime receipt, resume id, open file);
+ * - `unavailable`: the pane has no transcript to show: none is indexed yet,
+ *   the process names none, or it is a Codex pane (always a terminal; Codex
+ *   conversations are the tasks under `/api/dodo/codex-tasks`).
  */
-export type DodoTranscriptState = 'verified' | 'unverified' | 'unavailable';
+export type DodoTranscriptState = 'verified' | 'unavailable';
 
 export type DodoTakeoverSession = {
   id: string;
@@ -119,7 +118,6 @@ export type DodoTakeoverSession = {
   generation: DodoProcessGeneration;
   activeForegroundProcess: string;
   lineageVerified: boolean;
-  conversationKey: string | null;
   transcriptAvailable: boolean;
   transcript: DodoTranscriptState;
   pendingPrompt: DodoPendingPrompt | null;
@@ -379,10 +377,6 @@ type HostSessionScan = {
   byId: Map<string, HostSessionEntry>;
 };
 
-function codexConversationKey(id: string, process: DodoProcessGeneration, thread: string): string {
-  return createHash('sha256').update(JSON.stringify([id, process.pid, process.startedAtMs, thread])).digest('hex');
-}
-
 /**
  * Discovers the agent panes and reads each one's screen, prompt and transcript
  * state. With `onlyId`, only that pane is verified and captured: refreshing
@@ -407,23 +401,18 @@ async function scanHostSessions(deps: DodoTakeoverDeps, onlyId?: string): Promis
     let rawScreen = '';
     let pendingPrompt: DodoPendingPrompt | null = null;
     let screenHasPrompt = false;
-    let currentCodexThread: string | null = null;
     let windowSize: DodoTakeoverSession['windowSize'] = null;
     try {
       const verified = await deps.assertFreshTarget(ext.tmux, {
         pid: ext.agentPid,
         startedAtMs: ext.startedAtMs,
       });
-      if (provider === 'codex' && verified.kind === provider && hasVerifiedTranscriptBinding(verified)
-        && verified.providerSessionId === ext.providerSessionId && hasVerifiedTranscriptBinding(ext)) {
-        currentCodexThread = verified.providerSessionId;
-      }
       rawScreen = await deps.capturePane(verified);
       windowSize = await deps.readWindowSize(verified.tmux);
       // The prompt is parsed from the screen captured above, not a second capture.
       const prompt = await deps.readPrompt(verified, undefined, rawScreen);
       screenHasPrompt = Boolean(prompt);
-      if (prompt && (provider !== 'codex' || currentCodexThread)) {
+      if (prompt) {
         pendingPrompt = {
           id: prompt.id,
           kind: prompt.kind,
@@ -434,7 +423,6 @@ async function scanHostSessions(deps: DodoTakeoverDeps, onlyId?: string): Promis
           multiSelect: prompt.multiSelect,
           checkedChoiceNumbers: prompt.checkedChoiceNumbers ?? [],
           customOptionNumber: prompt.customOptionNumber,
-          cancellable: prompt.cancellable ?? true,
         };
       }
     } catch {
@@ -444,29 +432,24 @@ async function scanHostSessions(deps: DodoTakeoverDeps, onlyId?: string): Promis
     const attention: DodoTakeoverSession['attention'] =
       !screenHasPrompt && rawScreen && looksLikeInteractivePrompt(rawScreen) ? 'unrecognized-prompt' : null;
 
-    // Activity and the app session come from the bound transcript. An
-    // `inferred` binding (cwd + time guess) is never treated as this pane's
-    // conversation: it could belong to another session in the same folder.
-    let transcript: DodoTranscriptState = provider === 'codex' && !currentCodexThread ? 'unverified' : 'unavailable';
+    // Activity and the app session come from the transcript the pane's own
+    // process names. A pane without one stays `unavailable`.
+    let transcript: DodoTranscriptState = 'unavailable';
     let appSessionId: string | null = null;
     let activity: Parameters<typeof mapSessionStatus>[0]['activity'];
     let terminalOutcome: Parameters<typeof mapSessionStatus>[0]['terminalOutcome'];
-    if (ext.providerSessionId) {
-      if (!hasVerifiedTranscriptBinding(ext) || (provider === 'codex' && !currentCodexThread)) {
-        transcript = 'unverified';
-      } else {
-        try {
-          const resolution = await deps.resolveActivity(ext);
-          appSessionId = resolution.appSession?.session_id ?? null;
-          if (resolution.status === 'resolved') {
-            activity = resolution.activity;
-            terminalOutcome = resolution.terminalOutcome;
-          }
-        } catch {
-          appSessionId = null;
+    if (provider === 'claude' && hasVerifiedTranscriptBinding(ext)) {
+      try {
+        const resolution = await deps.resolveActivity(ext);
+        appSessionId = resolution.appSession?.session_id ?? null;
+        if (resolution.status === 'resolved') {
+          activity = resolution.activity;
+          terminalOutcome = resolution.terminalOutcome;
         }
-        transcript = appSessionId ? 'verified' : 'unavailable';
+      } catch {
+        appSessionId = null;
       }
+      transcript = appSessionId ? 'verified' : 'unavailable';
     }
 
     const paneAlias = typeof ext.alias === 'string' && ext.alias.trim() ? ext.alias.trim() : null;
@@ -492,7 +475,6 @@ async function scanHostSessions(deps: DodoTakeoverDeps, onlyId?: string): Promis
       },
       activeForegroundProcess: ext.kind,
       lineageVerified: true,
-      conversationKey: currentCodexThread ? codexConversationKey(id, { pid: ext.agentPid, startedAtMs: ext.startedAtMs }, currentCodexThread) : null,
       transcriptAvailable: transcript === 'verified',
       transcript,
       pendingPrompt,
@@ -547,10 +529,11 @@ export function createDodoTakeoverRouter(overrides: Partial<DodoTakeoverDeps> = 
 
   const verifyConversation = async (req: express.Request) => {
     const target = await verifyActionTarget(req);
-    if (target.kind === 'codex' && (!hasVerifiedTranscriptBinding(target) || !target.providerSessionId
-      || req.body?.conversationKey !== codexConversationKey(dodoSessionId(target.tmux), target.process, target.providerSessionId))) {
-      throw new AppError('Codex conversation changed. Refresh the conversation or open the terminal.', {
-        code: 'CODEX_CONVERSATION_CHANGED', statusCode: 409,
+    // Messages and prompt answers are typed for the agent whose screens
+    // DodoMux reads. A Codex pane takes raw terminal input only.
+    if (target.kind !== 'claude') {
+      throw new AppError('This pane is a terminal. Use the terminal, or the Codex tab for Codex tasks.', {
+        code: 'PANE_IS_TERMINAL_ONLY', statusCode: 409,
       });
     }
     return target;
@@ -596,7 +579,7 @@ export function createDodoTakeoverRouter(overrides: Partial<DodoTakeoverDeps> = 
       if (item.summary.transcript === 'verified' && item.appSessionId) {
         try {
           const history = await deps.fetchHistoryPage(item.appSessionId, { limit, before });
-          page = { ...history, messages: toMobileTurns(history.messages, { uploadRootDir: deps.uploadRootDir }) };
+          page = { ...history, messages: toMobileTurns(history.messages) };
         } catch {
           // Unreadable transcript -> the UI falls back to CLI output.
         }
@@ -659,10 +642,13 @@ export function createDodoTakeoverRouter(overrides: Partial<DodoTakeoverDeps> = 
       if (!item) {
         return res.status(404).json({ error: 'tmux pane session not found.' });
       }
-      const skills: DodoSkillItem[] = await deps.discoverSkills({
-        provider: item.summary.provider,
-        projectPath: item.summary.projectPath === '~' ? null : item.summary.projectPath,
-      });
+      // The catalog feeds the conversation composer, which only Claude panes have.
+      const skills: DodoSkillItem[] = item.summary.provider === 'claude'
+        ? await deps.discoverSkills({
+          provider: 'claude',
+          projectPath: item.summary.projectPath === '~' ? null : item.summary.projectPath,
+        })
+        : [];
       res.json({ skills });
     } catch (error) {
       sendError(res, error, 'SKILLS_UNAVAILABLE', 'Failed to discover skills.');
@@ -687,7 +673,7 @@ export function createDodoTakeoverRouter(overrides: Partial<DodoTakeoverDeps> = 
       }
       const attachments = await deps.fetchMessageImages(item.appSessionId, messageId);
       const attachment = attachments[Number.parseInt(req.params.index, 10)];
-      const decoded = await readUserTurnImage(attachment, deps.uploadRootDir);
+      const decoded = readUserTurnImage(attachment);
       if (!decoded) {
         return res.status(404).json({ error: 'Image not found.', code: 'MESSAGE_IMAGE_UNAVAILABLE' });
       }

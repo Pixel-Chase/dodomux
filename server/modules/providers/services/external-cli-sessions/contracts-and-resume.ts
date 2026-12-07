@@ -1,30 +1,24 @@
-import { relative, sep, isAbsolute } from 'node:path';
-
 import type { ProviderConnectionIssue } from '../../../../../shared/provider-connection.js';
 import type { ExternalSpawnCli } from '../../../../../shared/external-cli-spawn.js';
 import type { TmuxPaneIdentity } from '../../../../../shared/tmux.js';
 
 /**
- * Discovers every tmux pane. Claude Code and Codex are surfaced with native
- * transcript ids when they can be proven; a pane running GJC is skipped (see
- * isGjcProcessArgs). SSH and shell panes (including owner-configured
- * custom CLIs with observed process metadata) stay terminal-only; they have no
- * provider-native identity or control integration.
+ * Discovers every tmux pane. Claude Code is surfaced with its native
+ * transcript id when it can be proven. Codex panes are recognized but carry
+ * no transcript identity: Codex work is followed through its app-server
+ * (`server/modules/codex-tasks`), and the pane is a terminal. A pane running
+ * GJC is skipped (see isGjcProcessArgs). SSH and shell panes (including
+ * owner-configured custom CLIs with observed process metadata) stay
+ * terminal-only; they have no provider-native identity or control integration.
  */
 
 export const TMUX_FIELD_SEP = '\t';
 
-export const CODEX_THREAD_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 export const CLAUDE_SESSION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-export const CODEX_RESUME_THREAD_RE = /(?:^|\s)resume\s+([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?=\s|$)/i;
 
 export const CLAUDE_RESUME_SESSION_RE = /(?:^|\s)--resume(?:=|\s+)([0-9a-f]{8}-[0-9a-f-]{27,})(?=\s|$)/i;
 
 export const TRANSCRIPT_FILE_SESSION_ID_RE = /_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i;
-
-export const CODEX_ROLLOUT_FILE_RE = /^rollout-.*-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i;
 
 export const MAX_RUNTIME_DESCRIPTORS = 2_048;
 
@@ -66,24 +60,20 @@ export type ExternalLocalCliKind = ExternalSpawnCli;
 export type ExternalCliKind = ExternalLocalCliKind | 'ssh' | 'shell';
 
 /**
- * How strongly a pane's `providerSessionId` is tied to the process in it.
- *   'tagged'   — DodoMux wrote the id onto the pane when it spawned the agent.
- *   'observed' — the running process itself names the session: a resume id in
- *                its argv, a per-pid runtime receipt, or a transcript it holds
- *                open (read through /proc).
- *   'inferred' — a launch hint or a cwd/time guess can point
- *                at a different TUI in the same folder. Approvals and other
- *                session-addressed actions must not act on such a link; the
- *                user answers in the terminal (attach) instead.
+ * How a pane's `providerSessionId` is tied to the process in it. The only
+ * accepted evidence is the running process naming the session itself: a
+ * resume id in its argv, a per-pid runtime receipt, or a transcript it holds
+ * open (read through /proc). Nothing is ever guessed from a working directory
+ * or a time window, so there is no weaker level.
  */
-export type ExternalSessionBinding = 'tagged' | 'observed' | 'inferred';
+export type ExternalSessionBinding = 'observed';
 
 /** Only positive runtime evidence can authorize a pane's transcript. */
 export function hasVerifiedTranscriptBinding(session: {
   binding?: ExternalSessionBinding | null;
   providerSessionId?: string | null;
 }): boolean {
-  return Boolean(session.providerSessionId) && (session.binding === 'observed' || session.binding === 'tagged');
+  return Boolean(session.providerSessionId) && session.binding === 'observed';
 }
 
 export type ExternalCliSession = {
@@ -113,10 +103,8 @@ export type ExternalPane = {
   tmux: TmuxPaneIdentity;
   pid: number;
   command: string;
-  codexThreadId?: string;
   cwd?: string;
   taggedKind?: ExternalLocalCliKind;
-  taggedSessionId?: string;
   fullAccess?: boolean;
   alias?: string;
 };
@@ -128,38 +116,11 @@ export type ProcessTreeEntry = {
   args?: string;
 };
 
-export type FreshIndexedProviderSession = {
-  id: string;
-  kind: ExternalLocalCliKind;
-  cwd: string;
-  createdAtMs: number;
-  updatedAtMs?: number;
-  diskDiscovered: boolean;
-};
-
-/** Extracts the native Codex thread id from `codex resume <uuid>` argv. */
-export function extractCodexResumeThreadId(processArgs: string | undefined): string | null {
-  return processArgs?.match(CODEX_RESUME_THREAD_RE)?.[1] ?? null;
-}
-
+/** The session a process was told to resume, from its argv. Claude Code only. */
 export function extractExternalResumeSessionId(
   kind: ExternalLocalCliKind,
   processArgs: string | undefined,
 ): string | null {
-  if (!processArgs) return null;
-  if (kind === 'claude') return processArgs.match(CLAUDE_RESUME_SESSION_RE)?.[1] ?? null;
-  if (kind === 'codex') return extractCodexResumeThreadId(processArgs);
-  return null;
-}
-
-export function extractCodexThreadIdFromRolloutPath(
-  filePath: string,
-  sessionsRoot: string,
-): string | null {
-  const normalizedPath = filePath.endsWith(' (deleted)')
-    ? filePath.slice(0, -' (deleted)'.length)
-    : filePath;
-  const rel = relative(sessionsRoot, normalizedPath);
-  if (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return null;
-  return CODEX_ROLLOUT_FILE_RE.exec(normalizedPath.split(sep).at(-1) ?? '')?.[1] ?? null;
+  if (kind !== 'claude' || !processArgs) return null;
+  return processArgs.match(CLAUDE_RESUME_SESSION_RE)?.[1] ?? null;
 }

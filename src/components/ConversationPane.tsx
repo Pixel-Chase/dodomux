@@ -127,15 +127,6 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({
             </div>
           )}
 
-          {session.transcript === 'unverified' && (
-            <div role="note" className="rounded-2xl border-l-4 border-pending bg-surface p-4 text-sm text-body">
-              {t('convo.unverified')}{' '}
-              <button type="button" onClick={onSwitchToCliTab} className="font-semibold text-mint underline">
-                {t('convo.useTerminal')}
-              </button>
-            </div>
-          )}
-
           {hasMore && (
             <div className="flex justify-center">
               <button
@@ -150,19 +141,17 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({
           )}
 
           {messages.length === 0 ? (
-            session.transcript === 'unverified' ? null : (
-              <div className="py-16 text-center">
-                <p className="text-sm font-semibold text-ink">{t('convo.emptyTitle')}</p>
-                <p className="mt-1 mb-4 text-caption text-muted">{t('convo.emptyBody')}</p>
-                <button
-                  type="button"
-                  onClick={onSwitchToCliTab}
-                  className="h-11 rounded-2xl bg-surface px-4 text-sm font-semibold whitespace-nowrap text-ink transition-colors hover:bg-soft hover:text-mint"
-                >
-                  {t('convo.openTerminal')}
-                </button>
-              </div>
-            )
+            <div className="py-16 text-center">
+              <p className="text-sm font-semibold text-ink">{t('convo.emptyTitle')}</p>
+              <p className="mt-1 mb-4 text-caption text-muted">{t('convo.emptyBody')}</p>
+              <button
+                type="button"
+                onClick={onSwitchToCliTab}
+                className="h-11 rounded-2xl bg-surface px-4 text-sm font-semibold whitespace-nowrap text-ink transition-colors hover:bg-soft hover:text-mint"
+              >
+                {t('convo.openTerminal')}
+              </button>
+            </div>
           ) : (
             displayEntries.map((entry) =>
               entry.type === 'tool-group' ? (
@@ -280,7 +269,7 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({
               )}
             </div>
           )}
-          {session.provider === 'codex' && !session.conversationKey ? null : !lineageSafe ? (
+          {!lineageSafe ? (
             <div role="status" className="flex items-center justify-between gap-3 rounded-2xl border-l-4 border-danger bg-surface px-4 py-3">
               <div className="flex min-w-0 items-center gap-2.5">
                 <MaterialIcon name="lock" size={16} className="shrink-0 text-danger" />

@@ -26,6 +26,7 @@ test('a late phone can decide once on exactly its loaded thread and continue aft
   const answers: string[] = [];
   const started: string[] = [];
   const archived = '00000000-0000-4000-8000-000000000003';
+  const saved = '00000000-0000-4000-8000-000000000004';
   const send = (ws: WebSocket, packet: object) => ws.send(JSON.stringify(packet));
   const resolve = (ws: WebSocket, id: string) =>
     send(ws, { method: 'serverRequest/resolved', params: { threadId: id, requestId: 1 } });
@@ -93,7 +94,8 @@ test('a late phone can decide once on exactly its loaded thread and continue aft
           });
           break;
         case 'turn/steer':
-          if (params.expectedTurnId !== 'turn') send(ws, { id: packet.id, error: { code: -32602 } });
+          if (params.input[0].text === 'crash') send(ws, { id: packet.id, error: { code: -32603 } });
+          else if (params.expectedTurnId !== 'turn') send(ws, { id: packet.id, error: { code: -32602 } });
           else {
             started.push(params.threadId);
             reply({ turn: {} });
@@ -140,6 +142,9 @@ test('a late phone can decide once on exactly its loaded thread and continue aft
   assert.deepEqual(resumes, []);
   assert.equal((await get('/invalid')).status, 404);
   assert.equal((await get('/' + archived)).status, 409);
+  // A saved thread the daemon has not loaded is readable, but opening it must not load it.
+  assert.equal((await get('/' + saved)).status, 409);
+  assert.deepEqual(resumes, []);
   const detail = async (id: string): Promise<TaskDetail> => (await get('/' + id)).json();
   const [a, b] = await Promise.all([detail(first), detail(second)]);
   assert.equal(a.messages[0].content, first);
@@ -179,4 +184,12 @@ test('a late phone can decide once on exactly its loaded thread and continue aft
     204,
   );
   assert.deepEqual(started, [first]);
+  // A daemon-side failure is not reported as a changed task.
+  const crash = await post('/' + first + '/messages', {
+    text: 'crash',
+    attachment: fresh.attachment,
+    expectedTurnId: fresh.activeTurnId,
+  });
+  assert.equal(crash.status, 502);
+  assert.equal((await crash.json()).code, 'CODEX_FAILED');
 });

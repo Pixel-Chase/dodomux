@@ -35,16 +35,25 @@ async function withIsolatedDatabase(runTest: () => void | Promise<void>): Promis
   }
 }
 
-test('a candidate or ungraded ID cannot trigger a transcript lookup', async () => {
-  for (const binding of ['inferred', undefined] as const) {
-    let calls = 0;
-    const result = await resolveExternalSessionActivity({ kind: 'codex', providerSessionId: 'candidate', binding }, {
-      getAppSession: () => { calls++; return null; },
-    });
-    assert.equal(calls, 0);
-    assert.equal(result.status, 'unavailable');
-    assert.equal(result.appSession, null);
-  }
+test('an ID without process-bound evidence cannot trigger a transcript lookup', async () => {
+  let calls = 0;
+  const result = await resolveExternalSessionActivity({ kind: 'claude', providerSessionId: 'candidate' }, {
+    getAppSession: () => { calls++; return null; },
+  });
+  assert.equal(calls, 0);
+  assert.equal(result.status, 'unavailable');
+  assert.equal(result.appSession, null);
+});
+
+test('a Codex pane has no transcript activity, whatever ID it carries', async () => {
+  let calls = 0;
+  const result = await resolveExternalSessionActivity(
+    { kind: 'codex', providerSessionId: 'thread', binding: 'observed' },
+    { getAppSession: () => { calls++; return null; } },
+  );
+  assert.equal(calls, 0);
+  assert.equal(result.status, 'unavailable');
+  assert.equal(result.status === 'unavailable' ? result.reasonCode : null, 'unsupported_session_kind');
 });
 
 test('Claude activity distinguishes tool execution, questions, and completed turns', () => {
@@ -158,44 +167,7 @@ test('Claude API overloaded responses are promoted to ERROR evidence', () => {
   }), 'error');
 });
 
-test('Codex activity uses explicit task lifecycle events and request_user_input', () => {
-  assert.equal(parseExternalJsonlActivity('codex', [
-    line({ type: 'event_msg', payload: { type: 'task_complete' } }),
-    line({ type: 'event_msg', payload: { type: 'task_started' } }),
-  ].join('\n')), 'running');
-  assert.equal(parseExternalJsonlActivity('codex', line({
-    type: 'response_item',
-    payload: { type: 'function_call', name: 'request_user_input' },
-  })), 'asking_user');
-  assert.equal(parseExternalJsonlActivity('codex', line({
-    type: 'event_msg',
-    payload: { type: 'task_complete' },
-  })), 'waiting_user');
-});
-
-test('Codex interrupted turns return to READY without a completion or failure outcome', () => {
-  const interrupted = {
-    type: 'event_msg',
-    payload: { type: 'turn_aborted', reason: 'interrupted' },
-  };
-  assert.deepEqual(
-    parseExternalJsonlActivityEvidence('codex', [
-      line({ type: 'event_msg', payload: { type: 'task_started' } }),
-      line({ type: 'response_item', payload: { type: 'message', role: 'assistant' } }),
-      line(interrupted),
-    ].join('\n')),
-    { activity: 'waiting_user', terminalOutcome: 'none' },
-  );
-  assert.deepEqual(
-    parseExternalJsonlActivityEvidence('codex', line({
-      type: 'turn_aborted',
-      reason: 'interrupted',
-    })),
-    { activity: 'waiting_user', terminalOutcome: 'none' },
-  );
-});
-
-test('all external provider parsers classify running, waiting, asking, and unknown evidence', () => {
+test('the Claude parser classifies running, waiting, asking, and unknown evidence', () => {
   const jsonlCases = [
     {
       kind: 'claude' as const,
@@ -203,15 +175,6 @@ test('all external provider parsers classify running, waiting, asking, and unkno
         running: line({ type: 'assistant', message: { role: 'assistant', stop_reason: 'tool_use', content: [{ type: 'tool_use', name: 'Bash' }] } }),
         waiting_user: line({ type: 'assistant', message: { role: 'assistant', stop_reason: 'end_turn', content: [] } }),
         asking_user: line({ type: 'assistant', message: { role: 'assistant', stop_reason: 'tool_use', content: [{ type: 'tool_use', name: 'AskUserQuestion' }] } }),
-        unknown: 'not-json',
-      },
-    },
-    {
-      kind: 'codex' as const,
-      evidence: {
-        running: line({ type: 'event_msg', payload: { type: 'task_started' } }),
-        waiting_user: line({ type: 'event_msg', payload: { type: 'task_complete' } }),
-        asking_user: line({ type: 'response_item', payload: { type: 'function_call', name: 'request_user_input' } }),
         unknown: 'not-json',
       },
     },
@@ -223,68 +186,6 @@ test('all external provider parsers classify running, waiting, asking, and unkno
     }
   }
 
-});
-
-test('Codex asynchronous Question is cleared by terminal outcomes and exact framed replies', () => {
-  const question = line({
-    type: 'event_msg',
-    payload: {
-      type: 'item_completed',
-      item: {
-        type: 'AgentMessage',
-        id: 'async-1',
-        delivery: 'async',
-        questions: [{ title: 'Which accelerator?', options: ['CUDA', 'CPU'] }],
-      },
-    },
-  });
-  const complete = line({ type: 'event_msg', payload: { type: 'task_complete' } });
-  assert.deepEqual(
-    parseExternalJsonlActivityEvidence('codex', `${question}\n${complete}`),
-    { activity: 'waiting_user', terminalOutcome: 'reply_ready' },
-  );
-  assert.deepEqual(
-    parseExternalJsonlActivityEvidence('codex', `${question}\n${line({ type: 'turn_failed' })}`),
-    { activity: 'waiting_user', terminalOutcome: 'failed' },
-  );
-  assert.deepEqual(
-    parseExternalJsonlActivityEvidence('codex', `${question}\n${line({ type: 'turn_aborted' })}`),
-    { activity: 'waiting_user', terminalOutcome: 'none' },
-  );
-
-  const reply = line({
-    type: 'event_msg',
-    payload: { type: 'user_message', message: '> Which accelerator?\n\nCUDA' },
-  });
-  assert.equal(parseExternalJsonlActivity('codex', `${question}\n${reply}`), 'running');
-
-  const responseItemReply = line({
-    type: 'response_item',
-    payload: {
-      type: 'message',
-      role: 'user',
-      content: [{ type: 'input_text', text: '> Which accelerator?\n\nCUDA' }],
-    },
-  });
-  assert.equal(parseExternalJsonlActivity('codex', `${question}\n${responseItemReply}`), 'running');
-
-  const completedItemReply = line({
-    type: 'event_msg',
-    payload: {
-      type: 'item_completed',
-      item: {
-        type: 'UserMessage',
-        content: [{ type: 'text', text: '> Which accelerator?\n\nCUDA' }],
-      },
-    },
-  });
-  assert.equal(parseExternalJsonlActivity('codex', `${question}\n${completedItemReply}`), 'running');
-
-  assert.equal(
-    parseExternalJsonlActivity('codex', `${complete}\n${question}`),
-    'asking_user',
-    'a new question after a terminal boundary starts a new pending state',
-  );
 });
 
 test('default app-session lookup resolves qualified session metadata through the project join', async () => {
@@ -366,7 +267,7 @@ test('resolver returns app metadata for readable evidence and fails closed for u
 
   const unavailableCases: Array<{
     name: string;
-    session: { kind: 'claude' | 'codex'; providerSessionId: string };
+    session: { kind: 'claude'; providerSessionId: string };
     dependencies: Parameters<typeof resolveExternalSessionActivity>[1];
     reasonCode: string;
   }> = [
@@ -379,29 +280,6 @@ test('resolver returns app metadata for readable evidence and fails closed for u
         },
       },
       reasonCode: 'app_session_lookup_unavailable',
-    },
-    {
-      name: 'Codex rollout path',
-      session: { kind: 'codex', providerSessionId: 'provider-session' },
-      dependencies: {
-        getAppSession: () => null,
-        resolveCodexRolloutPath: async () => {
-          throw new Error('path unavailable');
-        },
-      },
-      reasonCode: 'codex_rollout_unavailable',
-    },
-    {
-      name: 'Codex synchronization',
-      session: { kind: 'codex', providerSessionId: 'provider-session' },
-      dependencies: {
-        getAppSession: () => null,
-        resolveCodexRolloutPath: async () => '/tmp/rollout.jsonl',
-        synchronizeCodexRollout: async () => {
-          throw new Error('sync unavailable');
-        },
-      },
-      reasonCode: 'codex_synchronization_unavailable',
     },
     {
       name: 'transcript read',
@@ -434,44 +312,7 @@ test('resolver returns app metadata for readable evidence and fails closed for u
     );
   }
 });
-test('standalone Codex uses the production resolver path while Claude fails closed', async () => {
-  const appSession = {
-    session_id: 'codex-app',
-    project_path: '/workspace/project',
-    jsonl_path: '/private/codex.jsonl',
-    custom_name: null,
-  };
-  for (const kind of ['codex'] as const) {
-    let appLookups = 0;
-    const result = await resolveExternalSessionActivity(
-      { kind, binding: 'observed', providerSessionId: `${kind}-native-id` },
-      {
-        getAppSession: () => {
-          appLookups += 1;
-          return kind === 'codex' && appLookups > 1 ? appSession : null;
-        },
-        resolveCodexRolloutPath: async () => '/private/rollout.jsonl',
-        synchronizeCodexRollout: async () => undefined,
-        readActivityEvidence: async (input) => {
-          assert.equal(input.jsonlPath, kind === 'codex' ? appSession.jsonl_path : null, kind);
-          return {
-            status: 'resolved',
-            evidence: {
-              activity: 'waiting_user',
-              terminalOutcome: 'reply_ready',
-              evidenceCursor: `${kind}-cursor`,
-              evidenceDigest: `${kind}-digest`,
-            },
-          };
-        },
-        readTranscriptEnded: async () => ({ status: 'resolved', transcriptEnded: false }),
-      },
-    );
-    assert.equal(result.status, 'resolved', kind);
-    assert.equal(result.terminalOutcome, 'reply_ready', kind);
-    assert.doesNotMatch(JSON.stringify(result), /native-id|\/private\//, kind);
-  }
-
+test('a Claude pane whose transcript is not indexed fails closed', async () => {
   for (const kind of ['claude'] as const) {
     const result = await resolveExternalSessionActivity(
       { kind, binding: 'observed', providerSessionId: `${kind}-native-id` },

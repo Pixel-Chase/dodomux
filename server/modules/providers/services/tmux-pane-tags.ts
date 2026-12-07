@@ -6,7 +6,7 @@
 const TAG_PREFIX = '@dodomux_';
 const LEGACY_TAG_PREFIX = '@chatmux_';
 
-const TAG_NAMES = ['cli_kind', 'full_access', 'provider_session_id', 'codex_thread_id'] as const;
+const TAG_NAMES = ['cli_kind', 'full_access'] as const;
 type TagName = (typeof TAG_NAMES)[number];
 
 /** User-defined display alias kept on a pane (survives stopping/restarting the agent in the pane). */

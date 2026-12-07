@@ -80,7 +80,7 @@ test('the phone view session is named per pane and never listed as an agent sess
 
   // `list-panes -a` repeats a grouped window's panes under every session.
   const row = (sessionId: string, name: string) =>
-    ['/tmp/tmux-1000/default', sessionId, '@22', '%22', name, '4242', 'claude', '', '/work', '', '', ''].join('\t');
+    ['/tmp/tmux-1000/default', sessionId, '@22', '%22', name, '4242', 'claude', '/work', '', '', ''].join('\t');
   const panes = parseHostDiscoveryPanes(`${row('$13', 'agent')}\n${row('$14', view)}\n`);
   assert.deepEqual(panes.map((pane) => pane.tmux.sessionId), ['$13']);
 });

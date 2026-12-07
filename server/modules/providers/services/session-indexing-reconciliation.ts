@@ -4,7 +4,7 @@ import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 
 import type { LLMProvider } from '@/shared/types.js';
 
-// Providers with an incremental reconcile() method. Claude and Codex rely on
+// Providers with an incremental reconcile() method. Claude relies on
 // the filesystem watcher plus the full reconciliation walk instead.
 export const PERIODIC_SESSION_INDEX_PROVIDERS: readonly LLMProvider[] = [];
 

@@ -91,34 +91,26 @@ test('the session list reads every pane once and parses the prompt from that one
   assert.deepEqual(calls.prompts, [{ pane: '%1', reusedScreen: true }, { pane: '%2', reusedScreen: true }]);
 });
 
-test('Codex conversation writes require the displayed binding even when the pane generation is unchanged', async (t) => {
-  let thread = 'thread-a';
-  let binding: 'observed' | 'inferred' = 'observed';
+test('a Codex pane is a terminal: no transcript, no structured action, raw input only', async (t) => {
+  let activityLookups = 0;
   const { request, calls } = await fixture(t, {
-    discover: async () => ({ ok: true, sessions: [{
-      ...discovered(paneA), kind: 'codex', providerSessionId: thread, binding,
-    }] }),
-    assertFreshTarget: async () => createVerifiedTmuxActionTarget(paneA, generation, 'codex', 'work', thread, binding),
-    readPrompt: async () => ({ id: 'screen-prompt', kind: 'approval', options: [] }) as never,
-    resolveActivity: async () => ({ status: 'unavailable', appSession: null }) as never,
+    discover: async () => ({ ok: true, sessions: [{ ...discovered(paneA), kind: 'codex' }] }),
+    assertFreshTarget: async () => createVerifiedTmuxActionTarget(paneA, generation, 'codex', 'work'),
+    resolveActivity: (async () => { activityLookups += 1; return { status: 'unavailable', appSession: null }; }) as never,
   });
-  const detail = () => request(`/sessions/${idA}/detail`);
-  const { conversationKey, pendingPrompt } = (await detail()).body.session as { conversationKey: string; pendingPrompt: unknown };
-  assert.ok(conversationKey && pendingPrompt);
-  const body = { tmux: paneA, generation, conversationKey, message: 'hello', promptId: 'screen-prompt', choices: [1] };
-  assert.equal((await request(`/sessions/${idA}/send`, body)).status, 200);
-  thread = 'thread-b';
+  const session = (await request(`/sessions/${idA}/detail`)).body.session as { transcript: string; transcriptAvailable: boolean };
+  assert.equal(session.transcript, 'unavailable');
+  assert.equal(session.transcriptAvailable, false);
+  assert.equal(activityLookups, 0);
+  const body = { tmux: paneA, generation, message: 'hello', promptId: 'screen-prompt', choices: [1] };
   for (const endpoint of ['send', 'prompt', 'prompt/custom']) {
-    assert.equal((await request(`/sessions/${idA}/${endpoint}`, body)).body.code, 'CODEX_CONVERSATION_CHANGED');
+    const refused = await request(`/sessions/${idA}/${endpoint}`, body);
+    assert.equal(refused.status, 409, endpoint);
+    assert.equal(refused.body.code, 'PANE_IS_TERMINAL_ONLY', endpoint);
   }
-  binding = 'inferred';
-  const hidden = (await detail()).body.session as { conversationKey: string | null; pendingPrompt: unknown; transcript: string };
-  assert.equal(hidden.conversationKey, null);
-  assert.equal(hidden.pendingPrompt, null);
-  assert.equal(hidden.transcript, 'unverified');
-  assert.equal((await request(`/sessions/${idA}/send`, { ...body, conversationKey: null })).status, 409);
+  assert.deepEqual((await request(`/sessions/${idA}/skills`)).body, { skills: [] });
   assert.equal((await request(`/sessions/${idA}/input`, { tmux: paneA, generation, keys: ['Enter'] })).status, 200);
-  assert.equal(calls.sent.filter(value => value.includes('hello')).length, 1);
+  assert.deepEqual(calls.sent.filter((value) => value.includes('hello') || value.endsWith(':answer') || value.endsWith(':custom')), []);
 });
 
 test('refreshing one session never captures another pane', async (t) => {
@@ -228,9 +220,9 @@ test('a tool image is served only from a verified transcript, as checked raster 
   // A real 1×1 PNG.
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
   const asked: string[] = [];
-  const pane = (binding: string) => async () => ({
+  const pane = (binding?: 'observed') => async () => ({
     ok: true,
-    sessions: [{ ...discovered(paneA), providerSessionId: 'native-1', binding: binding as never }],
+    sessions: [{ ...discovered(paneA), providerSessionId: 'native-1', ...(binding ? { binding } : {}) }],
   });
   const fetchToolResult = (async (sessionId: string, toolId: string) => {
     asked.push(`${sessionId}:${toolId}`);
@@ -266,9 +258,9 @@ test('a tool image is served only from a verified transcript, as checked raster 
   assert.equal((await fetch(`${base}/sessions/${idA}/tool-images/toolu_1/-1`)).status, 400);
   assert.deepEqual(asked, ['app-1:toolu_1', 'app-1:toolu_1', 'app-1:toolu_1', 'app-1:toolu_2']);
 
-  // A cwd/time guess never serves the transcript's images.
+  // An id the pane's own process does not vouch for never serves the transcript's images.
   asked.length = 0;
-  const guessed = await fixture(t, { discover: pane('inferred'), resolveActivity, fetchToolResult });
+  const guessed = await fixture(t, { discover: pane(), resolveActivity, fetchToolResult });
   assert.equal((await fetch(`${guessed.base}/sessions/${idA}/tool-images/toolu_1/0`)).status, 404);
   assert.deepEqual(asked, []);
 });
@@ -299,9 +291,9 @@ test('send with images stages files only after target verification, and message-
   t.after(() => fs.rmSync(uploadRootDir, { recursive: true, force: true }));
 
   const stagedTurns: Array<{ pane: string; message?: string; imagePaths?: readonly string[] }> = [];
-  const pane = (binding: string) => async () => ({
+  const pane = (binding?: 'observed') => async () => ({
     ok: true,
-    sessions: [{ ...discovered(paneA), providerSessionId: 'native-1', binding: binding as never }],
+    sessions: [{ ...discovered(paneA), providerSessionId: 'native-1', ...(binding ? { binding } : {}) }],
   });
   const resolveActivity = (async () => ({ status: 'unresolved', appSession: { session_id: 'app-1' } })) as never;
 
@@ -319,9 +311,9 @@ test('send with images stages files only after target verification, and message-
         throw Object.assign(new Error('Not found'), { statusCode: 404, code: 'MESSAGE_IMAGES_NOT_FOUND' });
       }
       return [
-        { path: uploadedPath },
+        { path: uploadedPath } as never,
         { data: `data:image/png;base64,${png}` },
-        { path: '/etc/hosts' },
+        { path: '/etc/hosts' } as never,
       ];
     },
   });
@@ -349,22 +341,22 @@ test('send with images stages files only after target verification, and message-
   assert.equal(stagedTurns[0]?.imagePaths?.length, 1);
   assert.equal(fs.existsSync(uploadedPath), true);
 
-  // Verified message-images serves both controlled disk uploads and inline base64, while blocking outside paths.
-  const imgDisk = await fetch(`${base}/sessions/${idA}/message-images/m-user-1/0`);
-  assert.equal(imgDisk.status, 200);
-  assert.equal(imgDisk.headers.get('content-type'), 'image/png');
-  assert.equal(imgDisk.headers.get('content-security-policy'), "default-src 'none'");
-  assert.deepEqual(Buffer.from(await imgDisk.arrayBuffer()), Buffer.from(png, 'base64'));
-
+  // Verified message-images serves inline base64 only: no path is read, not even DodoMux's own upload.
   const imgInline = await fetch(`${base}/sessions/${idA}/message-images/m-user-1/1`);
   assert.equal(imgInline.status, 200);
+  assert.equal(imgInline.headers.get('content-type'), 'image/png');
+  assert.equal(imgInline.headers.get('content-security-policy'), "default-src 'none'");
+  assert.deepEqual(Buffer.from(await imgInline.arrayBuffer()), Buffer.from(png, 'base64'));
+
+  const imgDisk = await fetch(`${base}/sessions/${idA}/message-images/m-user-1/0`);
+  assert.equal(imgDisk.status, 404);
 
   const imgOutside = await fetch(`${base}/sessions/${idA}/message-images/m-user-1/2`);
   assert.equal(imgOutside.status, 404);
 
-  // Unverified cwd-guessed pane refuses to serve user images.
+  // A pane whose process does not vouch for the id refuses to serve user images.
   const guessed = await fixture(t, {
-    discover: pane('inferred'),
+    discover: pane(),
     resolveActivity,
     uploadRootDir,
     fetchMessageImages: async () => [{ data: `data:image/png;base64,${png}` }],

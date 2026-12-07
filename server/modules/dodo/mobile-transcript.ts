@@ -1,10 +1,10 @@
 import { TOOL_IMAGE_MAX_BYTES, toolImageByteLength } from '@/shared/tool-result-images.js';
 import type { NormalizedMessage } from '@/shared/types.js';
 
-import { defaultDodoUploadRoot, inferRenderableUserImageMediaType } from './image-uploads.js';
+import { inferRenderableUserImageMediaType } from './image-uploads.js';
 
 /**
- * Turns provider-normalized transcript messages (Claude Code / Codex) into a
+ * Turns provider-normalized transcript messages (Claude Code) into a
  * compact, phone-friendly conversation: text bubbles, collapsible thinking,
  * and one card per tool call with a one-line summary and its result.
  *
@@ -127,7 +127,7 @@ export function summarizeToolInput(_toolName: string, rawInput: unknown): string
     return '';
   }
   if (typeof input === 'string') {
-    // Codex apply_patch and other free-form inputs: show the first meaningful line.
+    // Free-form tool inputs: show the first meaningful line.
     const firstLine = input.split('\n').map((line) => line.trim()).find(Boolean) ?? '';
     return oneLine(firstLine);
   }
@@ -197,27 +197,17 @@ function imageCountOf(message: NormalizedMessage): number {
   return Array.isArray(message.images) ? message.images.length : 0;
 }
 
-function userImagesOf(message: NormalizedMessage, uploadRootDir: string): MobileUserImage[] {
+function userImagesOf(message: NormalizedMessage): MobileUserImage[] {
   if (message.role !== 'user' || !Array.isArray(message.images)) return [];
   return message.images.flatMap((rawAttachment, index) => {
     if (!rawAttachment || typeof rawAttachment !== 'object') return [];
-    const record = rawAttachment as { data?: unknown; path?: unknown };
-    const mediaType = inferRenderableUserImageMediaType(
-      {
-        ...(typeof record.data === 'string' ? { data: record.data } : {}),
-        ...(typeof record.path === 'string' ? { path: record.path } : {}),
-      },
-      uploadRootDir,
-    );
+    const { data } = rawAttachment as { data?: unknown };
+    const mediaType = typeof data === 'string' ? inferRenderableUserImageMediaType({ data }) : null;
     return mediaType ? [{ index, mediaType }] : [];
   });
 }
 
-export function toMobileTurns(
-  messages: readonly NormalizedMessage[],
-  options: { uploadRootDir?: string } = {},
-): MobileTurn[] {
-  const uploadRootDir = options.uploadRootDir ?? defaultDodoUploadRoot();
+export function toMobileTurns(messages: readonly NormalizedMessage[]): MobileTurn[] {
   const turns: MobileTurn[] = [];
   for (const message of messages) {
     const id = String(message.id);
@@ -228,7 +218,7 @@ export function toMobileTurns(
         const images = imageCountOf(message);
         if (!raw.trim() && images === 0) break;
         const { text, truncated } = clip(raw, TEXT_LIMIT);
-        const userImages = userImagesOf(message, uploadRootDir);
+        const userImages = userImagesOf(message);
         const commandName =
           typeof message.commandName === 'string' && message.commandName.trim()
             ? message.commandName.trim()

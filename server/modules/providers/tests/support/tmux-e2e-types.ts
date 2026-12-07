@@ -21,6 +21,6 @@ export type TmuxE2EHarness = Readonly<{
   startFakeExternal: (kind: ExternalLocalCliKind, sessionName: string, cwd?: string) => Promise<FakeTmuxAgent>;
   respawnFakeCodexPane: (sessionName: string, paneId: string, cwd?: string) => Promise<FakeTmuxAgent>;
   startFakeCodex: (sessionName: string, cwd?: string) => Promise<FakeTmuxAgent>;
-  startFakeCodexWithTranscript: (sessionName: string, sessionId: string, cwd?: string) => Promise<FakeTranscriptTmuxAgent>;
+  startFakeClaudeWithTranscript: (sessionName: string, sessionId: string, cwd?: string) => Promise<FakeTranscriptTmuxAgent>;
   startFakeCodexPane: (sessionName: string, cwd?: string) => Promise<FakeTmuxAgent>;
 }>;

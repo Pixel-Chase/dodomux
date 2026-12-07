@@ -183,7 +183,7 @@ test('real tmux interrupt cancels a running verified fake-agent turn and repeats
   );
 });
 
-test('real tmux external monitor notifies once per observed Codex turn and rebaselines restarts', {
+test('real tmux external monitor notifies once per observed Claude turn and rebaselines restarts', {
   skip: tmuxE2ESkip,
   timeout: 30_000,
 }, async (t) => {
@@ -207,7 +207,7 @@ test('real tmux external monitor notifies once per observed Codex turn and rebas
         activity,
         terminalOutcome: activity === 'waiting_user' ? 'reply_ready' as const : 'none' as const,
         evidenceCursor: `${turnOrdinal}:${activity}`,
-        evidenceDigest: `codex-${turnOrdinal}:${activity}`,
+        evidenceDigest: `claude-${turnOrdinal}:${activity}`,
         appSession: null,
         transcriptEnded: false,
       };
@@ -218,7 +218,7 @@ test('real tmux external monitor notifies once per observed Codex turn and rebas
         generationIdentityKey: completionExternalGenerationIdentityKey(identity),
         generationTargetId: 1,
         appSessionId: null,
-        target: { alias: 'e2e-codex' },
+        target: { alias: 'e2e-claude' },
       };
     })) as never,
     observeGeneration: (_targetId, _cursor, observation) => {
@@ -250,16 +250,16 @@ test('real tmux external monitor notifies once per observed Codex turn and rebas
     generationCount: () => 0,
   });
 
-  async function startBoundCodex(thread: string) {
+  async function startBoundClaude(thread: string) {
     const name = 'e2e-external-notify';
-    const agent = await harness.startFakeCodexWithTranscript(name, thread);
+    const agent = await harness.startFakeClaudeWithTranscript(name, thread);
     await agent.waitUntilReady();
     const live = await waitForDiscovered(harness, name, await harness.getSessionId(name));
     const verified = await assertFreshExternalTmuxTarget(live.tmux, live.process);
     await sendToTmuxPane(verified, 'open the fixture transcript');
     await agent.waitForTranscript();
   }
-  await startBoundCodex('01900000-0000-7000-8000-000000000001');
+  await startBoundClaude('01900000-0000-7000-8000-000000000001');
   discoveredSessions = await harness.discoverFromFreshProcess();
 
   await monitor.tick();
@@ -280,7 +280,7 @@ test('real tmux external monitor notifies once per observed Codex turn and rebas
   await monitor.tick();
   assert.equal(monitor.generationCount(), 0);
 
-  await startBoundCodex('01900000-0000-7000-8000-000000000002');
+  await startBoundClaude('01900000-0000-7000-8000-000000000002');
   discoveredSessions = await harness.discoverFromFreshProcess();
   await monitor.tick();
   assert.equal(notifications.length, 2, 'a restarted process waiting on first sight is a silent baseline');

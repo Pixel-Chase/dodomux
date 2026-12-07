@@ -21,6 +21,21 @@ type Entry = { turnId: string; item: Fields; startedAtMs?: number };
 type Pending = { id: number | string; prompt: TaskPrompt; finish?: (err?: Error) => void };
 const badInput = () => new AppError('Invalid task input.', { statusCode: 400, code: 'INVALID_TASK_INPUT' });
 
+/** Pages the daemon's loaded threads; ids are the daemon's own, in its order. */
+async function loadedThreadIds(connection: CodexConnection) {
+  const ids: string[] = [];
+  let cursor: string | null = null;
+  do {
+    const page: { data: string[]; nextCursor: string | null } = await connection.call('thread/loaded/list', {
+      limit: 12,
+      cursor,
+    });
+    ids.push(...page.data.filter(isCodexThreadId));
+    cursor = page.nextCursor;
+  } while (cursor);
+  return ids;
+}
+
 async function readTask(connection: CodexConnection, id: string) {
   const { thread } = await connection.call<{ thread: Fields }>('thread/read', { threadId: id });
   return thread.id === id ? taskSummary(thread) : null;
@@ -53,6 +68,10 @@ class Attachment {
     );
     this.ready = this.connection.ready
       .then(async () => {
+        // `thread/resume` loads a saved thread from disk when it is not running.
+        // Opening a task must never do that: only a thread the daemon already
+        // has loaded can be attached to.
+        if (!(await loadedThreadIds(this.connection)).includes(id)) throw stale();
         if (!(await readTask(this.connection, id))) throw stale();
         const { thread } = await this.connection.call<{ thread: Fields }>('thread/resume', {
           threadId: id,
@@ -232,14 +251,11 @@ export class CodexTasks {
     try {
       await connection.ready;
       const tasks: CodexTask[] = [];
-      let cursor: string | null = null;
-      do {
-        const page: { data: string[]; nextCursor: string | null } = await connection.call('thread/loaded/list', {
-          limit: 12,
-          cursor,
-        });
+      const ids = await loadedThreadIds(connection);
+      // Bounded fan-out: one page of reads at a time, as the daemon paged them.
+      for (let start = 0; start < ids.length; start += 12) {
         const rows = await Promise.all(
-          page.data.filter(isCodexThreadId).map((id) =>
+          ids.slice(start, start + 12).map((id) =>
             readTask(connection, id).catch((error) => {
               if (error instanceof AppError && error.code === 'CODEX_STALE') return null;
               throw error;
@@ -247,8 +263,7 @@ export class CodexTasks {
           ),
         );
         for (const row of rows) if (row) tasks.push(row);
-        cursor = page.nextCursor;
-      } while (cursor);
+      }
       return tasks.sort((a, b) => b.updatedAt - a.updatedAt);
     } finally {
       connection.close();

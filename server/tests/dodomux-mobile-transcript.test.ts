@@ -102,9 +102,8 @@ test('tool images reach the phone as references, never as base64', () => {
   assert.equal(plain.toolId, undefined);
 });
 
-test('user turns expose commandName and renderable user image references without leaking base64 or arbitrary paths', () => {
+test('user turns expose commandName and renderable user image references without leaking base64 or reading paths', () => {
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
-  const uploadRootDir = '/tmp/dodomux-uploads-unit';
   const turns = toMobileTurns(
     [
       msg({
@@ -115,19 +114,17 @@ test('user turns expose commandName and renderable user image references without
         commandName: '/frontend-design',
         images: [
           { data: `data:image/png;base64,${png}` },
-          { path: `${uploadRootDir}/bucket/shot.webp` },
+          { path: '/tmp/dodomux-uploads/bucket/shot.webp' },
           { path: '/etc/outside.png' },
         ],
       }),
     ],
-    { uploadRootDir },
   );
 
   assert.equal(turns[0]?.commandName, '/frontend-design');
   assert.equal(turns[0]?.imageCount, 3);
   assert.deepEqual(turns[0]?.userImages, [
     { index: 0, mediaType: 'image/png' },
-    { index: 1, mediaType: 'image/webp' },
   ]);
   assert.equal(JSON.stringify(turns[0]).includes(png), false);
 });

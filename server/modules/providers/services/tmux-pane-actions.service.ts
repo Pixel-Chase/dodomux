@@ -25,8 +25,6 @@ export type TmuxSelectionKey =
   | 'Space'
   | 'Tab'
   | 'BTab'
-  | 'S-Left'
-  | 'S-Right'
   | 'Escape';
 
 function tmuxProcessActionKey(
@@ -242,11 +240,11 @@ export type TmuxTurnSubmission = Readonly<{
 
 /**
  * Submits a user turn carrying optional local image paths and/or text to a
- * verified Claude Code or Codex tmux pane.
+ * verified Claude Code tmux pane.
  *
  * Each image path is pasted inside its own bracketed paste (`paste-buffer -p`)
- * before the prompt text so both Claude Code and Codex TUI paste handlers
- * attach the raster file natively (`[Image #1]`) instead of treating a combined
+ * before the prompt text so the Claude Code TUI paste handler
+ * attaches the raster file natively (`[Image #1]`) instead of treating a combined
  * string as plain text.
  */
 export async function sendTurnToTmuxPane(

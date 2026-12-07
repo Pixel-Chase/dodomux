@@ -6,7 +6,6 @@ import { mkdir, realpath, stat, lstat, access } from 'node:fs/promises';
 
 import {
   supportsExternalCliFullAccess,
-  type CodexRuntimeMode,
   type ExternalSpawnCli,
   type FullAccessExternalSpawnCli,
 } from '../../../../../shared/external-cli-spawn.js';
@@ -17,7 +16,6 @@ import { PANE_TAGS } from '../tmux-pane-tags.js';
 
 import type { ExternalCliSession, ExternalPane, ProcessTreeEntry } from './contracts-and-resume.js';
 import { inferClaudeSessionIds } from './provider-runtime-inference.js';
-import { inferOpenCodexThreadIds } from './codex-runtime-inference.js';
 import { runCommand } from './process-classification.js';
 
 
@@ -27,11 +25,7 @@ export async function inferExternalProviderSessionIds(args: {
   procs: ProcessTreeEntry[];
 }): Promise<Map<string, string>> {
   const sessions = args.sessions.filter((session) => !session.connectionIssue);
-  const [codex, claude] = await Promise.all([
-    inferOpenCodexThreadIds({ sessions, procs: args.procs }),
-    inferClaudeSessionIds({ sessions, panes: args.panes, procs: args.procs }),
-  ]);
-  return new Map([...codex, ...claude]);
+  return inferClaudeSessionIds({ sessions, panes: args.panes, procs: args.procs });
 }
 
 export function normalizeExternalPaneOutput(output: string, maxChars = 32_768): string {
@@ -296,7 +290,6 @@ export async function spawnExternalCliSession(
   cwd: string,
   options: {
     fullAccess?: boolean;
-    codexRuntime?: CodexRuntimeMode;
     prompt?: string;
     readPaneIdentity?: boolean;
     environment?: Readonly<Record<string, string | undefined>>;
@@ -311,25 +304,17 @@ export async function spawnExternalCliSession(
   const normalizedPrompt = normalizeExternalSpawnPrompt(options.prompt);
   const run = options.run ?? runCommand;
   const executable = await resolveExternalCliExecutable(cli);
-  const runtimePath = buildExternalCliRuntimePath(process.env.PATH ?? '', homedir(), process.execPath, executable);
-  // A shared Codex daemon owns the rollout outside the pane's process tree.
-  // Prefer its native standalone mode so discovery can prove the transcript
-  // through the pane process's open files. Probe instead of assuming that
-  // older installed CLIs accept this flag; never change the user's config.
-  const codexHelp = cli === 'codex' && options.codexRuntime !== 'shared'
-    ? await run('/usr/bin/env', ['PATH=' + runtimePath, executable, '--help']).catch(() => '')
-    : '';
-  const standaloneArgs = /^[ \t]+--no-daemon(?:\s|$)/m.test(codexHelp) ? ['--no-daemon'] : [];
   const launch = await (options.launch ?? resolveTmuxSpawnLaunch)();
+  // No runtime flag is added: an agent starts the way the user's own CLI
+  // would, with its own daemon settings.
   const cliArgs = [
-    ...standaloneArgs,
     ...externalCliFullAccessArgs(cli, fullAccess),
     // `--` terminates option parsing so a prompt starting with `-` is never a CLI flag.
     ...(normalizedPrompt ? ['--', normalizedPrompt] : []),
   ];
   await run(launch.command, [
     ...launch.prefixArgs,
-    ...buildExternalCliTmuxSpawnArgs(executable, tmuxName, cwd, runtimePath, cliArgs),
+    ...buildExternalCliTmuxSpawnArgs(executable, tmuxName, cwd, undefined, cliArgs),
   ]);
   try {
     await run('tmux', ['set-option', '-t', tmuxName, PANE_TAGS.cli_kind, cli]);

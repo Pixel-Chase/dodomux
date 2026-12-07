@@ -5,13 +5,17 @@ import { sessionIdFromPath, sessionPath } from './sessionLink';
 
 export type SessionView = 'conversation' | 'terminal';
 
+/**
+ * A Codex pane is a terminal only: Codex conversations are the tasks of the
+ * Codex tab. A Claude pane opens on its conversation unless the terminal was
+ * asked for.
+ */
 export function paneView(
-  session: Pick<DodoSession, 'provider' | 'transcript' | 'conversationKey'> | null,
+  session: Pick<DodoSession, 'provider'> | null,
   requested?: SessionView,
 ): { view: SessionView; hasConversation: boolean } {
-  const codex = session?.provider === 'codex';
-  const hasConversation = !codex || (session.transcript === 'verified' && Boolean(session.conversationKey));
-  const terminal = !hasConversation || requested === 'terminal' || (codex && !requested);
+  const hasConversation = session?.provider !== 'codex';
+  const terminal = !hasConversation || requested === 'terminal';
   return { view: terminal ? 'terminal' : 'conversation', hasConversation };
 }
 

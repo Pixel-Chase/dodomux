@@ -435,7 +435,7 @@ export const sessionsService = {
   async fetchMessageImages(
     sessionId: string,
     messageId: string,
-  ): Promise<Array<{ path?: string; data?: string }>> {
+  ): Promise<Array<{ data?: string }>> {
     const session = sessionsDb.getSessionById(sessionId);
     if (!session?.provider_session_id) {
       throw new AppError(`Session "${sessionId}" was not found.`, {
@@ -462,11 +462,8 @@ export const sessionsService = {
     }
     return matched.images.map((item) => {
       if (!item || typeof item !== 'object') return {};
-      const record = item as { path?: unknown; data?: unknown };
-      return {
-        ...(typeof record.path === 'string' ? { path: record.path } : {}),
-        ...(typeof record.data === 'string' ? { data: record.data } : {}),
-      };
+      const { data } = item as { data?: unknown };
+      return typeof data === 'string' ? { data } : {};
     });
   },
 

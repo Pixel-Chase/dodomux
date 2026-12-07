@@ -212,14 +212,15 @@ test('losing the thread disarms a running monitor and suppresses completion unti
   const h = harness();
   h.setAnswer(resolved('running', 'none', 'first-run'));
   await h.monitor.tick();
-  for (const binding of ['inferred', undefined]) {
-    h.setSessions([session({ binding })]);
+  // The process no longer names its session (no binding, or no id at all).
+  for (const lost of [{ binding: undefined }, { providerSessionId: undefined }]) {
+    h.setSessions([session(lost)]);
     h.setAnswer(resolved('waiting_user', 'reply_ready', 'untrusted-result'));
     await h.monitor.tick();
   }
   assert.equal(h.decisions.length, 0);
   assert.ok(h.observed.some(({ observation }) => observation === 'unknown'));
-  h.setSessions([session({ binding: 'tagged' })]);
+  h.setSessions([session({ binding: 'observed' })]);
   h.setAnswer(resolved('waiting_user', 'reply_ready', 'verified-result'));
   await h.monitor.tick();
   assert.deepEqual(h.wakes, []);
@@ -230,11 +231,11 @@ test('losing the thread disarms a running monitor and suppresses completion unti
   assert.equal(h.wakes.length, 1);
 });
 
-test('only Claude and Codex generations are monitored', async () => {
+test('only Claude generations are monitored: a Codex pane is a terminal', async () => {
   const h = harness();
   h.setSessions([session({ kind: 'cursor' }), session({ kind: 'omp', paneId: '%3' }), session({ kind: 'codex', paneId: '%2' }), session({ kind: 'cursor', agentPid: undefined })]);
   await h.monitor.tick();
-  assert.equal(h.decisions.length, 1);
+  assert.equal(h.decisions.length, 0);
   assert.equal(h.observed.length, 0);
 });
 

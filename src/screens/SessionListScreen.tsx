@@ -14,13 +14,12 @@ import { useCodexResource } from '../hooks/useCodexResource';
 import type { SocketConnectionState } from '../hooks/useDodoSocket';
 import type { SessionWatchEntry } from '../hooks/useSessionNotificationWatch';
 import { useI18n } from '../i18n/useI18n';
-import type { DodoSession, ProviderKind } from '../types/dodo';
+import type { DodoSession } from '../types/dodo';
 import { paneView, type SessionView } from '../utils/appRoute';
 import { formatRelativeTime } from '../utils/relativeTime';
 import { getSessionList, type ListSection, type SessionListFilter as Filter } from '../utils/sessionList';
 
 const FILTERS: readonly Filter[] = ['all', 'WAIT', 'RUN', 'READY'];
-const PROVIDERS: readonly ProviderKind[] = ['claude', 'codex'];
 
 function parseInitialFilter(search: string): Filter {
   const raw = new URLSearchParams(search).get('filter');
@@ -173,9 +172,6 @@ const SessionCard: React.FC<{
                 </span>
               )}
             </div>
-            {session.provider === 'codex' && session.transcript === 'unverified' && (
-              <p className="mt-1 text-xs text-muted">{t('session.terminalOnly')}</p>
-            )}
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1">
@@ -268,6 +264,80 @@ const SessionCard: React.FC<{
   );
 };
 
+const CodexTaskCard: React.FC<{ task: CodexTask; onOpen: () => void }> = ({ task, onOpen }) => {
+  const { t, locale } = useI18n();
+  const time = formatRelativeTime(new Date(task.updatedAt * 1000).toISOString(), locale);
+
+  const cardBorder =
+    task.status === 'WAIT'
+      ? 'border-amber-500/40 hover:bg-[#1e293b]/90'
+      : task.status === 'RUN'
+        ? 'border-[#334155] hover:border-mint-strong/40'
+        : task.status === 'ERROR'
+          ? 'border-rose-500/40 hover:bg-[#1e293b]/90'
+          : 'border-[#334155] hover:border-[#64748b]';
+
+  const iconBox =
+    task.status === 'WAIT'
+      ? 'bg-amber-500/15 text-amber-400'
+      : task.status === 'RUN'
+        ? 'bg-mint-on text-mint-strong'
+        : task.status === 'ERROR'
+          ? 'bg-rose-500/15 text-rose-400'
+          : 'bg-[#334155]/60 text-[#94a3b8]';
+
+  const statusPill =
+    task.status === 'WAIT'
+      ? 'border border-amber-500/30 bg-amber-500/20 font-semibold text-amber-300'
+      : task.status === 'RUN'
+        ? 'border border-mint-strong/30 bg-mint-on font-semibold text-mint-strong'
+        : task.status === 'ERROR'
+          ? 'border border-rose-500/30 bg-rose-500/20 font-semibold text-rose-300'
+          : 'bg-[#334155]/70 font-medium text-[#94a3b8]';
+
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className={`group relative block w-full cursor-pointer rounded-xl border bg-[#1e293b] p-4 text-left shadow-sm transition-all duration-150 active:scale-98 ${cardBorder}`}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 items-start gap-3">
+          <div className={`mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg ${iconBox}`}>
+            <MaterialIcon name="code_blocks" size={20} />
+          </div>
+          <div className="min-w-0">
+            <h2 className="line-clamp-2 text-[15px] leading-snug font-semibold text-[#f8fafc] transition-colors group-hover:text-mint-strong">
+              {task.title || t('task.title')}
+            </h2>
+            <p className="mt-1 truncate font-mono text-xs text-[#94a3b8]">{task.cwd}</p>
+          </div>
+        </div>
+        <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] ${statusPill}`}>
+          {task.status === 'RUN' && <span className="size-1.5 animate-pulse rounded-full bg-mint-strong" aria-hidden="true" />}
+          <span>{t(`status.${task.status}`)}</span>
+        </span>
+      </div>
+      <div className="mt-3.5 flex items-center justify-between border-t border-[#334155]/60 pt-3 text-xs text-[#94a3b8]">
+        <div className="flex items-center gap-1.5">
+          <MaterialIcon name="schedule" size={14} className="text-[#64748b]" />
+          <span>{time}</span>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="rounded bg-[#0f172a] px-2 py-0.5 font-mono text-[11px] text-[#64748b]">
+            {task.id.slice(-8)}
+          </span>
+          <MaterialIcon
+            name="chevron_right"
+            size={16}
+            className="text-[#64748b] transition-colors group-hover:text-mint-strong"
+          />
+        </div>
+      </div>
+    </button>
+  );
+};
+
 export const SessionListScreen: React.FC<SessionListScreenProps> = ({
   section,
   sessionsLoaded,
@@ -292,7 +362,7 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
   onNewSession,
   onNavigate,
 }) => {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const isCodex = section === 'codex';
   const taskList = useCodexResource<{ tasks: CodexTask[] }>(isCodex ? '/api/dodo/codex-tasks' : null, 6000);
   const tasks = taskList.error === null ? taskList.data?.tasks : undefined;
@@ -302,7 +372,6 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
   const [filter, setFilter] = useState<Filter>(() =>
     typeof window !== 'undefined' ? parseInitialFilter(window.location.search) : 'all',
   );
-  const [providerFilter, setProviderFilter] = useState<ProviderKind | 'all'>('all');
   const [query, setQuery] = useState('');
   const [swipedSessionId, setSwipedSessionId] = useState<string | null>(null);
   const [pullPx, setPullPx] = useState(0);
@@ -357,8 +426,8 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
   };
 
   const { counts, visiblePanes, visibleTasks } = useMemo(
-    () => getSessionList(section, sessions, tasks, providerFilter, filter, query),
-    [section, sessions, tasks, providerFilter, filter, query],
+    () => getSessionList(section, sessions, tasks, filter, query),
+    [section, sessions, tasks, filter, query],
   );
   const emptyText = isCodex
     ? t(tasks?.length ? 'task.emptyFiltered' : 'task.empty')
@@ -409,16 +478,187 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
     );
   };
 
+  const handleManualRefreshClick = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    try {
+      await refresh();
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  if (isCodex) {
+    const connBadge =
+      taskConnection === 'connected'
+        ? { pill: 'bg-mint-on text-mint-strong', dot: 'bg-mint-strong animate-pulse', label: t('conn.connected') }
+        : taskConnection === 'reconnecting'
+          ? { pill: 'bg-amber-500/20 text-amber-300', dot: 'bg-amber-400 animate-pulse', label: t('conn.reconnecting') }
+          : { pill: 'bg-rose-500/20 text-rose-300', dot: 'bg-rose-400', label: t('conn.offline') };
+
+    return (
+      <div className="flex min-h-dvh flex-col bg-[#0f172a] text-[#f8fafc]">
+        <header className="pt-safe sticky top-0 z-40 w-full bg-[#1e293b]/95 shadow-sm backdrop-blur-md">
+          <div className="mx-auto flex w-full max-w-md items-center justify-between px-4 py-3 md:max-w-2xl">
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-mint-on text-mint-strong">
+                <MaterialIcon name="terminal" size={20} />
+              </div>
+              <div className="flex min-w-0 flex-col">
+                <div className="flex items-center gap-2">
+                  <h1 className="font-display text-xl leading-none font-bold tracking-tight text-mint-strong">
+                    {t('agent.codex')}
+                  </h1>
+                  <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium ${connBadge.pill}`}>
+                    <span className={`size-1.5 rounded-full ${connBadge.dot}`} aria-hidden="true" />
+                    <span>{connBadge.label}</span>
+                  </span>
+                </div>
+                <span className="mt-0.5 truncate text-[11px] text-[#94a3b8]">{t('task.subtitle')}</span>
+              </div>
+            </div>
+            <button
+              type="button"
+              aria-label={t('status.refresh')}
+              title={t('conn.refreshTitle')}
+              onClick={() => void handleManualRefreshClick()}
+              className="flex size-9 shrink-0 items-center justify-center rounded-xl text-[#94a3b8] transition-all duration-150 ease-out hover:bg-[#334155] hover:text-mint-strong active:scale-95"
+            >
+              <MaterialIcon name="refresh" size={22} className={refreshing || loading ? 'animate-spin' : ''} />
+            </button>
+          </div>
+        </header>
+
+        <main
+          onTouchStart={onMainTouchStart}
+          onTouchMove={onMainTouchMove}
+          onTouchEnd={() => void onMainTouchEnd()}
+          onTouchCancel={() => {
+            pullGestureRef.current = null;
+            setPullPx(0);
+          }}
+          className="mx-auto w-full max-w-md flex-1 space-y-4 px-4 pt-4 pb-28 md:max-w-2xl"
+        >
+          {(pullPx > 12 || refreshing) && (
+            <div
+              role="status"
+              className="flex items-center justify-center gap-2 rounded-full bg-[#1e293b]/90 py-1.5 text-xs font-medium text-mint-strong"
+            >
+              <MaterialIcon name="refresh" size={15} className={refreshing ? 'animate-spin' : ''} />
+              <span>
+                {refreshing
+                  ? t('list.refreshing')
+                  : pullPx >= PULL_TRIGGER_PX
+                    ? t('list.releaseToRefresh')
+                    : t('list.pullToRefresh')}
+              </span>
+            </div>
+          )}
+
+          {flash && (
+            <div role="status" className="flex items-start justify-between gap-3 rounded-xl border-l-4 border-mint-strong bg-[#1e293b] px-4 py-3 text-sm text-mint-strong">
+              <p>{flash}</p>
+              <button
+                type="button"
+                onClick={onDismissFlash}
+                aria-label={t('list.dismiss')}
+                className="-m-1 flex size-8 shrink-0 items-center justify-center rounded-full text-mint-strong hover:bg-[#334155]"
+              >
+                <MaterialIcon name="close" size={16} />
+              </button>
+            </div>
+          )}
+
+          <section className="space-y-3">
+            <div className="relative">
+              <label htmlFor="dodo-session-search" className="sr-only">{searchLabel}</label>
+              <MaterialIcon
+                name="search"
+                size={20}
+                className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-[#64748b]"
+              />
+              <input
+                id="dodo-session-search"
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder={searchLabel}
+                autoComplete="off"
+                className="w-full rounded-xl border border-[#334155] bg-[#1e293b] py-2.5 pr-4 pl-10 text-sm text-[#f8fafc] placeholder-[#64748b] transition-all duration-150 outline-none focus:border-mint-strong focus:ring-1 focus:ring-mint-strong/40"
+              />
+            </div>
+
+            <div role="group" aria-label={t('list.filters')} className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1">
+              {FILTERS.map((value) => {
+                const selected = value === filter;
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => setFilter(value)}
+                    className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-medium whitespace-nowrap transition-all duration-150 active:scale-95 ${
+                      selected
+                        ? 'bg-mint-strong text-black'
+                        : 'border border-[#334155] bg-[#1e293b] text-[#94a3b8] hover:text-[#f8fafc]'
+                    }`}
+                  >
+                    {t(`list.filter.${value}`, { count: counts[value] })}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          <StatusAlertBanner onOpen={() => onNavigate('status')} />
+
+          <PwaInstallBanner
+            isInstallable={isInstallable}
+            isIosSafari={isIosSafari}
+            isInstalled={isInstalled}
+            onInstall={onInstallPwa}
+          />
+
+          {visibleTasks.length > 0 ? (
+            <ul className="space-y-3">
+              {visibleTasks.map((task) => (
+                <li key={task.id}>
+                  <CodexTaskCard task={task} onOpen={() => onOpenTask(task.id)} />
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="space-y-2 py-12 text-center" role="status">
+              <MaterialIcon name="inbox" size={36} className="text-[#64748b]" />
+              <p className="text-sm text-[#94a3b8]">{offline ? t('task.offline') : loading ? t('common.loading') : emptyText}</p>
+              {!loading && !tasks?.length && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('list')}
+                  className="min-h-11 px-3 text-sm font-semibold text-mint-strong transition-colors hover:text-mint"
+                >
+                  {t('task.openTerminals')}
+                </button>
+              )}
+            </div>
+          )}
+        </main>
+
+        <BottomNav active={section} onNavigate={onNavigate} />
+      </div>
+    );
+  }
+
   return (
     <div className="flex min-h-dvh flex-col bg-canvas">
       <AppHeader
         left={
           <BrandMark
-            suffix={t(isCodex ? 'agent.codex' : 'nav.terminals')}
-            subtitle={<ConnectionPill state={isCodex ? taskConnection : connectionState} variant="sub" onRefresh={refresh} />}
+            suffix={t('nav.terminals')}
+            subtitle={<ConnectionPill state={connectionState} variant="sub" onRefresh={refresh} />}
           />
         }
-        right={!isCodex && (
+        right={(
           <button
             type="button"
             onClick={onNewSession}
@@ -512,26 +752,6 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
                 </button>
               );
             })}
-            {!isCodex && <span className="mx-0.5 h-4 w-px shrink-0 bg-line/60" aria-hidden="true" />}
-            {!isCodex && PROVIDERS.map((provider) => {
-              const selected = providerFilter === provider;
-              return (
-                <button
-                  key={provider}
-                  type="button"
-                  aria-pressed={selected}
-                  onClick={() => setProviderFilter((current) => (current === provider ? 'all' : provider))}
-                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs whitespace-nowrap transition-all duration-150 active:scale-95 ${
-                    selected
-                      ? 'bg-soft font-semibold text-ink ring-1 ring-mint/45'
-                      : 'bg-surface/80 font-medium text-body hover:bg-soft/70 hover:text-ink'
-                  }`}
-                >
-                  <ProviderIcon provider={provider} size={13} />
-                  <span>{provider === 'claude' ? 'Claude' : 'Codex'}</span>
-                </button>
-              );
-            })}
           </div>
         </section>
 
@@ -544,45 +764,16 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
           onInstall={onInstallPwa}
         />
 
-        {visibleTasks.length > 0 && (
-          <ul className="space-y-3">
-            {visibleTasks.map(task => (
-              <li key={task.id}>
-                <button
-                  type="button"
-                  onClick={() => onOpenTask(task.id)}
-                  className={`w-full rounded-2xl bg-surface p-4 text-left ${task.status === 'WAIT' ? 'border-l-4 border-pending' : ''}`}
-                >
-                  <div className="flex items-center gap-3">
-                    <ProviderIcon provider="codex" size={18} />
-                    <span className="min-w-0 flex-1 truncate font-semibold text-ink">{task.title || t('task.title')}</span>
-                    <StatusBadge status={task.status} />
-                  </div>
-                  <p className="mt-2 truncate text-xs text-muted">{task.cwd}</p>
-                  <p className="mt-2 flex justify-between text-xs text-muted">
-                    <span>{formatRelativeTime(new Date(task.updatedAt * 1000).toISOString(), locale)}</span>
-                    <span className="font-mono">{task.id.slice(-8)}</span>
-                  </p>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
         {visiblePanes.length > 0 && (
           <section className="space-y-3">
             {(onEditAlias || onRequestCloseSession) && <p className="px-1 text-[11px] text-muted">{t('list.swipeHint')}</p>}
             <ul className="space-y-4">{visiblePanes.map(renderPane)}</ul>
           </section>
         )}
-        {!visiblePanes.length && !visibleTasks.length && (
+        {!visiblePanes.length && (
           <div className="space-y-2 py-16 text-center" role="status">
-            <MaterialIcon name={isCodex ? 'chat' : 'terminal'} size={36} className="text-muted" />
-            <p className="text-sm text-muted">{offline ? t('task.offline') : loading ? t('common.loading') : emptyText}</p>
-            {isCodex && !loading && !tasks?.length && (
-              <button type="button" onClick={() => onNavigate('list')} className="min-h-11 px-3 text-sm font-semibold text-mint">
-                {t('task.openTerminals')}
-              </button>
-            )}
+            <MaterialIcon name="terminal" size={36} className="text-muted" />
+            <p className="text-sm text-muted">{loading ? t('common.loading') : emptyText}</p>
           </div>
         )}
       </main>

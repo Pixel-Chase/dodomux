@@ -133,10 +133,10 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
   const pickerOpen = manualSkillSheetOpen || inlineAutocompleteOpen;
   const filteredSkills = useMemo(() => {
     if (manualSkillSheetOpen) {
-      return filterSkills(skills, manualSkillSearch, null);
+      return filterSkills(skills, manualSkillSearch);
     }
     if (inlineQuery) {
-      return filterSkills(skills, inlineQuery.query, inlineQuery.trigger);
+      return filterSkills(skills, inlineQuery.query);
     }
     return skills;
   }, [inlineQuery, manualSkillSearch, manualSkillSheetOpen, skills]);

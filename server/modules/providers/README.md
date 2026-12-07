@@ -1,18 +1,21 @@
 # Providers module
 
 Everything DodoMux knows about Claude Code and Codex running in tmux: finding
-their panes, proving which pane and process an action is for, reading their
-transcripts, recognizing their prompts, and starting a new agent. Other modules
-import it through `index.ts` only.
+their panes, proving which pane and process an action is for, and starting a
+new agent. For Claude Code it also reads the transcript and recognizes the
+prompts on screen. A Codex pane is a terminal only: Codex conversations,
+approvals and notifications belong to `server/modules/codex-tasks`, which talks
+to the Codex app-server and knows nothing about tmux. Other modules import this
+one through `index.ts` only.
 
 ## Map
 
 | Area | Files (under `services/`) |
 | --- | --- |
-| Pane discovery | `host-discovery-snapshot` (one shared `tmux list-panes` + `ps` capture), `local-tmux-discovery` (explicit sockets, see `docs/TMUX-DISCOVERY.md`), `external-cli-sessions/*` (classification, transcript binding, Codex thread inference), `discovery-collector` (snapshots with presence grace) |
+| Pane discovery | `host-discovery-snapshot` (one shared `tmux list-panes` + `ps` capture), `local-tmux-discovery` (explicit sockets, see `docs/TMUX-DISCOVERY.md`), `external-cli-sessions/*` (classification, Claude transcript binding), `discovery-collector` (snapshots with presence grace) |
 | Verification and actions | `tmux-fresh-verifier` (the only place a `VerifiedTmuxActionTarget` is created), `tmux-pane-actions` (capture, text, keys, raw input), `tmux-runner`, `tmux-view-session` (private grouped sessions for the full terminal), `attach-capability`, `pane-output-stream` |
 | Prompts | `tmux-interactive-prompt` (approvals, plan confirmations, questions), `tmux-ask-selection` (free-text answer screens), `tmux-output-activity-monitor` + `tmux-input-occurrence` (screen-based "needs input" detection) |
-| Transcripts | `provider.registry` with `list/claude` and `list/codex`, `sessions.service`, `sessions-watcher` + `session-indexing-scheduler`, `external-session-activity` (RUN/WAIT/READY from transcript activity), `transcript-change` |
+| Transcripts | `provider.registry` with `list/claude`, `sessions.service`, `sessions-watcher` + `session-indexing-scheduler`, `external-session-activity` (RUN/WAIT/READY from transcript activity), `transcript-change` |
 | Starting an agent | `provider.routes.ts` (`POST /sessions/external/spawn`, `GET /fs/dir-suggestions`), `external-cli-sessions/inference-and-spawn`, `tmux-spawn-scope`, `full-access-spawn-policy`, `tmux-session-name`, `home-dirs` |
 
 ## Rules
@@ -20,9 +23,15 @@ import it through `index.ts` only.
 - Only `tmux-fresh-verifier` mints verified targets, from one uncached discovery
   scan, and every action re-reads the pane identity before sending a key. A test
   enforces that no other file mentions the factory.
-- A pane's transcript binding is `tagged` (DodoMux spawn tag), `observed`
-  (process-bound evidence) or `inferred` (cwd and time only). An inferred
-  binding is never shown as the pane's conversation and never turned into input.
+- A pane has a transcript only when its own process names the session: a
+  resume id in its argv, a runtime receipt, or a transcript file it holds open.
+  That is the single binding level (`observed`). Nothing is guessed from a
+  working directory or a time window, and DodoMux writes no session id onto a
+  pane: the only pane tags are `cli_kind` and `full_access`, set at spawn.
+- A Codex pane never gets a session id, a conversation, a parsed prompt, or a
+  push. It is listed, verified and attached like any agent pane, and messages
+  and prompt answers to it are refused (`PANE_IS_TERMINAL_ONLY`); raw terminal
+  input still works.
 - A Claude runtime receipt (`~/.claude/sessions/<pid>.json`) names its pane
   as `<session>:@<window>.%<pane>`, and Claude records it once, at startup
   (checked with Claude Code 2.1.337). The session part goes stale: the session
@@ -36,7 +45,7 @@ import it through `index.ts` only.
 - Screen parsers fail closed: an unrecognized screen yields no prompt, and the
   phone falls back to the raw terminal.
 - Images a tool returned to the agent (Claude's Read of an image, MCP
-  screenshots, Codex's `view_image`) are kept on the tool result only when the
+  screenshots) are kept on the tool result only when the
   transcript embeds them (`server/shared/tool-result-images.ts`): PNG, JPEG,
   GIF or WebP whose bytes match the type. A file path or URL is never opened.
   The phone gets references and loads each image from
@@ -47,14 +56,6 @@ import it through `index.ts` only.
   multi-select question moves on with its `Next` row, never `Right` (which
   opens the next question, so the following `Enter` would answer it), and the
   form's "Review your answers" tab is a prompt of its own.
-- Codex prompt parsers follow screens captured from Codex 0.174.
-  `request_user_input` has no multi-select (its schema has no such field); the
-  last question of a form says "enter to submit all". An asynchronous question
-  (`request_user_input_async`) waits behind a summary (`? 1 question` /
-  `shift+← to answer`): that summary is a prompt whose only choice sends
-  Shift+Left, and it cannot be cancelled because Esc would interrupt the
-  running turn. In the opened panel "Other" is an in-place text field; a custom
-  answer is pasted only while that row is focused and still reads "Other".
 
 ## Providers
 
@@ -62,9 +63,9 @@ Each provider in `list/<provider>/` exposes two facets (`server/shared/interface
 
 - `sessions`: `normalizeMessage` and `fetchHistory`, turning the agent's native
   transcript into `NormalizedMessage`s. Keep message ids unique and stable, and
-  keep paging consistent (`limit: null` means everything). Both providers keep
+  keep paging consistent (`limit: null` means everything). The provider keeps
   the normalized history of recently read transcripts and, while a transcript
-  only grows, process just the appended records; a rewrite, a record that
+  only grows, processes just the appended records; a rewrite, a record that
   belongs earlier, or a changed subagent transcript rebuilds it.
   `sessionsService.fetchHistoryPage` returns one cursor page and prepares only
   that page for transport.
@@ -74,28 +75,19 @@ Each provider in `list/<provider>/` exposes two facets (`server/shared/interface
 | Provider | Transcripts | Notes |
 | --- | --- | --- |
 | Claude | `~/.claude/projects/**/*.jsonl` | Titles from `~/.claude/history.jsonl` and trailing title records |
-| Codex | `~/.codex/sessions/**/*.jsonl` | Titles from `~/.codex/session_index.jsonl` |
 
-Adding an agent means a provider folder, an entry in `provider.registry.ts`,
-the CLI in `shared/external-cli-spawn.ts` and `LLMProvider`, process
-classification in `external-cli-sessions/process-classification.ts`, and
-prompt parsers in `tmux-interactive-prompt.service.ts`, each with tests.
+Adding an agent whose transcript DodoMux reads means a provider folder, an
+entry in `provider.registry.ts`, the CLI in `shared/external-cli-spawn.ts` and
+`LLMProvider`, process classification in
+`external-cli-sessions/process-classification.ts`, and prompt parsers in
+`tmux-interactive-prompt.service.ts`, each with tests. An agent that is only a
+terminal, like Codex, needs the CLI entry and the classification.
 
-## Codex standalone startup
+## Starting an agent
 
-New Codex sessions default to standalone mode. If the installed CLI advertises
-`--no-daemon`, DodoMux passes it for that launch. Selecting the default Codex
-runtime uses the CLI's own daemon settings. Older versions and failed probes
-keep their native arguments. Neither choice changes global Codex settings.
-
-Codex history and structured conversation actions require the pane runtime to
-hold exactly one rollout and one matching Codex thread writer lock. After
-`/new`, a second lock may appear before the new thread writes its first
-message. Multiple locks, conflicting IDs, and CLIs without these locks fall
-back to the terminal. An argv resume ID, launch tag, recent file,
-or similar screen text cannot establish the currently displayed thread.
-Shared or ambiguous sessions keep their verified live terminal and screen
-attention hints. Exiting the frontend may leave shared background work running.
+A new agent starts the way the user's own CLI would: DodoMux adds no runtime
+flag and probes nothing, so a Codex started here uses the user's Codex daemon
+settings and its task appears in the Codex tab.
 
 ## Full-access startup
 

@@ -286,7 +286,7 @@ export const PromptPanel: React.FC<PromptPanelProps> = ({
         </div>
       )}
 
-      {!isBinaryApproval && prompt.cancellable !== false && (
+      {!isBinaryApproval && (
         <button
           type="button"
           disabled={busy}

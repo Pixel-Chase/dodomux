@@ -5,6 +5,7 @@ export {
   notifyRunFailed,
   notifyInputRequired,
   notifyStatusAlert,
+  notifyCodexTask,
   sendTestWebPush,
 } from '@/modules/notifications/services/notification-orchestrator.service.js';
 export {
@@ -13,6 +14,11 @@ export {
   startStatusAlertMonitor,
   type StatusPush,
 } from '@/modules/notifications/services/status-alert-monitor.service.js';
+export {
+  createCodexTaskMonitor,
+  startCodexTaskMonitor,
+  type CodexTaskPush,
+} from '@/modules/notifications/services/codex-task-monitor.service.js';
 export {
   createExternalTurnMonitor,
 } from '@/modules/notifications/services/external-turn-monitor.service.js';
