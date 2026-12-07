@@ -232,10 +232,21 @@ export function CodexTaskScreen({ id, back }: { id: string; back: () => void }) 
 
   function sendDraft({ message: text, images, skillIds }: SendTurnInput) {
     return run(async () => {
+      const target = draftTarget.current;
+      const shown = target ?? data;
+      if (!shown) return false;
+      const payload: TaskSendRequest = {
+        text, images, skillIds, attachment: shown.attachment,
+        expectedTurnId: shown.activeTurnId, lastStoredTurnId: shown.lastStoredTurnId,
+      };
+      const body = JSON.stringify(payload);
+      if (new Blob([body]).size > MAX_TASK_REQUEST_BYTES) {
+        setFailure('task.requestTooLarge');
+        return false;
+      }
       // A desktop turn can start and finish entirely between two phone polls.
       const latest = await refresh(true);
       if (!latest) return false;
-      const target = draftTarget.current;
       if (latest.task.id !== id) throw Object.assign(new Error(), { status: 409 });
       if (
         !target ||
@@ -245,15 +256,6 @@ export function CodexTaskScreen({ id, back }: { id: string; back: () => void }) 
       ) {
         rememberTarget(latest);
         setFailure('task.reviewDraft');
-        return false;
-      }
-      const payload: TaskSendRequest = {
-        text, images, skillIds, attachment: target.attachment,
-        expectedTurnId: target.activeTurnId, lastStoredTurnId: target.lastStoredTurnId,
-      };
-      const body = JSON.stringify(payload);
-      if (new Blob([body]).size > MAX_TASK_REQUEST_BYTES) {
-        setFailure('task.requestTooLarge');
         return false;
       }
       await apiFetch<void>(url + '/messages', { method: 'POST', body });

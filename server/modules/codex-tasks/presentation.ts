@@ -6,7 +6,7 @@ import type {
   TaskQuestion,
 } from '../../../shared/codex-tasks.js';
 
-import { skillMention } from './skills.js';
+import { skillMention, SKILL_REFERENCE } from './skills.js';
 
 type Fields = Record<string, unknown>;
 const fields = (value: unknown): Fields => (value && typeof value === 'object' ? (value as Fields) : {});
@@ -56,7 +56,7 @@ export function taskMessage(turnId: string, item: Fields): TaskMessage | null {
         if (!name) continue;
         const token = '$' + name;
         if (typeof skill.path === 'string') text = text.replaceAll(skillMention({ name, path: skill.path }), () => token);
-        if (!text.match(/\$[\w.:-]+/g)?.includes(token)) text = [text, token].filter(Boolean).join('\n');
+        if (!text.match(SKILL_REFERENCE)?.includes(token)) text = [text, token].filter(Boolean).join('\n');
       }
       base.imageCount = parts.filter((p) => p.type === 'image' || p.type === 'localImage').length;
       break;

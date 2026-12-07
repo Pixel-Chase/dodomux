@@ -156,8 +156,11 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
   }, [hasDraft, onDraftPresenceChange]);
 
   const skillLabel = (skill: DodoSkillItem) => {
-    const duplicate = skill.id && skills.some(other => other.name === skill.name && other.id !== skill.id);
-    return duplicate ? `${skillToken(skill)} · ${skill.id!.slice(0, 8)}` : skillToken(skill);
+    const token = skillToken(skill);
+    if (skill.id && skills.some(other => other.name === skill.name && other.id !== skill.id)) {
+      return `${token} · ${skill.id.slice(0, 8)}`;
+    }
+    return token;
   };
 
   const handleSelectSkill = (skill: DodoSkillItem) => {

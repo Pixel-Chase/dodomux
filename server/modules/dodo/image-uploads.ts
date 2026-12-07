@@ -65,7 +65,14 @@ export function validateIncomingImages(raw: unknown): ValidatedUploadImage[] {
         statusCode: 400,
       });
     }
-    const decoded = decodeToolImage({ mediaType, data });
+    // Buffer.from tolerates non-base64 characters and silently discards trailing
+    // garbage. Reject those payloads before staging bytes for either agent.
+    const compact = data.replace(/\s+/g, '');
+    if (compact.length > 4 * Math.ceil(MAX_SEND_IMAGE_BYTES / 3) || compact.length % 4 === 1 ||
+        (compact.includes('=') && compact.length % 4 !== 0) || !/^[A-Za-z0-9+/]+={0,2}$/.test(compact)) {
+      throw new AppError('Invalid or oversized image data.', { code: 'INVALID_IMAGE_PAYLOAD', statusCode: 400 });
+    }
+    const decoded = decodeToolImage({ mediaType, data: compact });
     if (!decoded || decoded.bytes.length === 0 || decoded.bytes.length > MAX_SEND_IMAGE_BYTES) {
       throw new AppError('Unsupported, corrupted, or oversized raster image.', {
         code: 'INVALID_IMAGE_PAYLOAD',

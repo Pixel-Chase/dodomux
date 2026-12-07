@@ -28,7 +28,7 @@ export async function listSkillEntries(connection: CodexConnection, cwd: string,
     if (group.cwd !== cwd) continue;
     if (group.errors.length) console.warn('[Codex] Skill discovery errors:', group.errors.length);
     for (const s of group.skills) {
-      if (!s.enabled || !s.name || !isAbsolute(s.path) || !Object.hasOwn(scopes, s.scope)) continue;
+      if (!s.enabled || !s.name || typeof s.path !== 'string' || !isAbsolute(s.path) || !Object.hasOwn(scopes, s.scope)) continue;
       const id = createHash('sha256').update(JSON.stringify([threadId, s.scope, s.name, s.path, s.pluginId])).digest('hex');
       entries.push({ path: s.path, choice: {
         id, name: s.name, description: s.interface?.shortDescription || s.shortDescription || s.description,
@@ -57,6 +57,10 @@ export function skillMention({ name, path }: SelectedSkill) {
   return `[$${name}](${destination})`;
 }
 
+// Periods and colons can separate namespace components, but trailing punctuation
+// belongs to the user's sentence and must not make an existing mention disappear.
+export const SKILL_REFERENCE = /\$([\w-]+(?:[.:][\w-]+)*)/g;
+
 export function skillText(draft: string, skills: SelectedSkill[], steer: boolean): string {
   if (!skills.length) return draft;
   const references = new Map<string, string[]>();
@@ -66,7 +70,10 @@ export function skillText(draft: string, skills: SelectedSkill[], steer: boolean
     if (!tokens.includes(token)) tokens.push(token);
     references.set(skill.name, tokens);
   }
-  const text = draft.replace(/\$([\w.:-]+)/g, (original, name: string) => {
+  // Normalize a previously rendered link before inserting the verified selection.
+  let body = draft;
+  for (const skill of skills) body = body.replaceAll(skillMention(skill), () => '$' + skill.name);
+  const text = body.replace(SKILL_REFERENCE, (original, name: string) => {
     const tokens = references.get(name);
     references.delete(name);
     return tokens ? tokens.join(' ') : original;
