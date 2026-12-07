@@ -54,7 +54,7 @@ export const en = {
   'task.title': 'Codex task',
   'task.openTerminals': 'Open terminals',
   'task.offline': 'Codex shared server is unavailable.',
-  'task.gone': 'This task is no longer loaded. Return to the task list.',
+  'task.gone': 'This task is no longer available. It may have been archived. Return to the task list.',
   'task.unsupported': 'Handle this request in the original Codex client.',
   'task.permissions': 'Grant these permissions for this turn?',
   'task.allowTurn': 'Allow for this turn',

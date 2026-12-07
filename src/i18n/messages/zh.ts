@@ -51,7 +51,7 @@ export const zh = {
   'task.title': 'Codex 任务',
   'task.openTerminals': '查看终端',
   'task.offline': '无法连接 Codex 共享后台。',
-  'task.gone': '此任务已离开共享后台，请返回任务列表。',
+  'task.gone': '此任务已不可用，可能已归档。请返回任务列表。',
   'task.unsupported': '请在原来的 Codex 客户端处理这项请求。',
   'task.permissions': '在本轮授予以下权限？',
   'task.allowTurn': '仅本轮允许',

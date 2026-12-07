@@ -5,8 +5,10 @@ import { AppHeader, BackButton } from '../components/AppHeader';
 import { ConversationComposer } from '../components/ConversationComposer';
 import { ConversationStatusDot } from '../components/ConversationStatusDot';
 import { ConversationView } from '../components/ConversationView';
+import { MaterialIcon } from '../components/MaterialIcon';
 import { PromptCard, promptButtonTone } from '../components/PromptCard';
 import { ProviderIcon } from '../components/ProviderIcon';
+import { RunningBar } from '../components/RunningBar';
 import { useVisualViewportHeight } from '../hooks/useVisualViewportHeight';
 import { useCodexResource } from '../hooks/useCodexResource';
 import { useI18n } from '../i18n/useI18n';
@@ -43,7 +45,7 @@ function Decision({
                   type="button"
                   key={o.label}
                   aria-pressed={answers[q.id] === o.label}
-                  className={`min-h-11 w-full rounded-xl px-4 py-2.5 text-left text-sm font-semibold ${answers[q.id] === o.label ? promptButtonTone.primary : promptButtonTone.neutral}`}
+                  className={`min-h-11 w-full rounded-xl px-4 py-2.5 text-left text-sm font-semibold transition-all active:scale-99 disabled:opacity-60 ${answers[q.id] === o.label ? promptButtonTone.primary : promptButtonTone.neutral}`}
                   onClick={() => setAnswers({ ...answers, [q.id]: o.label })}
                 >
                   {o.label}
@@ -57,7 +59,8 @@ function Decision({
                   rows={1}
                   aria-label={q.question}
                   maxLength={8000}
-                  className="min-h-11 w-full resize-y rounded-xl bg-canvas px-3.5 py-3 text-sm text-ink"
+                  placeholder={t('prompt.answerPlaceholder')}
+                  className="min-h-11 w-full resize-none rounded-xl border-0 bg-canvas px-3.5 py-3 text-sm leading-5 text-ink placeholder:text-muted focus:ring-1 focus:ring-mint focus:outline-hidden"
                   value={answers[q.id] ?? ''}
                   onChange={(e) => setAnswers({ ...answers, [q.id]: e.target.value })}
                 />
@@ -65,11 +68,12 @@ function Decision({
             </fieldset>
           ))}
           <button
-            className={button}
+            type="button"
+            className="h-11 w-full rounded-xl bg-mint-strong text-sm font-semibold text-mint-on transition-all hover:bg-mint active:scale-98 disabled:opacity-50"
             disabled={disabled || prompt.questions.some((q) => !answers[q.id]?.trim())}
             onClick={() => onAnswer(answers)}
           >
-            {t('common.send')}
+            {t('prompt.submit')}
           </button>
         </>
       ) : (
@@ -77,15 +81,19 @@ function Decision({
           <pre className="max-h-64 overflow-auto font-mono text-sm wrap-anywhere whitespace-pre-wrap text-ink">
             {prompt.description}
           </pre>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex items-center gap-3 pt-1">
             {prompt.choices.map((choice) => (
               <button
                 key={choice}
-                className={`min-h-11 flex-1 rounded-xl px-4 text-sm font-semibold disabled:opacity-50 ${promptButtonTone[choice === 'accept' ? 'primary' : choice === 'decline' ? 'danger' : 'neutral']}`}
+                type="button"
+                className={`flex h-11 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl px-2 text-sm font-semibold transition-all active:scale-95 disabled:opacity-55 ${promptButtonTone[choice === 'accept' ? 'primary' : choice === 'decline' ? 'danger' : 'neutral']}`}
                 disabled={disabled}
                 onClick={() => onAnswer(choice)}
               >
-                {t(prompt.kind === 'permissions' && choice === 'accept' ? 'task.allowTurn' : `task.${choice}`)}
+                <MaterialIcon name={choice === 'accept' ? 'check' : 'close'} size={18} className="shrink-0" />
+                <span className="truncate">
+                  {t(prompt.kind === 'permissions' && choice === 'accept' ? 'task.allowTurn' : `task.${choice}`)}
+                </span>
               </button>
             ))}
           </div>
@@ -95,48 +103,10 @@ function Decision({
   );
 }
 
-// The parent keys this control by connection and turn, and unmounts it while ineligible.
-function StopTurn({
-  target,
-  onConfirm,
-}: {
-  target: TaskInterruptRequest;
-  onConfirm: (target: TaskInterruptRequest) => void;
-}) {
-  const { t } = useI18n();
-  const [selected, setSelected] = useState<TaskInterruptRequest | null>(null);
-  if (!selected)
-    return (
-      <button
-        type="button"
-        onClick={() => setSelected(target)}
-        className="rounded-full border border-danger/40 bg-danger/10 px-2.5 py-1 text-xs font-semibold text-danger"
-      >
-        {t('convo.stopRun')}
-      </button>
-    );
-  return (
-    <div
-      role="group"
-      aria-label={t('convo.stopConfirm')}
-      className="flex flex-wrap items-center gap-2 rounded-xl bg-surface px-3 py-2 text-xs ring-1 ring-danger/35"
-    >
-      <span>{t('convo.stopConfirm')}</span>
-      <button type="button" className="rounded-lg bg-soft px-2 py-1" onClick={() => setSelected(null)}>
-        {t('common.cancel')}
-      </button>
-      <button
-        type="button"
-        className="rounded-lg bg-danger-strong px-2.5 py-1 font-semibold text-white"
-        onClick={() => {
-          setSelected(null);
-          onConfirm(selected);
-        }}
-      >
-        {t('task.confirmStop')}
-      </button>
-    </div>
-  );
+// Reading the task: a lasting 409 means the thread left the catalog (archived or no longer eligible).
+// Transient conflicts clear on the next poll. Actions map their own errors in actionError.
+function loadError(status: number): MessageKey {
+  return status === 409 ? 'task.gone' : 'task.offline';
 }
 
 function actionError(err: unknown): MessageKey {
@@ -264,6 +234,10 @@ export function CodexTaskScreen({ id, back }: { id: string; back: () => void }) 
   }
 
   const disabled = busy || error !== null || !data;
+  const stopTarget: TaskInterruptRequest | null =
+    data && error === null && !data.task.unloaded && data.task.id === id && data.activeTurnId && !data.prompts.length
+      ? { attachment: data.attachment, expectedTurnId: data.activeTurnId }
+      : null;
   return (
     <div className="flex h-dvh flex-col bg-canvas" style={height ? { height } : undefined}>
       <AppHeader
@@ -296,7 +270,7 @@ export function CodexTaskScreen({ id, back }: { id: string; back: () => void }) 
         notice={
           error !== null ? (
             <p role="alert" className="text-pending">
-              {t(actionError({ status: error }))}
+              {t(loadError(error))}
               <button className={button} onClick={() => void refresh()}>
                 {t('boot.retry')}
               </button>
@@ -321,20 +295,16 @@ export function CodexTaskScreen({ id, back }: { id: string; back: () => void }) 
               </p>
             ) : (
               data?.task.status === 'RUN' && (
-                <div className="flex flex-wrap items-center justify-between gap-2 px-1.5">
-                  <p className="text-xs font-medium text-success">{t('convo.running')}</p>
-                  {!disabled &&
-                    !data.task.unloaded &&
-                    data.task.id === id &&
-                    data.activeTurnId &&
-                    !data.prompts.length && (
-                      <StopTurn
-                        key={JSON.stringify([id, data.attachment, data.activeTurnId])}
-                        target={{ attachment: data.attachment, expectedTurnId: data.activeTurnId }}
-                        onConfirm={interruptTurn}
-                      />
-                    )}
-                </div>
+                // Keyed by connection and turn: a confirmation stops only the turn it was opened for.
+                <RunningBar
+                  key={JSON.stringify([id, data.attachment, data.activeTurnId])}
+                  busy={busy}
+                  stopOptions={
+                    stopTarget
+                      ? [{ id: 'interrupt', label: t('task.confirmStop'), onSelect: () => interruptTurn(stopTarget) }]
+                      : undefined
+                  }
+                />
               )
             )}
             {currentCatalog?.error && (
