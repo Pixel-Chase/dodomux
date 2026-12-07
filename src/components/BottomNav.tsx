@@ -6,7 +6,7 @@ import { MaterialIcon } from './MaterialIcon';
 
 export type NavTarget = 'list' | 'codex' | 'status' | 'settings';
 
-/** The top-level destinations. Hidden on the pages that need the whole screen. */
+/** The top-level destinations, at the foot of a `TabScreen`. Hidden on the pages that need the whole screen. */
 export const BottomNav: React.FC<{ active: NavTarget; onNavigate: (target: NavTarget) => void }> = ({ active, onNavigate }) => {
   const { t } = useI18n();
   const items: ReadonlyArray<{ target: NavTarget; label: string; icon: string }> = [
@@ -18,7 +18,7 @@ export const BottomNav: React.FC<{ active: NavTarget; onNavigate: (target: NavTa
   return (
     <nav
       aria-label={t('nav.label')}
-      className="pb-safe fixed inset-x-0 bottom-0 z-50 bg-[#1e293b]/95 shadow-md backdrop-blur-md"
+      className="pb-safe shrink-0 bg-[#1e293b] shadow-md"
     >
       <div className="mx-auto grid max-w-md grid-cols-4 items-center gap-1 px-2 py-2 md:max-w-2xl">
         {items.map(({ target, label, icon }) => {

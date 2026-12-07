@@ -11,10 +11,11 @@ import {
   type SystemStatus,
 } from '../../shared/server-status';
 import { AppHeader } from '../components/AppHeader';
-import { BottomNav, type NavTarget } from '../components/BottomNav';
+import type { NavTarget } from '../components/BottomNav';
 import { ClaudeQuotaConsentSheet } from '../components/ClaudeQuotaConsentSheet';
 import { MaterialIcon } from '../components/MaterialIcon';
 import { ProviderIcon } from '../components/ProviderIcon';
+import { TabScreen } from '../components/TabScreen';
 import { useServerStatus } from '../hooks/useServerStatus';
 import { useI18n } from '../i18n/useI18n';
 import { apiFetch } from '../utils/dodoApi';
@@ -426,7 +427,7 @@ export const StatusScreen: React.FC<StatusScreenProps> = ({ onNavigate }) => {
       : formatRelativeTime(new Date(receivedAt).toISOString(), locale, now);
 
   return (
-    <div className="flex min-h-dvh flex-col bg-canvas">
+    <TabScreen active="status" onNavigate={onNavigate}>
       <AppHeader
         left={
           <div className="flex min-w-0 items-center gap-3">
@@ -456,7 +457,7 @@ export const StatusScreen: React.FC<StatusScreenProps> = ({ onNavigate }) => {
         }
       />
 
-      <main className="mx-auto w-full max-w-md flex-1 space-y-6 px-5 pt-2 pb-28 md:max-w-2xl">
+      <main className="mx-auto w-full max-w-md flex-1 space-y-6 px-5 pt-2 pb-8 md:max-w-2xl">
         {error && (
           <div role="alert" className="flex items-center justify-between gap-3 rounded-2xl border-l-4 border-danger bg-surface px-4 py-3 text-sm text-danger">
             <span>{t('status.error')}</span>
@@ -526,8 +527,6 @@ export const StatusScreen: React.FC<StatusScreenProps> = ({ onNavigate }) => {
         )}
       </main>
 
-      <BottomNav active="status" onNavigate={onNavigate} />
-
       {consentOpen && (
         <ClaudeQuotaConsentSheet
           busy={consentBusy}
@@ -539,6 +538,6 @@ export const StatusScreen: React.FC<StatusScreenProps> = ({ onNavigate }) => {
           }}
         />
       )}
-    </div>
+    </TabScreen>
   );
 };

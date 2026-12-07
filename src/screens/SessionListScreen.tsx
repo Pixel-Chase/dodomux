@@ -2,7 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 
 import type { CodexTask } from '../../shared/codex-tasks';
 import { AppHeader, BrandMark } from '../components/AppHeader';
-import { BottomNav, type NavTarget } from '../components/BottomNav';
+import type { NavTarget } from '../components/BottomNav';
 import { ConnectionPill } from '../components/ConnectionPill';
 import { MaterialIcon } from '../components/MaterialIcon';
 import { ProviderIcon } from '../components/ProviderIcon';
@@ -10,6 +10,7 @@ import { PwaInstallBanner } from '../components/PwaBanners';
 import { StatusAlertBanner } from '../components/StatusAlertBanner';
 import { StatusBadge } from '../components/StatusBadge';
 import { SwipeableSessionCard } from '../components/SwipeableSessionCard';
+import { TabScreen } from '../components/TabScreen';
 import { useCodexCatalog } from '../hooks/useCodexCatalog';
 import { useCodexResource } from '../hooks/useCodexResource';
 import type { SocketConnectionState } from '../hooks/useDodoSocket';
@@ -381,12 +382,14 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
   const [pullPx, setPullPx] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const pullGestureRef = useRef<{ startX: number; startY: number; active: boolean } | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const scrolledDown = () => (scrollRef.current?.scrollTop ?? 0) > 2;
 
   const PULL_TRIGGER_PX = 64;
 
   const onMainTouchStart = (event: React.TouchEvent) => {
     if (refreshing || event.touches.length !== 1) return;
-    if (window.scrollY > 2) return;
+    if (scrolledDown()) return;
     const touch = event.touches[0];
     pullGestureRef.current = { startX: touch.clientX, startY: touch.clientY, active: false };
   };
@@ -401,7 +404,7 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
         if (Math.abs(dx) > 10 || dy < -6) pullGestureRef.current = null;
         return;
       }
-      if (window.scrollY > 2) {
+      if (scrolledDown()) {
         pullGestureRef.current = null;
         return;
       }
@@ -509,7 +512,7 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
           : { pill: 'bg-rose-500/20 text-rose-300', dot: 'bg-rose-400', label: t('conn.offline') };
 
     return (
-      <div className="flex min-h-dvh flex-col bg-[#0f172a] text-[#f8fafc]">
+      <TabScreen active={section} onNavigate={onNavigate} scrollRef={scrollRef} className="bg-[#0f172a] text-[#f8fafc]">
         <header className="pt-safe sticky top-0 z-40 w-full bg-[#1e293b]/95 shadow-sm backdrop-blur-md">
           <div className="mx-auto flex w-full max-w-md items-center justify-between px-4 py-3 md:max-w-2xl">
             <div className="flex min-w-0 items-center gap-3">
@@ -549,7 +552,7 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
             pullGestureRef.current = null;
             setPullPx(0);
           }}
-          className="mx-auto w-full max-w-md flex-1 space-y-4 px-4 pt-4 pb-28 md:max-w-2xl"
+          className="mx-auto w-full max-w-md flex-1 space-y-4 px-4 pt-4 pb-8 md:max-w-2xl"
         >
           {(pullPx > 12 || refreshing) && (
             <div
@@ -669,14 +672,12 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
             </div>
           )}
         </main>
-
-        <BottomNav active={section} onNavigate={onNavigate} />
-      </div>
+      </TabScreen>
     );
   }
 
   return (
-    <div className="flex min-h-dvh flex-col bg-canvas">
+    <TabScreen active={section} onNavigate={onNavigate} scrollRef={scrollRef}>
       <AppHeader
         left={
           <BrandMark
@@ -704,7 +705,7 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
           pullGestureRef.current = null;
           setPullPx(0);
         }}
-        className="mx-auto w-full max-w-md flex-1 space-y-5 px-5 pt-2 pb-28 md:max-w-2xl"
+        className="mx-auto w-full max-w-md flex-1 space-y-5 px-5 pt-2 pb-8 md:max-w-2xl"
       >
         {(pullPx > 12 || refreshing) && (
           <div
@@ -818,8 +819,6 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
           </div>
         )}
       </main>
-
-      <BottomNav active={section} onNavigate={onNavigate} />
-    </div>
+    </TabScreen>
   );
 };
