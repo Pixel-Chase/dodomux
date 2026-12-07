@@ -89,6 +89,8 @@ export const en = {
   'list.emptyNone': 'No Claude Code or Codex session found. Start `claude` or `codex` inside tmux on your machine, or start one here.',
   'list.emptyNoTmux': 'tmux is not installed on the machine running DodoMux.',
   'list.unknown': 'tmux could not be read just now, so the state of your sessions is unknown. Retrying…',
+  'list.unknownSustained': 'tmux has not been readable for a while, so the state of your sessions is unknown. Run `tmux ls` on your machine to check; DodoMux keeps retrying.',
+  'list.retryNow': 'Retry now',
   'list.started': 'Session started. It will appear in the list in a moment.',
   'list.dismiss': 'Dismiss',
   'list.swipeHint': 'Swipe left to manage',

@@ -86,6 +86,8 @@ export const zh = {
   'list.emptyNone': '没有发现 Claude Code 或 Codex 会话。请在你机器的 tmux 里启动 `claude` 或 `codex`，或在这里新建一个。',
   'list.emptyNoTmux': '运行 DodoMux 的机器上没有安装 tmux。',
   'list.unknown': '刚才无法读取 tmux，会话状态未知，正在重试…',
+  'list.unknownSustained': '已有一段时间无法读取 tmux，会话状态未知。可以在电脑上运行 `tmux ls` 检查，这里会继续重试。',
+  'list.retryNow': '立即重试',
   'list.started': '会话已启动，稍后会出现在列表中。',
   'list.dismiss': '关闭提示',
   'list.swipeHint': '左滑管理 · 点击进入',

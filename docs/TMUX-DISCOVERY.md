@@ -64,12 +64,23 @@ freshness is unavailable. Discovery conservatively retains the previous display
 rows for every pane; the existing health
 policy reports sustained failure after 30 failed ticks. Healthy-socket display
 updates and fresh agent actions can therefore be delayed until every configured
-socket is readable again. Missing sockets are not reported as confirmed session
-termination. A successful empty capture is different: normal missing-row grace
-can remove old rows. A socket whose tmux server is not running (the file is
-still there, but tmux reports `no server running` because nothing listens on
-it, as after its last session is closed) is such an empty capture, in both the
-unqualified and the explicit selection.
+socket is readable again. A missing explicit socket is not reported as confirmed
+session termination. A successful empty capture is different: normal missing-row
+grace can remove old rows. tmux reporting that the selected server has no
+session is such an empty capture:
+
+- `no server running`: the socket file is still there but nothing listens on
+  it, as after its last session is closed (unqualified and explicit selection).
+- `no current target`: the server runs without a session, because a client
+  still holds it open or `exit-empty` is off (unqualified and explicit
+  selection).
+- `error connecting to … (No such file or directory)`: the unqualified
+  selection has no socket file, because no tmux server was started since the
+  socket directory was created or cleaned (for example after a reboot). tmux
+  itself treats this like a refused connection. An explicit entry still needs
+  its socket file and stays unavailable without it.
+
+Every other tmux error, such as a permission failure, stays unavailable.
 
 Retained rows cannot authorize fresh actions or mint new shell/SSH attach
 capabilities. Actions recheck exact inventory membership and current socket
