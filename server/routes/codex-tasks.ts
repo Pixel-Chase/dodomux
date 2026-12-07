@@ -38,6 +38,10 @@ export function createCodexTaskRouter(tasks: CodexTasks) {
   router.get('/:id/skills', async (req, res) => {
     res.json(await tasks.skills(req.params.id, req.query.attachment));
   });
+  router.post('/:id/files', async (req, res) => {
+    const { attachment, expectedRoot, directory, page } = req.body ?? {};
+    res.json(await tasks.files(req.params.id, attachment, expectedRoot, directory, page));
+  });
   router.post<{ id: string }, void, TaskSendRequest>('/:id/messages', async (req, res) => {
     await tasks.send(req.params.id, req.body);
     res.sendStatus(204);

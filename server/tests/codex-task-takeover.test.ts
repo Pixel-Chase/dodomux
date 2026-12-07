@@ -289,6 +289,12 @@ test('a late phone can decide once on exactly its loaded thread and continue aft
 
   const stored = await detail(saved);
   assert.equal(stored.task.unloaded, true);
+  const fileRequest = { attachment: stored.attachment, expectedRoot: cwd, directory: '' };
+  const resumesBeforeFiles = resumes.length;
+  assert.equal((await post('/' + saved + '/files', fileRequest)).status, 200);
+  assert.equal((await post('/' + saved + '/files', { ...fileRequest, expectedRoot: '/' })).status, 409);
+  assert.equal((await post('/' + first + '/files', fileRequest)).status, 409);
+  assert.equal(resumes.length, resumesBeforeFiles);
   const continueSaved = (attachment: string) =>
     post('/' + saved + '/messages', { text: 'continue', attachment, expectedTurnId: null, lastStoredTurnId: 'turn' });
   const initialWrites = writes.length;

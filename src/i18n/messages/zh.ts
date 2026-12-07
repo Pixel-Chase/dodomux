@@ -4,6 +4,18 @@ import type { MessageKey } from './en';
 export const zh = {
   // Shared
   'common.cancel': '取消',
+  'files.title': '浏览工作区文件',
+  'files.root': '工作目录',
+  'files.directory': '目录',
+  'files.hint': '轻点或长按文件，将相对路径插入原光标处',
+  'files.up': '返回上一级',
+  'files.close': '关闭',
+  'files.previous': '上一页',
+  'files.next': '下一页',
+  'files.error': '无法读取此目录',
+  'files.retry': '重试',
+  'files.empty': '此目录没有可选文件或子目录',
+  'files.tooLong': '插入后将超过 {max} 个字符，请先缩短草稿。',
   'common.send': '发送',
   'common.loading': '加载中…',
   'lang.switch': '切换语言',
