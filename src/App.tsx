@@ -91,6 +91,7 @@ export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<ActiveTab>(() =>
     new URLSearchParams(window.location.search).get('tab') === 'terminal' ? 'terminal' : 'conversation',
   );
+  const detailKey = useRef<string | null>(null);
   const [tailMessages, setTailMessages] = useState<TranscriptTurn[]>([]);
   const [tailHasMore, setTailHasMore] = useState(false);
   const [olderMessages, setOlderMessages] = useState<TranscriptTurn[]>([]);
@@ -187,6 +188,15 @@ export const App: React.FC = () => {
         return;
       }
       setDiscoveryUnknown(false);
+      const listedKey = listRes.sessions.find((session) => session.id === activeSessionId)?.conversationKey ?? null;
+      if (listedKey !== detailKey.current) {
+        detailKey.current = null;
+        setTailMessages([]);
+        setTailHasMore(false);
+        setOlderMessages([]);
+        setOlderHasMore(false);
+        setCustomInputActive(false);
+      }
       setSessions(listRes.sessions);
 
       // A requested session that ended (or a stale link) is never swapped for
@@ -202,6 +212,14 @@ export const App: React.FC = () => {
       );
       // The user moved to another session while this was loading.
       if (activeSessionIdRef.current !== resolvedId) return;
+      const key = detailRes.session.conversationKey ?? null;
+      if (key !== detailKey.current) {
+        setOlderMessages([]);
+        setOlderHasMore(false);
+        setCustomInputActive(false);
+      }
+      detailKey.current = key;
+      setSessions((rows) => rows.map((row) => row.id === resolvedId ? detailRes.session : row));
       setCliOutput(detailRes.cliOutput ?? '');
       setTailMessages(detailRes.messages);
       setTailHasMore(detailRes.hasMore);
@@ -226,6 +244,7 @@ export const App: React.FC = () => {
     const oldest = (olderMessages[0] ?? tailMessages[0])?.id;
     if (!oldest) return;
     const requestedId = activeSessionId;
+    const requestedKey = detailKey.current;
     setLoadingOlder(true);
     try {
       const page = await apiFetch<SessionDetailResponse>(
@@ -233,6 +252,7 @@ export const App: React.FC = () => {
       );
       // An older page of the session the user has left belongs nowhere.
       if (activeSessionIdRef.current !== requestedId) return;
+      if (detailKey.current !== requestedKey || (page.session.conversationKey ?? null) !== requestedKey) return;
       if (page.cursorLost) {
         // The transcript was rewritten (e.g. compacted): start again from the tail.
         setOlderMessages([]);
@@ -396,7 +416,7 @@ export const App: React.FC = () => {
             if (spawnedSession) {
               setActionError(null);
               setFlash(null);
-              setActiveTab(result.hasPrompt ? 'conversation' : 'terminal');
+              setActiveTab(result.hasPrompt && result.codexRuntime !== 'shared' ? 'conversation' : 'terminal');
               setSelectedTarget(snapshotTarget(spawnedSession));
               navigate({ name: 'session', id: spawnedSession.id }, 'replace');
               return;
@@ -454,6 +474,7 @@ export const App: React.FC = () => {
       if (data?.type !== 'notification:navigate' || typeof data.urlPath !== 'string') return;
       const id = sessionIdFromPath(data.urlPath);
       if (id) {
+        setActiveTab(new URL(data.urlPath, window.location.origin).searchParams.get('tab') === 'terminal' ? 'terminal' : 'conversation');
         handleSelectSessionRef.current(id);
         return;
       }
@@ -477,6 +498,7 @@ export const App: React.FC = () => {
       }>(`/api/dodo/sessions/${encodeURIComponent(actionTarget.id)}/send`, {
         method: 'POST',
         body: JSON.stringify({
+          conversationKey: activeSession?.conversationKey,
           message: input.message,
           ...(input.images && input.images.length > 0 ? { images: input.images } : {}),
           tmux: actionTarget.tmux,
@@ -508,6 +530,7 @@ export const App: React.FC = () => {
           method: 'POST',
           body: JSON.stringify({
             ...body,
+            conversationKey: activeSession?.conversationKey,
             promptId: activeSession.pendingPrompt.id,
             tmux: actionTarget.tmux,
             generation: actionTarget.generation,
@@ -835,8 +858,8 @@ export const App: React.FC = () => {
             if (next) handleSelectSession(next.id);
           }}
           foregroundNotice={foregroundPushNotice}
-          onInterruptRun={(key) => handleRawInput({ keys: [key] })}
-          messages={messages}
+          onInterruptRun={activeSession?.provider === 'codex' ? undefined : (key) => handleRawInput({ keys: [key] })}
+          messages={activeSession?.provider === 'codex' && (!activeSession.conversationKey || detailKey.current !== activeSession.conversationKey) ? [] : messages}
           hasMore={hasMoreHistory}
           loadingOlder={loadingOlder}
           onLoadOlder={loadOlderMessages}

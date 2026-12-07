@@ -25,6 +25,7 @@ import {
   APP_CONFIG_TABLE_SCHEMA_SQL,
   COMPLETION_NOTIFICATION_GENERATION_STATE_STALE_INDEX_SQL,
   COMPLETION_NOTIFICATION_SCHEMA_SQL,
+  COMPLETION_NOTIFICATION_REDIRECT_TRIGGER_SQL,
   FLEET_PERSISTENCE_SCHEMA_SQL,
   FLEET_SSH_TUNNELS_SCHEMA_SQL,
   LAST_SCANNED_AT_SQL,
@@ -189,5 +190,13 @@ export const MIGRATIONS: Migration[] = [
   { version: 19, migrate: enforceFleetRoleExclusivity },
   { version: 20, migrate: (db) => db.exec(FLEET_SSH_TUNNELS_SCHEMA_SQL) },
   { version: 21, migrate: (db) => db.exec(PASSKEY_AUTH_SCHEMA_SQL) },
+  {
+    version: 22,
+    migrate: (db) => {
+      if (!tableExists(db, 'completion_notification_targets')) return;
+      db.exec('DROP TRIGGER IF EXISTS completion_notification_targets_validate_redirect');
+      db.exec(COMPLETION_NOTIFICATION_REDIRECT_TRIGGER_SQL);
+    },
+  },
 ];
 

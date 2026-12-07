@@ -1005,12 +1005,14 @@ const CODEX_ASYNC_STACK = `
   ← for agents · ? for shortcuts                               Plan mode · ⚠ 1 warning · f2 to view
 `;
 
-function codexTarget() {
+function codexTarget(thread: string | null = null) {
   return createVerifiedTmuxActionTarget(
     { socketPath: '/tmp/dodomux-interactive-test.sock', sessionId: '$7', windowId: '@8', paneId: '%9' },
     { pid: 42, startedAtMs: 1234 },
     'codex',
     null,
+    thread,
+    thread ? 'observed' : null,
   );
 }
 
@@ -1081,6 +1083,23 @@ test('a Codex asynchronous Other answer is typed only into the focused, empty Ot
   );
   assert.deepEqual(typed.pasted(), []);
   assert.deepEqual(typed.keys(), []);
+});
+
+test('a direct-input screen cannot restore a cached question from a previous Codex thread', async () => {
+  const prompt = parseTmuxInteractivePrompt('codex', CODEX_LAST_QUESTION);
+  assert.ok(prompt);
+  const screen = [
+    prompt.question, 'None of the above', '› Add notes', 'tab or esc to clear notes | enter to submit answer',
+  ].join('\n');
+  const first = codexTarget('first');
+  await answerTmuxInteractivePrompt(first, prompt.id, [4], codexRecorder(CODEX_LAST_QUESTION).run);
+  assert.equal((await getTmuxInteractivePrompt(first, codexRecorder(screen).run))?.id, prompt.id);
+  const next = codexTarget('next');
+  const recorder = codexRecorder(screen);
+  await assert.rejects(submitTmuxInteractiveCustomResponse(next, prompt.id, 'answer', recorder.run),
+    { code: 'TMUX_INTERACTIVE_PROMPT_STALE' });
+  assert.deepEqual(recorder.pasted(), []);
+  assert.equal(await getTmuxInteractivePrompt(next, recorder.run), null);
 });
 
 test('a queued Codex question summary opens with Shift+Left and cannot be cancelled', async () => {

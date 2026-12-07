@@ -347,12 +347,13 @@ export const SessionScreen: React.FC<SessionScreenProps> = (props) => {
           />
         ) : (
           <ConversationPane
+            key={session.conversationKey ?? session.id}
             session={session}
             messages={props.messages}
             hasMore={props.hasMore}
             loadingOlder={props.loadingOlder}
             onLoadOlder={props.onLoadOlder}
-            lineageSafe={props.lineageSafe}
+            lineageSafe={props.lineageSafe && (session.provider !== 'codex' || Boolean(session.conversationKey))}
             busyAction={props.busyAction}
             actionError={props.actionError}
             skills={props.skills}

@@ -11,7 +11,7 @@ import { createExternalTurnMonitor } from '@/modules/notifications/services/exte
 
 type Activity = 'running' | 'waiting_user' | 'asking_user' | 'unknown';
 const session = (overrides: Record<string, unknown> = {}) => ({
-  tmuxName: 'pane', kind: 'claude', providerSessionId: 'native', agentPid: 9, startedAtMs: 10,
+  tmuxName: 'pane', kind: 'claude', binding: 'observed', providerSessionId: 'native', agentPid: 9, startedAtMs: 10,
   tmux: { socketPath: '/tmp/tmux', sessionId: '$1', windowId: '@1', paneId: '%1' }, ...overrides,
 });
 const resolved = (activity: Activity, terminalOutcome: 'reply_ready' | 'failed' | 'none' | 'unknown' = 'none', cursor = 'cursor') => ({
@@ -208,9 +208,31 @@ test('database observation errors preserve the next terminal decision attempt', 
   assert.equal(h.decisions.length, 1);
 });
 
+test('losing the thread disarms a running monitor and suppresses completion until a new turn', async () => {
+  const h = harness();
+  h.setAnswer(resolved('running', 'none', 'first-run'));
+  await h.monitor.tick();
+  for (const binding of ['inferred', undefined]) {
+    h.setSessions([session({ binding })]);
+    h.setAnswer(resolved('waiting_user', 'reply_ready', 'untrusted-result'));
+    await h.monitor.tick();
+  }
+  assert.equal(h.decisions.length, 0);
+  assert.ok(h.observed.some(({ observation }) => observation === 'unknown'));
+  h.setSessions([session({ binding: 'tagged' })]);
+  h.setAnswer(resolved('waiting_user', 'reply_ready', 'verified-result'));
+  await h.monitor.tick();
+  assert.deepEqual(h.wakes, []);
+  h.setAnswer(resolved('running', 'none', 'next-run'));
+  await h.monitor.tick();
+  h.setAnswer(resolved('waiting_user', 'reply_ready', 'next-result'));
+  await h.monitor.tick();
+  assert.equal(h.wakes.length, 1);
+});
+
 test('only Claude and Codex generations are monitored', async () => {
   const h = harness();
-  h.setSessions([session({ kind: 'cursor' }), session({ kind: 'omp', paneId: '%3' }), session({ kind: 'codex', paneId: '%2', providerSessionId: undefined }), session({ kind: 'cursor', agentPid: undefined })]);
+  h.setSessions([session({ kind: 'cursor' }), session({ kind: 'omp', paneId: '%3' }), session({ kind: 'codex', paneId: '%2' }), session({ kind: 'cursor', agentPid: undefined })]);
   await h.monitor.tick();
   assert.equal(h.decisions.length, 1);
   assert.equal(h.observed.length, 0);
@@ -289,7 +311,7 @@ test('same-pane active and ambiguous complete replacements can prune stale gener
   assert.deepEqual(h.pruned, [17]);
 });
 test('read backoff resets when a provider binding changes', async () => {
-  let now = 0; let calls = 0; const first = session({ providerSessionId: undefined }); const key = completionExternalGenerationIdentityKey(completionExternalGenerationIdentityFromSession(first as any)!);
+  let now = 0; let calls = 0; const first = session({ providerSessionId: 'first' }); const key = completionExternalGenerationIdentityKey(completionExternalGenerationIdentityFromSession(first as any)!);
   let current: any = first;
   const monitor = createExternalTurnMonitor({ getUserId: () => 1, now: () => now, getDetailed: async () => ({ ok: true, sessions: [current, session({ kind: 'cursor', agentPid: undefined })] }), resolve: async () => { calls += 1; return { status: 'unavailable', activity: 'unknown', reasonCode: 'transcript_read_unavailable', appSession: null, transcriptEnded: false }; }, resolveTargets: (() => [{ generationIdentityKey: key, generationTargetId: 1, appSessionId: null, target: { alias: 'x' } }]) as any, observeGeneration: () => ({ state: 'unobserved' as const, replay: false, sequence: null, stateRevision: 0 }), createTerminalDecision: () => ({ status: 'replay' as const, decisionIds: [] }), listGenerationTargets: () => [], touchObservedGenerations: () => {}, listStaleGenerationCandidates: () => [], pruneStaleGenerationCandidates: () => 0, generationCount: () => 0 });
   await monitor.tick(); now = 5_000; await monitor.tick(); now = 5_001; await monitor.tick();

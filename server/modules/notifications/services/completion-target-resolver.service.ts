@@ -11,7 +11,7 @@ import {
   getConnection,
   type CompletionAppIdentity,
 } from '@/modules/database/index.js';
-import type { ExternalCliSession, ExternalCliSessionsDetailedResult } from '@/modules/providers/index.js';
+import { hasVerifiedTranscriptBinding, type ExternalCliSession, type ExternalCliSessionsDetailedResult } from '@/modules/providers/index.js';
 
 import type {
   CompletionNotificationMappingState,
@@ -64,7 +64,7 @@ export type CompletionTargetResolution = Readonly<{
 
 
 function appSessionsForExternal(session: ExternalCliSession): AppSessionRow[] {
-  if (typeof session.providerSessionId !== 'string') return [];
+  if (!hasVerifiedTranscriptBinding(session) || !session.providerSessionId) return [];
   return getConnection().prepare(`
     SELECT session.session_id, session.provider, session.jsonl_path,
       CASE WHEN ${PROJECT_EXISTS_PREDICATE} THEN 1 ELSE 0 END AS active
@@ -181,16 +181,18 @@ function resolveExternalCompletionTarget(
   if (mappingState === 'one_active' && !hasMappedActivityEvidence(external, active[0])) return null;
 
   const generationAlias = completionExternalGenerationAlias(generationIdentity);
-  const generationTarget = completionNotificationTargetsDb.createTarget(
+  let generationTarget = completionNotificationTargetsDb.createTarget(
     generationIdentityKey,
     'external_generation',
     [generationAlias],
   );
   const generationId = generationTargetId(generationIdentityKey);
 
-  // A prior promotion makes createTarget resolve this generation through its
-  // former app target. When that app mapping is now absent, never expose it.
-  if (mappingState === 'none' && generationTarget.kind !== 'external_generation') return null;
+  if (mappingState === 'none' && generationTarget.kind !== 'external_generation') {
+    // A still-verified thread missing its index row cannot change a watch.
+    if (hasVerifiedTranscriptBinding(external)) return null;
+    generationTarget = completionNotificationTargetsDb.detachGenerationFromApp(generationId, generationAlias);
+  }
   if (mappingState === 'none') {
     return {
       generationTargetId: generationId,

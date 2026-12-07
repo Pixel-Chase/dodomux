@@ -130,6 +130,8 @@ async function runScenario(subscribers: number, subscriberPolling = false): Prom
           tmuxName: 'external-monitor',
           tmux: { socketPath: '/tmp/test', sessionId: '$1', windowId: '@1', paneId: '%1' },
           kind: 'claude',
+          binding: 'observed',
+          providerSessionId: 'cost-fixture',
           agentPid: 101,
           startedAtMs: 1,
         }],

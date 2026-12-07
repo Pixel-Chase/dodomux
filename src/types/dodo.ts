@@ -112,6 +112,7 @@ export type DodoSession = {
   generation: ProcessGeneration;
   activeForegroundProcess: string;
   lineageVerified: boolean;
+  conversationKey?: string | null;
   transcriptAvailable: boolean;
   transcript: TranscriptState;
   pendingPrompt: PendingPrompt | null;

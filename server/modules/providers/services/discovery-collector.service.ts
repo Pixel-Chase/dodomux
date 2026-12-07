@@ -8,6 +8,7 @@ import {
 } from '../../../../shared/tmux.js';
 import type { ProviderConnectionIssue } from '../../../../shared/provider-connection.js';
 
+import { hasVerifiedTranscriptBinding } from './external-cli-sessions/contracts-and-resume.js';
 import {
   getExternalCliSessionsDetailedFresh,
   type ExternalCliSession,
@@ -237,7 +238,7 @@ export function createDiscoveryCollector(options: DiscoveryCollectorOptions = {}
         tmux: session.tmux,
         process,
         kind: session.kind,
-        providerSessionId: session.providerSessionId ?? null,
+        providerSessionId: hasVerifiedTranscriptBinding(session) ? session.providerSessionId! : null,
         ...(session.fullAccess ? { fullAccess: true } : {}),
         ...(session.alias ? { alias: session.alias } : {}),
         ...(session.binding ? { binding: session.binding } : {}),

@@ -1,3 +1,4 @@
+export { hasVerifiedTranscriptBinding } from './services/external-cli-sessions/contracts-and-resume.js';
 export { sessionsService, sliceHistoryPage, type HistoryPage } from './services/sessions.service.js';
 export { getCachedHostDiscoverySnapshot } from './services/host-discovery-snapshot.service.js';
 export { isTmuxViewSessionName, tmuxViewSessionName } from './services/tmux-view-session.js';

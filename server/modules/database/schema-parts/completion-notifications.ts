@@ -1,3 +1,37 @@
+export const COMPLETION_NOTIFICATION_REDIRECT_TRIGGER_SQL = `
+CREATE TRIGGER IF NOT EXISTS completion_notification_targets_validate_redirect
+BEFORE UPDATE OF canonical_target_id ON completion_notification_targets
+WHEN NEW.canonical_target_id IS NOT OLD.canonical_target_id
+  AND NOT (OLD.kind = 'external_generation' AND NEW.canonical_target_id IS NULL)
+BEGIN
+    SELECT CASE WHEN NEW.canonical_target_id = NEW.id
+        THEN RAISE(ABORT, 'completion notification redirect cycle') END;
+    SELECT CASE WHEN NOT EXISTS (
+        SELECT 1 FROM completion_notification_targets
+        WHERE id = NEW.canonical_target_id
+          AND kind = 'app'
+          AND canonical_target_id IS NULL
+    ) THEN RAISE(ABORT, 'completion notification redirect must target a canonical app') END;
+    SELECT CASE WHEN OLD.kind = 'app'
+        AND NOT EXISTS (
+            SELECT 1 FROM completion_notification_redirect_authorizations
+            WHERE loser_target_id = OLD.id AND survivor_target_id = NEW.canonical_target_id
+        )
+        THEN RAISE(ABORT, 'app redirect requires duplicate merge authorization') END;
+    SELECT CASE WHEN EXISTS (
+        WITH RECURSIVE redirects(id) AS (
+            SELECT NEW.canonical_target_id
+            UNION ALL
+            SELECT t.canonical_target_id
+            FROM completion_notification_targets t
+            JOIN redirects r ON t.id = r.id
+            WHERE t.canonical_target_id IS NOT NULL
+        )
+        SELECT 1 FROM redirects WHERE id = NEW.id
+    ) THEN RAISE(ABORT, 'completion notification redirect cycle') END;
+END;
+`;
+
 export const COMPLETION_NOTIFICATION_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS completion_notification_policy (
     user_id INTEGER PRIMARY KEY,
@@ -143,36 +177,7 @@ WHEN NEW.kind IS NOT OLD.kind
 BEGIN
     SELECT RAISE(ABORT, 'completion notification target kind is immutable');
 END;
-CREATE TRIGGER IF NOT EXISTS completion_notification_targets_validate_redirect
-BEFORE UPDATE OF canonical_target_id ON completion_notification_targets
-WHEN NEW.canonical_target_id IS NOT OLD.canonical_target_id
-BEGIN
-    SELECT CASE WHEN NEW.canonical_target_id = NEW.id
-        THEN RAISE(ABORT, 'completion notification redirect cycle') END;
-    SELECT CASE WHEN NOT EXISTS (
-        SELECT 1 FROM completion_notification_targets
-        WHERE id = NEW.canonical_target_id
-          AND kind = 'app'
-          AND canonical_target_id IS NULL
-    ) THEN RAISE(ABORT, 'completion notification redirect must target a canonical app') END;
-    SELECT CASE WHEN OLD.kind = 'app'
-        AND NOT EXISTS (
-            SELECT 1 FROM completion_notification_redirect_authorizations
-            WHERE loser_target_id = OLD.id AND survivor_target_id = NEW.canonical_target_id
-        )
-        THEN RAISE(ABORT, 'app redirect requires duplicate merge authorization') END;
-    SELECT CASE WHEN EXISTS (
-        WITH RECURSIVE redirects(id) AS (
-            SELECT NEW.canonical_target_id
-            UNION ALL
-            SELECT t.canonical_target_id
-            FROM completion_notification_targets t
-            JOIN redirects r ON t.id = r.id
-            WHERE t.canonical_target_id IS NOT NULL
-        )
-        SELECT 1 FROM redirects WHERE id = NEW.id
-    ) THEN RAISE(ABORT, 'completion notification redirect cycle') END;
-END;
+${COMPLETION_NOTIFICATION_REDIRECT_TRIGGER_SQL}
 CREATE TRIGGER IF NOT EXISTS completion_notification_targets_consume_redirect_authorization
 AFTER UPDATE OF canonical_target_id ON completion_notification_targets
 WHEN OLD.kind = 'app' AND NEW.canonical_target_id IS NOT OLD.canonical_target_id

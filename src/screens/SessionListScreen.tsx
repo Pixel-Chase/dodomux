@@ -180,6 +180,9 @@ const SessionCard: React.FC<{
                 </span>
               )}
             </div>
+            {session.provider === 'codex' && session.transcript === 'unverified' && (
+              <p className="mt-1 text-xs text-muted">{t('session.terminalOnly')}</p>
+            )}
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1">

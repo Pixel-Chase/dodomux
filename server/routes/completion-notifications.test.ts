@@ -185,6 +185,7 @@ test('standalone Claude and Codex generations are watchable before a transcript 
     tmux: { socketPath: `/private/${kind}.socket`, sessionId: `$${index}`, windowId: `@${index}`, paneId: `%${index}` },
     agentPid: 10_000 + index,
     startedAtMs: 1_000 + index,
+    binding: 'observed' as const,
     providerSessionId: `${kind}-native-session`,
   }));
   const cursor = {
@@ -355,6 +356,7 @@ test('one identity conflict is isolated without hiding unrelated session notific
     },
     agentPid: 12_345,
     startedAtMs: 1,
+    binding: 'observed' as const,
     providerSessionId: 'raw-native-session-evidence',
   };
   sessionsDb.createSession(

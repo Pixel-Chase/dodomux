@@ -208,6 +208,26 @@ export class CompletionNotificationTargetsRepository {
       'SELECT 1 FROM completion_notification_watches WHERE user_id = ? AND target_id = ?',
     ).get(userId, canonical.id));
   }
+  /** A lost transcript binding returns only the pane alias to the generation.
+   * App-scoped watches and aliases continue to belong to their conversation. */
+  detachGenerationFromApp(generationId: number, alias: string): CanonicalCompletionTarget {
+    return this.db.transaction(() => {
+      const previous = this.resolveTarget(generationId);
+      if (!previous || previous.kind !== 'app' || this.resolveAlias(alias)?.id !== previous.id) {
+        throw new Error('completion generation alias conflict');
+      }
+      const changed = this.db.prepare(`
+        UPDATE completion_notification_targets
+        SET canonical_target_id = NULL, revision = MAX(revision, ?) + 1, updated_at = CURRENT_TIMESTAMP
+        WHERE id = ? AND kind = 'external_generation'
+      `).run(previous.revision, generationId);
+      if (!changed.changes) throw new Error('missing external generation');
+      this.db.prepare('UPDATE completion_notification_aliases SET target_id = ? WHERE alias = ?')
+        .run(generationId, alias);
+      this.observeGeneration(generationId, 'unbound', 'unknown');
+      return this.resolveTarget(generationId)!;
+    })();
+  }
   promoteGenerationToApp(
     generationIdentityKey: string,
     appIdentityKey: string,
