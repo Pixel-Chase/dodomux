@@ -10,6 +10,7 @@ import {
   type ExternalCliSession,
   type ExternalLocalCliKind,
 } from './external-cli-sessions.service.js';
+import { hasVerifiedTranscriptBinding } from './external-cli-sessions/contracts-and-resume.js';
 import { recordHostCommand } from './host-command-metrics.service.js';
 import { transcriptChangeVersion } from './transcript-change.service.js';
 
@@ -665,7 +666,7 @@ const appSessionMetadata = (
  * route and completion monitor make the same availability decision.
  */
 async function resolveExternalSessionActivityUncached(
-  session: Pick<ExternalCliSession, 'kind' | 'providerSessionId'>,
+  session: Pick<ExternalCliSession, 'kind' | 'providerSessionId' | 'binding'>,
   dependencies: ExternalSessionActivityResolverDependencies = {},
 ): Promise<ExternalSessionActivityResolutionResult> {
   if (session.kind === 'ssh' || session.kind === 'shell') {
@@ -778,9 +779,12 @@ const activityResolutionCache = new Map<string, {
  * The bounded TTL remains a correctness fallback for missed filesystem events.
  */
 export async function resolveExternalSessionActivity(
-  session: Pick<ExternalCliSession, 'kind' | 'providerSessionId'>,
+  session: Pick<ExternalCliSession, 'kind' | 'providerSessionId' | 'binding'>,
   dependencies: ExternalSessionActivityResolverDependencies = {},
 ): Promise<ExternalSessionActivityResolutionResult> {
+  if ((session.kind === 'claude' || session.kind === 'codex') && !hasVerifiedTranscriptBinding(session)) {
+    return unavailableResolution('provider_session_id_unavailable', null);
+  }
   if (
     Object.keys(dependencies).length > 0
     || session.kind === 'ssh'

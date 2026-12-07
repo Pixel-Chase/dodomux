@@ -9,7 +9,7 @@ import { validateLocalAgentContext } from '../local-agent-context.service.js';
 
 import { descendants, isClaudeRuntimeProcess, parseClaudeRuntimeSession } from './process-classification.js';
 import { MAX_CLAUDE_PANE_RECEIPTS, MAX_CLAUDE_PARKED_RECEIPTS, TRANSCRIPT_FILE_SESSION_ID_RE } from './contracts-and-resume.js';
-import type { ClaudeRuntimeReceipt, ExternalCliSession, ExternalPane, ExternalSessionBinding, ProcessTreeEntry } from './contracts-and-resume.js';
+import type { ClaudeRuntimeReceipt, ExternalCliSession, ExternalPane, ProcessTreeEntry } from './contracts-and-resume.js';
 
 export type ClaudePaneReceiptCandidate = {
   pid: number;
@@ -244,11 +244,9 @@ export async function addExternalRuntimeMetadata(args: {
   }));
 }
 
-export function applyInferredProviderSessionIds(
+export function applyObservedProviderSessionIds(
   sessions: ExternalCliSession[],
-  inferredIds: ReadonlyMap<string, string>,
-  authoritativeTargetKeys: ReadonlySet<string> = new Set(),
-  displayOverrideTargetKeys: ReadonlySet<string> = new Set(),
+  observedIds: ReadonlyMap<string, string>,
 ): ExternalCliSession[] {
   return sessions.map((session) => {
     if (session.connectionIssue || session.kind === 'shell' || session.kind === 'ssh') {
@@ -256,20 +254,7 @@ export function applyInferredProviderSessionIds(
       return unbound;
     }
     const targetKey = tmuxPaneIdentityKey(session.tmux);
-    const providerSessionId = inferredIds.get(targetKey);
-    // Authoritative keys are the process-scoped sources (runtime receipt,
-    // open transcript, open rollout); everything else in `inferredIds` came
-    // from a cwd or time-window guess and is graded accordingly.
-    const binding: ExternalSessionBinding = authoritativeTargetKeys.has(targetKey) ? 'observed' : 'inferred';
-    return providerSessionId
-      && (!session.providerSessionId || authoritativeTargetKeys.has(targetKey) || displayOverrideTargetKeys.has(targetKey))
-      ? { ...session, providerSessionId, binding }
-      : session;
+    const providerSessionId = observedIds.get(targetKey);
+    return providerSessionId ? { ...session, providerSessionId, binding: 'observed' } : session;
   });
 }
-
-export type ExternalProviderSessionInference = {
-  ids: Map<string, string>;
-  authoritativeTargetKeys: Set<string>;
-  displayOverrideTargetKeys?: Set<string>;
-};

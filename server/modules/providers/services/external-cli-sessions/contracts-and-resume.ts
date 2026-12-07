@@ -3,7 +3,6 @@ import { relative, sep, isAbsolute } from 'node:path';
 import type { ProviderConnectionIssue } from '../../../../../shared/provider-connection.js';
 import type { ExternalSpawnCli } from '../../../../../shared/external-cli-spawn.js';
 import type { TmuxPaneIdentity } from '../../../../../shared/tmux.js';
-import { tmuxPaneIdentityKey } from '../../../../../shared/tmux.js';
 
 /**
  * Discovers every tmux pane. Claude Code and Codex are surfaced with native
@@ -72,12 +71,20 @@ export type ExternalCliKind = ExternalLocalCliKind | 'ssh' | 'shell';
  *   'observed' — the running process itself names the session: a resume id in
  *                its argv, a per-pid runtime receipt, or a transcript it holds
  *                open (read through /proc).
- *   'inferred' — the id was guessed from cwd plus a time window and can point
+ *   'inferred' — a launch hint or a cwd/time guess can point
  *                at a different TUI in the same folder. Approvals and other
  *                session-addressed actions must not act on such a link; the
  *                user answers in the terminal (attach) instead.
  */
 export type ExternalSessionBinding = 'tagged' | 'observed' | 'inferred';
+
+/** Only positive runtime evidence can authorize a pane's transcript. */
+export function hasVerifiedTranscriptBinding(session: {
+  binding?: ExternalSessionBinding | null;
+  providerSessionId?: string | null;
+}): boolean {
+  return Boolean(session.providerSessionId) && (session.binding === 'observed' || session.binding === 'tagged');
+}
 
 export type ExternalCliSession = {
   tmuxName: string;
@@ -101,93 +108,6 @@ export type ExternalCliSessionsDetailedResult = {
   sessions: ExternalCliSession[];
 };
 
-export type ExternalCliSessionInferenceRetryBackoff = {
-  attemptableSessions(sessions: ExternalCliSession[]): ExternalCliSession[];
-  recordResults(
-    sessions: ExternalCliSession[],
-    attemptedSessions: Iterable<ExternalCliSession>,
-  ): void;
-};
-
-export type ExternalCliSessionInferenceRetryBackoffOptions = {
-  now?: () => number;
-  retryBackoffMs?: number;
-};
-
-export function isUnresolvedExternalLocalCliSession(
-  session: ExternalCliSession,
-): session is ExternalCliSession & { kind: ExternalLocalCliKind } {
-  return session.kind !== 'ssh'
-    && session.kind !== 'shell'
-    && !session.providerSessionId
-    && !session.connectionIssue;
-}
-
-export function externalSessionInferenceKey(session: ExternalCliSession): string {
-  return [
-    tmuxPaneIdentityKey(session.tmux),
-    session.kind,
-    session.agentPid ?? '',
-    session.startedAtMs ?? '',
-  ].join('\0');
-}
-
-/**
- * Backs off failed native-id inference per fixed pane/process generation.
- * Resolved, removed, and restarted sessions discard their prior retry state.
- */
-export function createExternalCliSessionInferenceRetryBackoff(
-  options: ExternalCliSessionInferenceRetryBackoffOptions = {},
-): ExternalCliSessionInferenceRetryBackoff {
-  const now = options.now ?? Date.now;
-  const requestedRetryBackoffMs = options.retryBackoffMs;
-  const retryBackoffMs = typeof requestedRetryBackoffMs === 'number'
-    && Number.isFinite(requestedRetryBackoffMs)
-    && requestedRetryBackoffMs >= 0
-    ? requestedRetryBackoffMs
-    : 30_000;
-  const retryAtMsByKey = new Map<string, number>();
-
-  const reconcile = (sessions: ExternalCliSession[]): void => {
-    const activeUnresolvedKeys = new Set<string>();
-    for (const session of sessions) {
-      if (session.kind === 'ssh' || session.kind === 'shell') continue;
-      const key = externalSessionInferenceKey(session);
-      if (session.providerSessionId) {
-        retryAtMsByKey.delete(key);
-      } else {
-        activeUnresolvedKeys.add(key);
-      }
-    }
-    for (const key of retryAtMsByKey.keys()) {
-      if (!activeUnresolvedKeys.has(key)) retryAtMsByKey.delete(key);
-    }
-  };
-
-  return {
-    attemptableSessions(sessions) {
-      reconcile(sessions);
-      const currentMs = now();
-      return sessions.filter((session) => {
-        if (!isUnresolvedExternalLocalCliSession(session)) return false;
-        return (retryAtMsByKey.get(externalSessionInferenceKey(session)) ?? 0) <= currentMs;
-      });
-    },
-    recordResults(sessions, attemptedSessions) {
-      reconcile(sessions);
-      const attemptedKeys = new Set(
-        [...attemptedSessions].map((session) => externalSessionInferenceKey(session)),
-      );
-      const retryAtMs = now() + retryBackoffMs;
-      for (const session of sessions) {
-        if (!isUnresolvedExternalLocalCliSession(session)) continue;
-        const key = externalSessionInferenceKey(session);
-        if (attemptedKeys.has(key)) retryAtMsByKey.set(key, retryAtMs);
-      }
-    },
-  };
-}
-
 export type ExternalPane = {
   name: string;
   tmux: TmuxPaneIdentity;
@@ -206,18 +126,6 @@ export type ProcessTreeEntry = {
   ppid: number;
   comm: string;
   args?: string;
-};
-
-export type FreshCodexProcess = { targetKey: string; cwd: string; startedAtMs: number };
-
-export type FreshCodexThread = { id: string; cwd: string; createdAtMs: number };
-
-export type OpenCodexThread = { id: string; modifiedAtMs: number };
-
-export type CodexThreadObservationState = {
-  processKey: string;
-  selectedId: string | null;
-  modifiedAtById: Map<string, number>;
 };
 
 export type FreshIndexedProviderSession = {
@@ -242,32 +150,6 @@ export function extractExternalResumeSessionId(
   if (kind === 'claude') return processArgs.match(CLAUDE_RESUME_SESSION_RE)?.[1] ?? null;
   if (kind === 'codex') return extractCodexResumeThreadId(processArgs);
   return null;
-}
-
-/** Assigns each newly-created native thread to the closest preceding tmux Codex process. */
-export function assignFreshCodexThreadIds(
-  processes: FreshCodexProcess[],
-  threads: FreshCodexThread[],
-  windowMs = 10 * 60 * 1000,
-): Map<string, string> {
-  const assigned = new Map<string, string>();
-  for (const thread of [...threads].sort((a, b) => a.createdAtMs - b.createdAtMs)) {
-    const eligible = processes.filter((process) => (
-      !assigned.has(process.targetKey)
-      && process.cwd === thread.cwd
-      && thread.createdAtMs >= process.startedAtMs - 5_000
-      && thread.createdAtMs <= process.startedAtMs + windowMs
-    ));
-    const preceding = eligible
-      .filter((process) => process.startedAtMs <= thread.createdAtMs)
-      .sort((a, b) => b.startedAtMs - a.startedAtMs);
-    const owner = preceding[0]
-      ?? eligible.sort((a, b) => a.startedAtMs - b.startedAtMs)[0];
-    if (owner) {
-      assigned.set(owner.targetKey, thread.id);
-    }
-  }
-  return assigned;
 }
 
 export function extractCodexThreadIdFromRolloutPath(

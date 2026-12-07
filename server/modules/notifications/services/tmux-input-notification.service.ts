@@ -46,6 +46,7 @@ export function notifyTmuxInputRequiredIfWatched(
     kind: target.kind,
     agentPid: target.process.pid,
     startedAtMs: target.process.startedAtMs,
+    binding: target.binding,
     ...(target.providerSessionId ? { providerSessionId: target.providerSessionId } : {}),
   };
   let resolution;
@@ -61,6 +62,6 @@ export function notifyTmuxInputRequiredIfWatched(
     sessionId: resolution.appSessionId ?? resolution.target.alias,
     sessionName: target.alias || target.tmuxName,
     occurrenceKey,
-    href: dodoSessionHref(target.tmux),
+    href: resolution.appSessionId ? dodoSessionHref(target.tmux) : dodoSessionHref(target.tmux) + '?tab=terminal',
   });
 }

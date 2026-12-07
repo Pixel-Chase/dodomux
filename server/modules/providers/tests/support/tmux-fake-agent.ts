@@ -34,6 +34,11 @@ const ensureTranscript = () => {
   if (!transcriptPath || !sessionId || !cwd) return false;
   if (transcriptFd === undefined) {
     fs.mkdirSync(path.dirname(transcriptPath), { recursive: true });
+    if (isCodex) {
+      const locks = path.join(os.homedir(), '.codex', 'thread-writer-locks');
+      fs.mkdirSync(locks, { recursive: true });
+      fs.openSync(path.join(locks, sessionId + '.lock'), 'a');
+    }
     transcriptFd = fs.openSync(transcriptPath, 'a');
     appendRecord(isCodex
       ? { type: 'session_meta', timestamp: new Date().toISOString(), payload: { id: sessionId, cwd } }

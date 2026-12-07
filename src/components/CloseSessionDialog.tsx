@@ -192,9 +192,9 @@ export const CloseSessionDialog: React.FC<CloseSessionDialogProps> = ({
                 className="mt-0.5 accent-mint-strong"
               />
               <div className="min-w-0">
-                <p className="text-sm font-semibold text-ink">{t('close.mode.stopAgentTitle')}</p>
+                <p className="text-sm font-semibold text-ink">{t(session.provider === 'codex' ? 'close.mode.codexTitle' : 'close.mode.stopAgentTitle')}</p>
                 <p className="mt-1 text-xs leading-relaxed text-muted">
-                  {t('close.mode.stopAgentBody', { agent: t(`agent.${session.provider}`) })}
+                  {t(session.provider === 'codex' ? 'close.mode.codexBody' : 'close.mode.stopAgentBody', { agent: t(`agent.${session.provider}`) })}
                 </p>
               </div>
             </label>

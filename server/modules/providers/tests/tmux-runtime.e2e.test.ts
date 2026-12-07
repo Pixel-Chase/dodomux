@@ -250,8 +250,16 @@ test('real tmux external monitor notifies once per observed Codex turn and rebas
     generationCount: () => 0,
   });
 
-  const first = await harness.startFakeCodex('e2e-external-notify');
-  await first.waitUntilReady();
+  async function startBoundCodex(thread: string) {
+    const name = 'e2e-external-notify';
+    const agent = await harness.startFakeCodexWithTranscript(name, thread);
+    await agent.waitUntilReady();
+    const live = await waitForDiscovered(harness, name, await harness.getSessionId(name));
+    const verified = await assertFreshExternalTmuxTarget(live.tmux, live.process);
+    await sendToTmuxPane(verified, 'open the fixture transcript');
+    await agent.waitForTranscript();
+  }
+  await startBoundCodex('01900000-0000-7000-8000-000000000001');
   discoveredSessions = await harness.discoverFromFreshProcess();
 
   await monitor.tick();
@@ -272,8 +280,7 @@ test('real tmux external monitor notifies once per observed Codex turn and rebas
   await monitor.tick();
   assert.equal(monitor.generationCount(), 0);
 
-  const restarted = await harness.startFakeCodex('e2e-external-notify');
-  await restarted.waitUntilReady();
+  await startBoundCodex('01900000-0000-7000-8000-000000000002');
   discoveredSessions = await harness.discoverFromFreshProcess();
   await monitor.tick();
   assert.equal(notifications.length, 2, 'a restarted process waiting on first sight is a silent baseline');

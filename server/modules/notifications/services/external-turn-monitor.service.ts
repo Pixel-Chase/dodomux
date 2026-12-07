@@ -10,6 +10,7 @@ import {
   type ExternalCliSession,
   type ExternalCliSessionsDetailedResult,
   type ExternalSessionActivityResolutionResult,
+  hasVerifiedTranscriptBinding,
   observeTmuxInputActivity,
 } from '@/modules/providers/index.js';
 import { dodoSessionHref } from '@/modules/dodo/index.js';
@@ -294,32 +295,37 @@ export function createExternalTurnMonitor(deps: MonitorDeps) {
       const completeObservations: Array<{ generationTargetId: number; paneEvidenceKey: string }> = [];
       const currentPaneRoster = new Set<string>();
       const replacementGenerationIdsByPane = new Map<string, Set<number>>();
-      if (completeScan && duplicateSessionIdentities.size === 0 && duplicateResolutionIdentities.size === 0) {
-        try {
-          const generationTargetsByIdentity = new Map(
-            listGenerationTargets().map((target) => [target.identityKey, target.id]),
-          );
-          for (const [identityKey, session] of sessionsByIdentity) {
-            if (!session) continue;
-            const paneEvidenceKey = completionExternalGenerationPaneEvidenceKey(session.tmux);
-            currentPaneRoster.add(paneEvidenceKey);
-            const generationTargetId = generationTargetsByIdentity.get(identityKey);
-            if (generationTargetId === undefined) continue;
-            completeObservations.push({ generationTargetId, paneEvidenceKey });
-            const replacementGenerationIds = replacementGenerationIdsByPane.get(paneEvidenceKey) ?? new Set<number>();
-            replacementGenerationIds.add(generationTargetId);
-            replacementGenerationIdsByPane.set(paneEvidenceKey, replacementGenerationIds);
+      const rosterComplete = completeScan && duplicateSessionIdentities.size === 0 && duplicateResolutionIdentities.size === 0;
+      try {
+        const generationTargetsByIdentity = new Map(
+          listGenerationTargets().map((target) => [target.identityKey, target.id]),
+        );
+        for (const [identityKey, session] of sessionsByIdentity) {
+          if (!session || duplicateResolutionIdentities.has(identityKey)) continue;
+          const paneEvidenceKey = completionExternalGenerationPaneEvidenceKey(session.tmux);
+          currentPaneRoster.add(paneEvidenceKey);
+          const generationTargetId = generationTargetsByIdentity.get(identityKey);
+          if (generationTargetId === undefined) continue;
+          if (!hasVerifiedTranscriptBinding(session)) {
+            observeGeneration(generationTargetId, 'unbound', 'unknown');
+            lastActivities.delete(identityKey);
+            readBackoff.delete(identityKey);
           }
-          touchObservedGenerations(completeObservations, now());
-        } catch {
-          emitDiagnostic({ code: 'decision_unavailable' });
-          return;
+          if (!rosterComplete) continue;
+          completeObservations.push({ generationTargetId, paneEvidenceKey });
+          const replacementGenerationIds = replacementGenerationIdsByPane.get(paneEvidenceKey) ?? new Set<number>();
+          replacementGenerationIds.add(generationTargetId);
+          replacementGenerationIdsByPane.set(paneEvidenceKey, replacementGenerationIds);
         }
+        if (rosterComplete) touchObservedGenerations(completeObservations, now());
+      } catch {
+        emitDiagnostic({ code: 'decision_unavailable' });
+        return;
       }
 
       for (const [identityKey, resolution] of resolutionByIdentity) {
         const session = sessionsByIdentity.get(identityKey);
-        if (!session || !resolution) continue;
+        if (!session || !resolution || !hasVerifiedTranscriptBinding(session)) continue;
         const providerBinding = session.providerSessionId ?? null;
         let backoff = readBackoff.get(identityKey);
         if (backoff && backoff.providerBinding !== providerBinding) {
@@ -443,7 +449,7 @@ export function createExternalTurnMonitor(deps: MonitorDeps) {
           emitDiagnostic({ code: 'decision_unavailable', ...diagnosticContext(session) });
         }
       }
-      if (completeScan && duplicateSessionIdentities.size === 0 && duplicateResolutionIdentities.size === 0) {
+      if (rosterComplete) {
         for (const identityKey of lastActivities.keys()) {
           if (!sessionsByIdentity.has(identityKey)) lastActivities.delete(identityKey);
         }

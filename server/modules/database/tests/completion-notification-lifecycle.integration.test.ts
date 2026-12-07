@@ -298,6 +298,7 @@ function detailedSession() {
     ok: true,
     sessions: [{
       kind: 'claude' as const,
+      binding: 'observed' as const,
       providerSessionId: 'resolver-session',
       tmuxName: 'resolver',
       tmux: { socketPath: '/tmp/tmux', sessionId: 'resolver', windowId: '@1', paneId: '%1' },
@@ -316,6 +317,23 @@ test('resolver does not expose a previously promoted app target after its mappin
 
     sessionsDb.deleteSessionById('resolver-session');
     assert.deepEqual(resolveCompletionTargetsFromDetailedScan(detailedSession(), 1), []);
+  });
+});
+
+test('a lost binding restores the pane watch without borrowing the old conversation', async () => {
+  await withIsolatedDatabase(() => {
+    getConnection().prepare("INSERT INTO users (id, username, password_hash) VALUES (1, 'owner', 'hash')").run();
+    sessionsDb.createSession('resolver-session', 'claude', '/workspace/resolver', undefined, undefined, undefined, process.execPath);
+    const trusted = detailedSession();
+    const [mapped] = resolveCompletionTargetsFromDetailedScan(trusted, 1);
+    assert.equal(mapped.target.kind, 'app');
+    const untrusted = { ...trusted, sessions: [{ ...trusted.sessions[0], binding: 'inferred' as const }] };
+    const [pane] = resolveCompletionTargetsFromDetailedScan(untrusted, 1);
+    assert.equal(pane.appSessionId, null);
+    assert.equal(pane.target.kind, 'external_generation');
+    assert.equal(pane.target.watched, true);
+    assert.equal(pane.generationTargetId, mapped.generationTargetId);
+    assert.equal(resolveCompletionTargetsFromDetailedScan(trusted, 1)[0]?.appSessionId, mapped.appSessionId);
   });
 });
 

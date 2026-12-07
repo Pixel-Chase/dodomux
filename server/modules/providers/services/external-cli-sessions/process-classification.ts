@@ -183,13 +183,9 @@ export function classifyExternalSessions(args: {
     )) ?? 'shell';
     const ids = kind === 'ssh' || kind === 'shell' ? [] : [...(sessionIds.get(kind) ?? [])];
     const agentPid = subtreeKinds.find((entry) => entry.kind === kind)?.proc.pid;
-    // A single id came either from the DodoMux spawn tag on the pane or from
-    // the agent's own argv; both are process-bound, but only the former was
-    // written by us.
-    const binding: ExternalSessionBinding = (pane.taggedKind === kind && pane.taggedSessionId === ids[0])
-      || (kind === 'codex' && pane.codexThreadId === ids[0])
-      ? 'tagged'
-      : 'observed';
+    // A Codex TUI can switch threads without changing its argv or spawn tag.
+    const binding: ExternalSessionBinding = kind === 'codex' ? 'inferred'
+      : pane.taggedKind === kind && pane.taggedSessionId === ids[0] ? 'tagged' : 'observed';
     result.push({
       tmuxName: pane.name,
       tmux: pane.tmux,
@@ -329,10 +325,4 @@ export function descendants(rootPid: number, children: ReadonlyMap<number, numbe
     queue.push(...(children.get(pid) ?? []));
   }
   return result;
-}
-
-export function selectPrimaryCodexProcessPid(codexPids: readonly number[]): number | null {
-  // `descendants` is breadth-first, so the first match is the CLI process that
-  // owns any native Codex child. Current npm installs commonly expose both.
-  return codexPids[0] ?? null;
 }

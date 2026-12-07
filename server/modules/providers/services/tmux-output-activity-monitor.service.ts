@@ -41,6 +41,7 @@ export type TmuxOutputActivityTarget = Readonly<{
   tmuxName: string;
   alias?: string;
   providerSessionId: string | null;
+  binding?: DiscoveryRow['binding'];
 }>;
 
 export type TmuxControlObserver = {
@@ -143,6 +144,7 @@ function targetFor(
     tmuxName: row.tmuxName,
     ...(row.alias ? { alias: row.alias } : {}),
     providerSessionId: row.providerSessionId,
+    binding: row.binding,
   });
 }
 

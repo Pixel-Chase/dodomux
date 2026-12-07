@@ -95,6 +95,36 @@ test('the session list reads every pane once and parses the prompt from that one
   assert.deepEqual(calls.prompts, [{ pane: '%1', reusedScreen: true }, { pane: '%2', reusedScreen: true }]);
 });
 
+test('Codex conversation writes require the displayed binding even when the pane generation is unchanged', async (t) => {
+  let thread = 'thread-a';
+  let binding: 'observed' | 'inferred' = 'observed';
+  const { request, calls } = await fixture(t, {
+    discover: async () => ({ ok: true, sessions: [{
+      ...discovered(paneA), kind: 'codex', providerSessionId: thread, binding,
+    }] }),
+    assertFreshTarget: async () => createVerifiedTmuxActionTarget(paneA, generation, 'codex', 'work', thread, binding),
+    readPrompt: async () => ({ id: 'screen-prompt', kind: 'approval', options: [] }) as never,
+    resolveActivity: async () => ({ status: 'unavailable', appSession: null }) as never,
+  });
+  const detail = () => request(`/sessions/${idA}/detail`);
+  const { conversationKey, pendingPrompt } = (await detail()).body.session as { conversationKey: string; pendingPrompt: unknown };
+  assert.ok(conversationKey && pendingPrompt);
+  const body = { tmux: paneA, generation, conversationKey, message: 'hello', promptId: 'screen-prompt', choices: [1] };
+  assert.equal((await request(`/sessions/${idA}/send`, body)).status, 200);
+  thread = 'thread-b';
+  for (const endpoint of ['send', 'prompt', 'prompt/custom']) {
+    assert.equal((await request(`/sessions/${idA}/${endpoint}`, body)).body.code, 'CODEX_CONVERSATION_CHANGED');
+  }
+  binding = 'inferred';
+  const hidden = (await detail()).body.session as { conversationKey: string | null; pendingPrompt: unknown; transcript: string };
+  assert.equal(hidden.conversationKey, null);
+  assert.equal(hidden.pendingPrompt, null);
+  assert.equal(hidden.transcript, 'unverified');
+  assert.equal((await request(`/sessions/${idA}/send`, { ...body, conversationKey: null })).status, 409);
+  assert.equal((await request(`/sessions/${idA}/input`, { tmux: paneA, generation, keys: ['Enter'] })).status, 200);
+  assert.equal(calls.sent.filter(value => value.includes('hello')).length, 1);
+});
+
 test('refreshing one session never captures another pane', async (t) => {
   const { calls, request } = await fixture(t);
   const detail = await request(`/sessions/${idA}/detail?limit=100`);

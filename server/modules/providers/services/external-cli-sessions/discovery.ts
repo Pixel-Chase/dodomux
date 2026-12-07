@@ -11,11 +11,11 @@ import { recordHostCommand } from '../host-command-metrics.service.js';
 import { PANE_ALIAS_FORMAT, paneTagFormat } from '../tmux-pane-tags.js';
 
 import type { CurrentTmuxPaneIdentity } from './inference-and-spawn.js';
-import type { ExternalCliSession, ExternalCliSessionInferenceRetryBackoff, ExternalCliSessionsDetailedResult, ExternalLocalCliKind, ExternalPane, ProcessTreeEntry } from './contracts-and-resume.js';
+import type { ExternalCliSession, ExternalCliSessionsDetailedResult, ExternalLocalCliKind, ExternalPane, ProcessTreeEntry } from './contracts-and-resume.js';
 import type { ExternalCliSessionCommandRunner } from './process-classification.js';
 import type { CustomTerminalAgentDetectionOptions } from './custom-terminal-agents.js';
-import { CODEX_THREAD_ID_RE, TMUX_FIELD_SEP, createExternalCliSessionInferenceRetryBackoff } from './contracts-and-resume.js';
-import { addExternalRuntimeMetadata, applyInferredProviderSessionIds } from './provider-runtime-inference.js';
+import { CODEX_THREAD_ID_RE, TMUX_FIELD_SEP } from './contracts-and-resume.js';
+import { addExternalRuntimeMetadata, applyObservedProviderSessionIds } from './provider-runtime-inference.js';
 import { classifyCustomTerminalSessions, classifyExternalSessions, runCommand } from './process-classification.js';
 import { inferExternalProviderSessionIds } from './inference-and-spawn.js';
 import { parseExternalPanes, parsePsTree } from './session-correlation.js';
@@ -108,7 +108,6 @@ export async function runDiscoveryCommand(
 }
 
 export async function discoverExternalCliSessions(
-  retryBackoff: ExternalCliSessionInferenceRetryBackoff,
   commandRunner: ExternalCliSessionCommandRunner = runCommand,
   hostSnapshot?: HostDiscoverySnapshot,
   customTerminalAgents?: CustomTerminalAgentDetectionOptions,
@@ -151,21 +150,8 @@ export async function discoverExternalCliSessions(
     sessions: classifyExternalSessions({ panes, procs }), panes, procs,
   }, customTerminalAgents);
   const sessions = await addExternalRuntimeMetadata({ sessions: classified, panes, procs });
-  const attemptableSessions = retryBackoff.attemptableSessions(sessions);
-  const inference = await inferExternalProviderSessionIds({
-    sessions,
-    attemptableSessions,
-    panes,
-    procs,
-  });
-  const resolvedSessions = applyInferredProviderSessionIds(
-    sessions,
-    inference.ids,
-    inference.authoritativeTargetKeys,
-    inference.displayOverrideTargetKeys,
-  );
-  retryBackoff.recordResults(resolvedSessions, attemptableSessions);
-  return { ok: true, sessions: resolvedSessions };
+  const observed = await inferExternalProviderSessionIds({ sessions, panes, procs });
+  return { ok: true, sessions: applyObservedProviderSessionIds(sessions, observed) };
 }
 
 export type ExternalCliSessionDiscovery = {
@@ -182,12 +168,8 @@ export type ExternalCliSessionDiscoveryOptions = {
   cacheTtlMs?: number;
   hostSnapshot?: () => Promise<HostDiscoverySnapshot>;
   freshHostSnapshot?: () => Promise<HostDiscoverySnapshot>;
-  discover?: (
-    retryBackoff: ExternalCliSessionInferenceRetryBackoff,
-  ) => Promise<ExternalCliSessionsDetailedResult>;
-  discoverFresh?: (
-    retryBackoff: ExternalCliSessionInferenceRetryBackoff,
-  ) => Promise<ExternalCliSessionsDetailedResult>;
+  discover?: () => Promise<ExternalCliSessionsDetailedResult>;
+  discoverFresh?: () => Promise<ExternalCliSessionsDetailedResult>;
 };
 
 /**
@@ -204,20 +186,17 @@ export function createExternalCliSessionDiscovery(
     && requestedCacheTtlMs >= 0
     ? requestedCacheTtlMs
     : 1_000;
-  const retryBackoff = createExternalCliSessionInferenceRetryBackoff({ now });
   const discover = options.discover
     ?? (options.hostSnapshot
-      ? async (backoff) => discoverExternalCliSessions(
-        backoff,
+      ? async () => discoverExternalCliSessions(
         options.commandRunner,
         await options.hostSnapshot!(),
         options.customTerminalAgents,
       )
-      : (backoff) => discoverExternalCliSessions(backoff, options.commandRunner, undefined, options.customTerminalAgents));
+      : () => discoverExternalCliSessions(options.commandRunner, undefined, options.customTerminalAgents));
   const discoverFresh = options.discoverFresh
     ?? (options.freshHostSnapshot
-      ? async (backoff) => discoverExternalCliSessions(
-        backoff,
+      ? async () => discoverExternalCliSessions(
         options.commandRunner,
         await options.freshHostSnapshot!(),
         options.customTerminalAgents,
@@ -231,7 +210,7 @@ export function createExternalCliSessionDiscovery(
     if (inFlight) return inFlight;
 
     const scan: Promise<ExternalCliSessionsDetailedResult> = Promise.resolve()
-      .then(() => discover(retryBackoff))
+      .then(() => discover())
       .catch(() => ({ ok: false, sessions: [] }))
       .then((result) => {
         cached = { result, expiresAtMs: now() + cacheTtlMs };
@@ -247,13 +226,13 @@ export function createExternalCliSessionDiscovery(
   return {
     getExternalCliSessionsDetailed,
     async getExternalCliSessionsDetailedFresh() {
-      return discoverFresh(retryBackoff).catch(() => ({ ok: false, sessions: [] }));
+      return discoverFresh().catch(() => ({ ok: false, sessions: [] }));
     },
     async getExternalCliSessions() {
       return (await getExternalCliSessionsDetailed()).sessions;
     },
     async getExternalCliSessionsFresh() {
-      return (await discoverFresh(retryBackoff)).sessions;
+      return (await discoverFresh()).sessions;
     },
   };
 }
