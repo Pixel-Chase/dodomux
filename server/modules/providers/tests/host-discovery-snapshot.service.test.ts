@@ -15,7 +15,7 @@ import {
   hostDiscoverySnapshotSource,
   parseHostDiscoveryPanes,
   parseHostDiscoveryProcesses,
-  TmuxServerNotRunningError,
+  TmuxNoSessionsError,
 } from '@/modules/providers/services/host-discovery-snapshot.service.js';
 import {
   resetHostCommandCounters,
@@ -379,9 +379,9 @@ test('partial socket failure preserves unrelated fresh evidence but refuses aggr
   assert.equal((await display.getExternalCliSessionsDetailed()).ok, false);
 });
 
-test('a socket whose tmux server is not running is a confirmed empty capture', async () => {
+test('a socket whose tmux server has no session is a confirmed empty capture', async () => {
   const explicit = await captureHostDiscoveryPanes(async (_command, args) => {
-    if (args[1] === '/tmp/two.sock') throw new TmuxServerNotRunningError();
+    if (args[1] === '/tmp/two.sock') throw new TmuxNoSessionsError();
     return socketOutput(args[1]);
   }, Date.now, { env: EXPLICIT_ENV, socketInspector });
   assert.equal(explicit.ok, true);
@@ -391,7 +391,7 @@ test('a socket whose tmux server is not running is a confirmed empty capture', a
   ]);
 
   const unqualified = await captureHostDiscoverySnapshot(async (command) => {
-    if (command === 'tmux') throw new TmuxServerNotRunningError();
+    if (command === 'tmux') throw new TmuxNoSessionsError();
     return PS_OUTPUT;
   }, Date.now, { env: {} });
   assert.equal(unqualified.ok, true);
