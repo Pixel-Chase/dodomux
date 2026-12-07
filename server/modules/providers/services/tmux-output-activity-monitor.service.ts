@@ -1,4 +1,4 @@
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { StringDecoder } from 'node:string_decoder';
 
@@ -49,10 +49,17 @@ export type TmuxControlObserver = {
   close(): void;
 };
 
+/** How a control client is started: tmux itself, or tmux behind a launcher. */
+export type TmuxControlLaunch = Readonly<{
+  command: string;
+  prefixArgs: readonly string[];
+}>;
+
 export type TmuxControlObserverFactory = (
   session: SessionIdentity,
   onPaneOutput: (paneId: string) => void,
   onExit: (reason: string) => void,
+  launch?: TmuxControlLaunch,
 ) => TmuxControlObserver;
 
 export type TmuxOutputActivityState = 'unknown' | 'running' | 'idle' | 'needs_input';
@@ -72,6 +79,8 @@ export type TmuxOutputActivityMonitorOptions = {
   runTmux?: TmuxRunner;
   capture?: (target: TmuxOutputActivityTarget) => Promise<string>;
   observerFactory?: TmuxControlObserverFactory;
+  /** Resolves how observers are started; defaults to {@link defaultTmuxControlLaunch}. */
+  controlLaunch?: () => Promise<TmuxControlLaunch>;
   canObserveSession?: (session: SessionIdentity) => Promise<boolean>;
   subscribeTranscript?: (listener: (change: TranscriptChange) => void) => () => void;
   onActivityChange?: (
@@ -159,19 +168,77 @@ export function tmuxOutputActivityFinished(
   return transition.previous === 'running' && transition.state === 'idle';
 }
 
+export const DIRECT_TMUX_CONTROL_LAUNCH: TmuxControlLaunch = Object.freeze({
+  command: 'tmux',
+  prefixArgs: Object.freeze([]),
+});
+
+/** util-linux `setpriv`: the kernel sends SIGKILL to tmux when DodoMux dies. */
+export const PARENT_DEATH_TMUX_CONTROL_LAUNCH: TmuxControlLaunch = Object.freeze({
+  command: 'setpriv',
+  prefixArgs: Object.freeze(['--pdeathsig', 'KILL', '--', 'tmux']),
+});
+
+function commandSucceeds(command: string, args: string[]): Promise<boolean> {
+  return new Promise((resolve) => {
+    execFile(command, args, { timeout: 2_000, windowsHide: true }, (error) => resolve(!error));
+  });
+}
+
+/**
+ * A control client whose reader dies while tmux still holds pane output for
+ * it can stay connected forever (seen with tmux 3.6), and it keeps the tmux
+ * server running even after its last session is closed. A normal shutdown
+ * detaches every observer; a crash, SIGKILL or lost terminal does not. On
+ * Linux, `setpriv --pdeathsig KILL` has the kernel kill the observer with
+ * DodoMux, which never affects a pane. Without it, tmux runs directly.
+ */
+export async function probeTmuxControlLaunch(
+  platform: NodeJS.Platform = process.platform,
+  succeeds: (command: string, args: string[]) => Promise<boolean> = commandSucceeds,
+): Promise<TmuxControlLaunch> {
+  if (platform !== 'linux') return DIRECT_TMUX_CONTROL_LAUNCH;
+  const { command, prefixArgs } = PARENT_DEATH_TMUX_CONTROL_LAUNCH;
+  return await succeeds(command, [...prefixArgs, '-V'])
+    ? PARENT_DEATH_TMUX_CONTROL_LAUNCH
+    : DIRECT_TMUX_CONTROL_LAUNCH;
+}
+
+let defaultLaunch: Promise<TmuxControlLaunch> | null = null;
+
+/** {@link probeTmuxControlLaunch}, probed once per process. */
+export function defaultTmuxControlLaunch(): Promise<TmuxControlLaunch> {
+  defaultLaunch ??= probeTmuxControlLaunch();
+  return defaultLaunch;
+}
+
+/** The read-only control client command for one tmux session. */
+export function tmuxControlCommand(
+  session: SessionIdentity,
+  launch: TmuxControlLaunch = DIRECT_TMUX_CONTROL_LAUNCH,
+): { command: string; args: string[] } {
+  return {
+    command: launch.command,
+    args: [
+      ...launch.prefixArgs,
+      '-C',
+      '-S', session.socketPath,
+      'attach-session',
+      '-r',
+      '-f', 'active-pane,ignore-size',
+      '-t', session.sessionId,
+    ],
+  };
+}
+
 export function createTmuxControlObserver(
   session: SessionIdentity,
   onPaneOutput: (paneId: string) => void,
   onExit: (reason: string) => void,
+  launch: TmuxControlLaunch = DIRECT_TMUX_CONTROL_LAUNCH,
 ): TmuxControlObserver {
-  const child: ChildProcessWithoutNullStreams = spawn('tmux', [
-    '-C',
-    '-S', session.socketPath,
-    'attach-session',
-    '-r',
-    '-f', 'active-pane,ignore-size',
-    '-t', session.sessionId,
-  ], {
+  const { command, args } = tmuxControlCommand(session, launch);
+  const child: ChildProcessWithoutNullStreams = spawn(command, args, {
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   const decoder = new StringDecoder('utf8');
@@ -278,6 +345,7 @@ export function createTmuxOutputActivityMonitor(
   const run = options.runTmux ?? runTmux;
   const capture = options.capture ?? ((target) => captureObservedPane(target, run));
   const observerFactory = options.observerFactory ?? createTmuxControlObserver;
+  const controlLaunch = options.controlLaunch ?? defaultTmuxControlLaunch;
   const canObserve = options.canObserveSession
     ?? ((session: SessionIdentity) => tmuxObserverIsSafe(session, run));
   const subscribeTranscript = options.subscribeTranscript ?? onTranscriptChanged;
@@ -470,6 +538,7 @@ export function createTmuxOutputActivityMonitor(
         warn(`${state.identity.sessionId} uses destroy/exit-unattached; using fallback input detection.`);
         return;
       }
+      const launch = await controlLaunch();
       if (disposed || sessions.get(state.key) !== state) return;
       state.observer = observerFactory(
         state.identity,
@@ -480,6 +549,7 @@ export function createTmuxOutputActivityMonitor(
           if (state.observer) state.observer = null;
           scheduleReconnect(state, reason);
         },
+        launch,
       );
       state.reconnectDelayMs = 500;
     } catch (error) {
