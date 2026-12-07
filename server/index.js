@@ -384,6 +384,9 @@ export async function startStandaloneDodoServer() {
 
   process.on('SIGTERM', () => void shutdown());
   process.on('SIGINT', () => void shutdown());
+  // A closed terminal sends SIGHUP; without a handler Node exits at once and
+  // skips detaching the tmux observers.
+  process.on('SIGHUP', () => void shutdown());
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

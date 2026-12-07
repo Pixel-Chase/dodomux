@@ -102,19 +102,31 @@ export type HostDiscoverySnapshotSource = {
 export const MAX_HOST_DISCOVERY_OUTPUT_BYTES = 8 * 1024 * 1024;
 const MAX_HOST_DISCOVERY_STDERR_BYTES = 4096;
 
-// tmux prints this, unlocalized, when connecting to the socket is refused:
-// the file is still there but no server listens on it, because the server
-// exited (for example after its last session was closed).
-const TMUX_NO_SERVER_STDERR = /^no server running on /;
+// tmux prints these, unlocalized (strerror under tmux's C message locale),
+// when `list-panes -a` finds no session to list:
+// - `no server running on …`: the socket file is there but nothing listens
+//   on it, because the server exited (for example after its last session
+//   was closed).
+// - `error connecting to … (No such file or directory)`: there is no socket
+//   file, so no server was started there (for example since a reboot). tmux
+//   treats it like a refused connection and would start a server there.
+// - `no current target`: the server runs but has no session, because a
+//   client still holds it open or `exit-empty` is off.
+const TMUX_NO_SESSIONS_STDERR = [
+  /^no server running on /,
+  /^error connecting to .+ \(No such file or directory\)$/m,
+  /^no current target$/m,
+];
 
 /**
- * Nothing listens on the tmux socket, so that server has no panes. It is a
- * confirmed empty result, not a failed capture. Carries no path or OS text.
+ * tmux reports that the selected server has no session, so it has no panes.
+ * It is a confirmed empty result, not a failed capture. Carries no path or
+ * OS text.
  */
-export class TmuxServerNotRunningError extends Error {
+export class TmuxNoSessionsError extends Error {
   constructor() {
-    super('No tmux server is running on the socket.');
-    this.name = 'TmuxServerNotRunningError';
+    super('The tmux server has no session.');
+    this.name = 'TmuxNoSessionsError';
   }
 }
 
@@ -141,14 +153,14 @@ export function runHostDiscoveryCommand(
     const stderrChunks: Buffer[] = [];
     let stderrSize = 0;
     let settled = false;
-    const finish = (failure?: LocalTmuxDiscoveryFailure | TmuxServerNotRunningError): void => {
+    const finish = (failure?: LocalTmuxDiscoveryFailure | TmuxNoSessionsError): void => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       signal?.removeEventListener('abort', abort);
       if (failure) {
         child.kill('SIGKILL');
-        reject(failure instanceof TmuxServerNotRunningError ? failure : new LocalTmuxDiscoveryError(failure));
+        reject(failure instanceof TmuxNoSessionsError ? failure : new LocalTmuxDiscoveryError(failure));
       } else resolve(Buffer.concat(chunks).toString('utf8'));
     };
     const abort = (): void => finish('cancelled');
@@ -168,9 +180,9 @@ export function runHostDiscoveryCommand(
     child.on('error', () => finish('capture_failed'));
     child.on('close', (code) => {
       if (code === 0) return finish();
-      const noServer = command === 'tmux'
-        && TMUX_NO_SERVER_STDERR.test(Buffer.concat(stderrChunks).toString('utf8'));
-      finish(noServer ? new TmuxServerNotRunningError() : 'capture_failed');
+      const stderr = Buffer.concat(stderrChunks).toString('utf8');
+      const noSessions = command === 'tmux' && TMUX_NO_SESSIONS_STDERR.some((pattern) => pattern.test(stderr));
+      finish(noSessions ? new TmuxNoSessionsError() : 'capture_failed');
     });
     if (signal?.aborted) abort();
   });
@@ -324,9 +336,11 @@ async function captureSocket(
     const output = await invokeCaptureCommand(runner, 'tmux', [
       ...(socket?.args ?? []), 'list-panes', '-a', '-F', HOST_DISCOVERY_TMUX_FORMAT,
     ], plan, options).catch((error: unknown) => {
-      // The server exited (e.g. its last session was closed): no panes, which
-      // is a successful empty capture. A missing socket file stays unavailable.
-      if (!(error instanceof TmuxServerNotRunningError)) throw error;
+      // tmux confirms the server has no session (it exited, was never
+      // started, or runs empty): no panes, a successful empty capture. An
+      // explicit socket was inspected above and is inspected again below, so
+      // its file going missing still makes it unavailable.
+      if (!(error instanceof TmuxNoSessionsError)) throw error;
       assertCaptureCurrent(plan, options);
       return '';
     });
