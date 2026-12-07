@@ -40,7 +40,8 @@ export type TranscriptToolResult = {
 /** One phone-friendly conversation turn derived from the agent transcript. */
 export type TranscriptTurn = {
   id: string;
-  kind: 'text' | 'thinking' | 'tool' | 'error';
+  /** `notice`: an event nobody typed, such as a background task ending. */
+  kind: 'text' | 'thinking' | 'tool' | 'error' | 'notice';
   role: 'user' | 'assistant' | 'tool';
   content: string;
   timestamp: string;
@@ -59,6 +60,8 @@ export type TranscriptTurn = {
   toolImages?: Array<{ index: number; mediaType: string; bytes: number }>;
   /** AskUserQuestion only: its questions with every option's description and preview. */
   askQuestions?: TranscriptAskQuestion[];
+  /** `notice` only: how the background task ended (`completed`, `failed`, `killed`, …). */
+  noticeStatus?: string;
 };
 
 export type TranscriptAskQuestion = {

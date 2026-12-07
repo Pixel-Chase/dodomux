@@ -12,7 +12,8 @@ import { inferRenderableUserImageMediaType } from './image-uploads.js';
  * phone never downloads a whole diff or log just to render a card.
  */
 
-export type MobileTurnKind = 'text' | 'thinking' | 'tool' | 'error';
+/** `notice`: an event in the session that nobody typed, such as a background task ending. */
+export type MobileTurnKind = 'text' | 'thinking' | 'tool' | 'error' | 'notice';
 
 export type MobileToolResult = {
   content: string;
@@ -66,6 +67,8 @@ export type MobileTurn = {
   toolImages?: MobileToolImage[];
   /** AskUserQuestion only: its questions with every option's description and preview. */
   askQuestions?: MobileAskQuestion[];
+  /** `notice` only: how the background task ended (`completed`, `failed`, `killed`, …). */
+  noticeStatus?: string;
 };
 
 export const TEXT_LIMIT = 24_000;
@@ -271,6 +274,19 @@ export function toMobileTurns(messages: readonly NormalizedMessage[]): MobileTur
       case 'error': {
         const raw = (message.content ?? 'The agent reported an error.').toString();
         turns.push({ id, kind: 'error', role: 'assistant', content: clip(raw, TOOL_LIMIT).text, timestamp });
+        break;
+      }
+      case 'task_notification': {
+        const summary = typeof message.summary === 'string' ? message.summary : '';
+        const status = typeof message.status === 'string' ? message.status : '';
+        turns.push({
+          id,
+          kind: 'notice',
+          role: 'assistant',
+          content: clip(summary, TOOL_LIMIT).text,
+          timestamp,
+          ...(status ? { noticeStatus: status } : {}),
+        });
         break;
       }
       default:
