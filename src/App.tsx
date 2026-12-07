@@ -26,6 +26,7 @@ import type {
 } from './types/dodo';
 import { pairCodeFromSearch, parseRoute, routeUrl, urlWithoutPairCode, type AppRoute, type SessionView } from './utils/appRoute';
 import { clearAllComposerDrafts } from './utils/composerDraftStore';
+import { discoveryNoticeFor, INITIAL_DISCOVERY_HEALTH, nextDiscoveryHealth } from './utils/discoveryHealth';
 import { apiFetch } from './utils/dodoApi';
 import { disablePush, enablePush, isPushActive } from './utils/pushSubscription';
 import { sessionIdFromPath } from './utils/sessionLink';
@@ -66,7 +67,8 @@ export const App: React.FC = () => {
   const [sessions, setSessions] = useState<DodoSession[]>([]);
   const [tmuxRuntime, setTmuxRuntime] = useState<'host' | 'unavailable'>('host');
   // The server could not read tmux: the listed sessions are unconfirmed, not gone.
-  const [discoveryUnknown, setDiscoveryUnknown] = useState(false);
+  const [discoveryHealth, setDiscoveryHealth] = useState(INITIAL_DISCOVERY_HEALTH);
+  const discoveryNotice = discoveryNoticeFor(discoveryHealth);
   const [route, setRoute] = useState<AppRoute>(currentRoute);
   const activeSessionId = route.name === 'session' ? route.id : null;
   const [sessionsLoaded, setSessionsLoaded] = useState(false);
@@ -187,12 +189,10 @@ export const App: React.FC = () => {
       }>('/api/dodo/sessions');
       setTmuxRuntime(listRes.tmuxRuntime);
       setSessionsLoaded(true);
-      if (listRes.discovery === 'unavailable') {
-        // Keep what was last known instead of showing every session as gone.
-        setDiscoveryUnknown(true);
-        return;
-      }
-      setDiscoveryUnknown(false);
+      const unknown = listRes.discovery === 'unavailable';
+      setDiscoveryHealth((health) => nextDiscoveryHealth(health, unknown, Date.now()));
+      // Keep what was last known instead of showing every session as gone.
+      if (unknown) return;
       setSessions(listRes.sessions);
 
       // A requested session that ended (or a stale link) is never swapped for
@@ -399,7 +399,7 @@ export const App: React.FC = () => {
           setTmuxRuntime(listRes.tmuxRuntime);
           setSessionsLoaded(true);
           if (listRes.discovery !== 'unavailable') {
-            setDiscoveryUnknown(false);
+            setDiscoveryHealth((health) => nextDiscoveryHealth(health, false, Date.now()));
             setSessions(listRes.sessions);
             const spawnedSession = listRes.sessions.find((session) => session.id === result.sessionId);
             if (spawnedSession) {
@@ -807,7 +807,7 @@ export const App: React.FC = () => {
           sessionsLoaded={sessionsLoaded}
           sessions={sessions}
           tmuxRuntime={tmuxRuntime}
-          discoveryUnknown={discoveryUnknown}
+          discoveryNotice={discoveryNotice}
           connectionState={connectionState}
           flash={flash}
           onDismissFlash={() => setFlash(null)}
@@ -834,7 +834,7 @@ export const App: React.FC = () => {
         <SessionScreen
           session={activeSession}
           sessionsLoaded={sessionsLoaded}
-          discoveryUnknown={discoveryUnknown}
+          discoveryNotice={discoveryNotice}
           selection={selection}
           lineageSafe={lineageSafe}
           view={route.view}
