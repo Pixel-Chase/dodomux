@@ -46,7 +46,6 @@ const PROBES = [
 
 type ProbeKey = (typeof PROBES)[number]['key'];
 
-const clock = (at: number) => new Date(at).toTimeString().slice(0, 8);
 const yesNo = (value: boolean) => (value ? 'yes' : 'no');
 
 /**
@@ -59,8 +58,27 @@ export const ViewportDiagnostics: React.FC = () => {
   const probeRefs = useRef<Partial<Record<ProbeKey, HTMLDivElement | null>>>({});
   const [units, setUnits] = useState<Partial<Record<ProbeKey, number>>>({});
 
+  const trace = useRef({ editing: false, peak: 0, sample: '' });
+  const [bounds, setBounds] = useState('');
+
   useLayoutEffect(() => {
-    if (!on) return;
+    if (!on || !view) return;
+    const shell = document.querySelector('.app-viewport');
+    const bar = shell?.querySelector('footer, nav');
+    const frame = shell?.getBoundingClientRect();
+    const bottom = bar?.getBoundingClientRect().bottom;
+    const live = frame ? `shell ${Math.round(frame.top)}..${Math.round(frame.bottom)}  bar ${bottom === undefined ? '—' : Math.round(bottom)}` : '';
+    // Retain the worst focused frame so a short jump can be read after blur.
+    const traceState = trace.current;
+    if (view.reading.editing && frame && bottom !== undefined) {
+      const gap = Math.round(view.offsetTop + view.reading.visualHeight - bottom);
+      if (!traceState.editing || Math.abs(gap) > Math.abs(traceState.peak)) {
+        traceState.peak = gap;
+        traceState.sample = `focus gap ${gap}  vv ${Math.round(view.reading.visualHeight)}+${Math.round(view.offsetTop)}  y ${Math.round(view.scrollY)}  bar ${Math.round(bottom)}`;
+      }
+    }
+    traceState.editing = view.reading.editing;
+    setBounds([live, traceState.sample].filter(Boolean).join('\n'));
     const next: Partial<Record<ProbeKey, number>> = {};
     for (const { key } of PROBES) next[key] = probeRefs.current[key]?.offsetHeight;
     setUnits((prev) => (PROBES.every(({ key }) => prev[key] === next[key]) ? prev : next));
@@ -73,7 +91,7 @@ export const ViewportDiagnostics: React.FC = () => {
     `inner ${reading.width}×${reading.height}  vv ${round(reading.visualHeight)} +${round(view.offsetTop)} ×${reading.scale.toFixed(2)}  scrollY ${round(view.scrollY)}`,
     `stable ${stable.height}  keyboard ${yesNo(view.keyboard)}  editing ${yesNo(reading.editing)}  standalone ${yesNo(view.standalone)}`,
     `100dvh ${units.dvh ?? '?'}  100svh ${units.svh ?? '?'}  100lvh ${units.lvh ?? '?'}  safe-bottom ${units.safe ?? '?'}`,
-    `relayouts ${view.repairs}${view.lastRepair ? `  last ${clock(view.lastRepair.at)} ${view.lastRepair.before}→${view.lastRepair.after}` : ''}`,
+    ...bounds.split('\n').filter(Boolean),
   ];
 
   return (

@@ -7,8 +7,6 @@
 
 /** The visual viewport this much under the stable height, with a text field focused, means the keyboard is up. */
 export const KEYBOARD_MIN_PX = 24;
-/** With no text field focused, a window this much under the stable height has not grown back. */
-export const SHRINK_MIN_PX = 4;
 
 export type ViewportReading = {
   /** `window.innerWidth`. */
@@ -40,11 +38,36 @@ export function isKeyboardOpen(stable: StableSize, reading: ViewportReading): bo
     && reading.visualHeight < stable.height - KEYBOARD_MIN_PX;
 }
 
-/** The keyboard is gone but the window stayed shorter than it was before. */
-export function isViewportShrunk(stable: StableSize, reading: ViewportReading): boolean {
-  return !reading.editing
-    && reading.width === stable.width
-    && stable.height - reading.height > SHRINK_MIN_PX;
+export type KeyboardState = { reference: StableSize; open: boolean };
+
+/** A software keyboard can either overlay the layout window or resize it together
+ * with the visual viewport. Keep the last unobscured layout as the reference. */
+export function nextKeyboardState(previous: KeyboardState | null, reading: ViewportReading): KeyboardState {
+  const overlaid = reading.visualHeight < reading.height - 1 && Math.abs(reading.scale - 1) < 0.01;
+  const closing = previous?.open === true && !reading.editing && overlaid;
+  const reference = !previous || previous.reference.width !== reading.width || overlaid || !reading.editing
+    ? { width: reading.width, height: reading.height }
+    : previous.reference;
+  return { reference, open: closing || isKeyboardOpen(reference, reading) };
+}
+
+/** Coordinates of a fixed frame, relative to the layout viewport. A null height uses CSS dvh. */
+export function viewportFrame(
+  reading: ViewportReading,
+  keyboard: boolean,
+  offsetTop: number,
+  restingHeight: number,
+  canReachBottom: (height: number) => boolean,
+): { height: number | null; top: number } {
+  if (Math.abs(reading.scale - 1) < 0.01) {
+    if (keyboard) {
+      return { height: Math.round(reading.visualHeight), top: Math.max(0, Math.round(offsetTop)) };
+    }
+    if (restingHeight > reading.height && canReachBottom(restingHeight)) {
+      return { height: restingHeight, top: 0 };
+    }
+  }
+  return { height: null, top: 0 };
 }
 
 const TEXT_INPUT_TYPES = new Set(['', 'text', 'search', 'url', 'tel', 'email', 'password', 'number']);

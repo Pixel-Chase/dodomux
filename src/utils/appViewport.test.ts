@@ -4,8 +4,9 @@ import test from 'node:test';
 import {
   isKeyboardOpen,
   isTextEntry,
-  isViewportShrunk,
+  nextKeyboardState,
   nextStableSize,
+  viewportFrame,
   type ViewportReading,
 } from './appViewport';
 
@@ -58,12 +59,42 @@ test('a pinch zoom is not a keyboard', () => {
   assert.equal(isKeyboardOpen(stable, reading({ visualHeight: 466, scale: 2, editing: true })), false);
 });
 
-test('a window that stays short after the keyboard is shrunk', () => {
-  const stable = { width: 430, height: 932 };
-  assert.equal(isViewportShrunk(stable, reading({ height: 866 })), true);
-  assert.equal(isViewportShrunk(stable, reading({ height: 930 })), false);
-  assert.equal(isViewportShrunk(stable, reading({ height: 866, editing: true })), false);
-  assert.equal(isViewportShrunk(stable, reading({ width: 932, height: 430 })), false);
+const full = { width: 402, height: 874 };
+const short = reading({ width: 402, height: 812, visualHeight: 812 });
+
+test('an installed window uses only confirmed reachable space after dismissal', () => {
+  assert.deepEqual(viewportFrame(short, false, 0, full.height, () => true), { height: 874, top: 0 });
+  assert.deepEqual(viewportFrame(short, false, 0, full.height, () => false), { height: null, top: 0 });
+});
+
+test('a cold launch only accepts a taller screen when its bottom pixel is reachable', () => {
+  const first = nextStableSize(null, short);
+  assert.equal(first.height, 812);
+  const candidate = Math.max(first.height, 874);
+  assert.deepEqual(viewportFrame(short, false, 0, candidate, height => height <= 812), { height: null, top: 0 });
+  assert.deepEqual(viewportFrame(short, false, 0, candidate, height => height <= 874), { height: 874, top: 0 });
+});
+
+test('an overlaid keyboard can close before blur or after focusout on the short iOS window', () => {
+  const start = nextKeyboardState(null, { ...short, height: 874, visualHeight: 874 });
+  const open = nextKeyboardState(start, { ...short, editing: true, visualHeight: 477 });
+  assert.equal(open.open, true);
+  assert.equal(nextKeyboardState(open, { ...short, editing: true }).open, false);
+  const closing = nextKeyboardState(open, { ...short, visualHeight: 477 });
+  assert.equal(closing.open, true);
+  assert.equal(nextKeyboardState(closing, short).open, false);
+});
+
+test('a keyboard resizing both viewports retains its pre-focus reference', () => {
+  const start = nextKeyboardState(null, short);
+  assert.equal(nextKeyboardState(start, { ...short, height: 477, visualHeight: 477, editing: true }).open, true);
+});
+
+test('a keyboard frame follows the visible top as well as its height', () => {
+  const open = { ...short, editing: true, visualHeight: 477 };
+  assert.deepEqual(viewportFrame(open, true, 0, full.height, () => assert.fail('unexpected hit test')), { height: 477, top: 0 });
+  assert.deepEqual(viewportFrame(open, true, 235, full.height, () => assert.fail('unexpected hit test')), { height: 477, top: 235 });
+  assert.deepEqual(viewportFrame({ ...short, scale: 2 }, false, 235, full.height, () => assert.fail('unexpected hit test')), { height: null, top: 0 });
 });
 
 test('only fields that bring up the keyboard count as text entry', () => {
