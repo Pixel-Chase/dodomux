@@ -473,6 +473,7 @@ export const InteractiveTerminalSurface: React.FC<{
   return (
     <div
       ref={viewportRef}
+      data-terminal-viewport
       className={`flex min-h-0 flex-1 flex-col bg-terminal-deep px-1 pt-1 pb-0 ${
         sizing === 'preserve-window' ? 'overflow-auto' : 'justify-end overflow-hidden'
       }`}
