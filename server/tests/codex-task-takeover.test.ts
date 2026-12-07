@@ -32,17 +32,35 @@ test('a late phone can decide once on exactly its loaded thread and continue aft
   let storedTurn: string | null = 'turn';
   let historyTools: { id: string; type: string; status: string }[] = [];
   let savedStatus = 'notLoaded';
+  let flags = ['waitingOnApproval'];
+  let turnId = 'turn';
+  let turnStatus = 'inProgress';
+  const interrupts: { threadId: string; turnId: string }[] = [];
+  // Pause one daemon reply so the competing HTTP call runs inside the operation lock.
+  let hold: { method: string; entered: () => void; release: Promise<void> } | undefined;
+  function pause(method: string) {
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    hold = { method, entered: entered.resolve, release: release.promise };
+    return { entered: entered.promise, release: release.resolve };
+  }
   let raceAfterResume = false;
   const send = (ws: WebSocket, packet: object) => ws.send(JSON.stringify(packet));
   const resolve = (ws: WebSocket, id: string) =>
     send(ws, { method: 'serverRequest/resolved', params: { threadId: id, requestId: 1 } });
   wss.on('connection', (ws) => {
     let subscription = '';
-    ws.on('message', (raw) => {
+    ws.on('message', async (raw) => {
       const packet = JSON.parse(raw.toString());
       const { method, params } = packet;
       const reply = (result: unknown) => send(ws, { id: packet.id, result });
       if (method === 'turn/start' || method === 'turn/steer') writes.push(method);
+      if (hold && hold.method === method) {
+        const gate = hold;
+        hold = undefined;
+        gate.entered();
+        await gate.release;
+      }
       switch (method) {
         case 'initialize':
           reply({});
@@ -73,7 +91,7 @@ test('a late phone can decide once on exactly its loaded thread and continue aft
               cwd: '/same',
               path: '/private/rollout',
               ephemeral: params.threadId === archived,
-              status: { type: params.threadId === saved ? savedStatus : 'active', activeFlags: ['waitingOnApproval'] },
+              status: { type: params.threadId === saved ? savedStatus : 'active', activeFlags: flags },
             },
           });
           break;
@@ -108,13 +126,17 @@ test('a late phone can decide once on exactly its loaded thread and continue aft
           reply({
             data: params.threadId === saved && storedTurn === null ? [] : [
               {
-                id: params.threadId === saved ? storedTurn : 'turn',
-                status: 'inProgress',
+                id: params.threadId === saved ? storedTurn : turnId,
+                status: turnStatus,
                 items: [{ type: 'agentMessage', id: 'same-id', text: subscription }],
               },
             ],
             nextCursor: null,
           });
+          break;
+        case 'turn/interrupt':
+          interrupts.push(params);
+          reply({});
           break;
         case 'turn/start':
           started.push(params.threadId);
@@ -289,4 +311,80 @@ test('a late phone can decide once on exactly its loaded thread and continue aft
     text: 'first turn', attachment: current.attachment, expectedTurnId: null, lastStoredTurnId: null,
   })).status, 204);
   assert.deepEqual(writes.slice(writesBeforeConflict), ['turn/start']);
+
+  await t.test('interrupt is bound to a loaded running turn and excludes concurrent writes', async () => {
+    const stop = (id: string, attachment: string, expectedTurnId: string | null) =>
+      post('/' + id + '/interrupt', { attachment, expectedTurnId });
+    const stopA = () => stop(first, fresh.attachment, 'turn');
+    assert.equal((await stopA()).status, 409); // WAIT
+    flags = [];
+    assert.equal((await stopA()).status, 409); // RUN with a pending request from resume
+    resolve(clients.get(first)!, first);
+    assert.equal((await detail(first)).prompts.length, 0);
+    assert.equal((await stop(first, a.attachment, 'turn')).status, 409); // old connection
+    assert.equal((await stop(first, fresh.attachment, null)).status, 409);
+    turnStatus = 'completed';
+    assert.equal((await stopA()).status, 409);
+    turnId = 'next';
+    turnStatus = 'inProgress';
+    assert.equal((await stopA()).status, 409); // B is active
+    turnId = 'turn';
+    const unload = once(clients.get(saved)!, 'close');
+    clients.get(saved)!.terminate();
+    await unload;
+    savedStatus = 'notLoaded';
+    const snapshot = await detail(saved);
+    const resumeCount = resumes.length;
+    assert.equal((await stop(saved, snapshot.attachment, 'turn')).status, 409);
+    assert.equal(resumes.length, resumeCount);
+    assert.equal((await detail(saved)).task.unloaded, true);
+
+    const sendDuringRun = () => post('/' + first + '/messages', {
+      text: 'additional input', attachment: fresh.attachment, expectedTurnId: 'turn',
+    });
+    const stateGate = pause('thread/turns/list');
+    const changedDuringRead = stopA();
+    await stateGate.entered;
+    send(clients.get(first)!, {
+      method: 'thread/status/changed', params: { threadId: first, status: { type: 'active', activeFlags: ['waitingOnApproval'] } },
+    });
+    stateGate.release();
+    assert.equal((await changedDuringRead).status, 409);
+    const readGate = pause('thread/turns/list');
+    const becamePending = stopA();
+    await readGate.entered;
+    send(clients.get(first)!, { method: 'item/commandExecution/requestApproval', id: 1, params: { threadId: first } });
+    readGate.release();
+    assert.equal((await becamePending).status, 409);
+    resolve(clients.get(first)!, first);
+    assert.equal((await detail(first)).prompts.length, 0);
+    const sendGate = pause('turn/steer');
+    const sending = sendDuringRun();
+    await sendGate.entered;
+    try {
+      assert.equal((await stopA()).status, 409);
+    } finally { sendGate.release(); }
+    assert.equal((await sending).status, 204);
+    assert.deepEqual(interrupts, []);
+
+    const stopGate = pause('turn/interrupt');
+    const stopping = stopA();
+    await stopGate.entered;
+    const writeCount = writes.length;
+    try {
+      assert.equal((await sendDuringRun()).status, 409);
+      assert.equal((await stopA()).status, 409);
+    } finally { stopGate.release(); }
+    assert.equal(writes.length, writeCount);
+    assert.equal((await stopping).status, 204);
+    assert.equal((await detail(first)).interruption, 'requested');
+    assert.equal((await stopA()).status, 409);
+    turnStatus = 'interrupted';
+    assert.equal((await detail(first)).interruption, 'interrupted');
+    turnId = 'next';
+    turnStatus = 'inProgress';
+    assert.equal((await detail(first)).interruption, null);
+    assert.equal((await stopA()).status, 409);
+    assert.deepEqual(interrupts, [{ threadId: first, turnId: 'turn' }]);
+  });
 });

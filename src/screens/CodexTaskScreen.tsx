@@ -1,6 +1,12 @@
 import { useMemo, useRef, useState } from 'react';
 
-import type { TaskDetail, TaskMessage, TaskPage, TaskPrompt } from '../../shared/codex-tasks';
+import type {
+  TaskDetail,
+  TaskInterruptRequest,
+  TaskMessage,
+  TaskPage,
+  TaskPrompt,
+} from '../../shared/codex-tasks';
 import { AppHeader, BackButton } from '../components/AppHeader';
 import { ConversationComposer } from '../components/ConversationComposer';
 import { ConversationStatusDot } from '../components/ConversationStatusDot';
@@ -94,6 +100,50 @@ function Decision({
   );
 }
 
+// The parent keys this control by connection and turn, and unmounts it while ineligible.
+function StopTurn({
+  target,
+  onConfirm,
+}: {
+  target: TaskInterruptRequest;
+  onConfirm: (target: TaskInterruptRequest) => void;
+}) {
+  const { t } = useI18n();
+  const [selected, setSelected] = useState<TaskInterruptRequest | null>(null);
+  if (!selected)
+    return (
+      <button
+        type="button"
+        onClick={() => setSelected(target)}
+        className="rounded-full border border-danger/40 bg-danger/10 px-2.5 py-1 text-xs font-semibold text-danger"
+      >
+        {t('convo.stopRun')}
+      </button>
+    );
+  return (
+    <div
+      role="group"
+      aria-label={t('convo.stopConfirm')}
+      className="flex flex-wrap items-center gap-2 rounded-xl bg-surface px-3 py-2 text-xs ring-1 ring-danger/35"
+    >
+      <span>{t('convo.stopConfirm')}</span>
+      <button type="button" className="rounded-lg bg-soft px-2 py-1" onClick={() => setSelected(null)}>
+        {t('common.cancel')}
+      </button>
+      <button
+        type="button"
+        className="rounded-lg bg-danger-strong px-2.5 py-1 font-semibold text-white"
+        onClick={() => {
+          setSelected(null);
+          onConfirm(selected);
+        }}
+      >
+        {t('task.confirmStop')}
+      </button>
+    </div>
+  );
+}
+
 function actionError(err: unknown): MessageKey {
   const { code, status } = (err ?? {}) as { code?: string; status?: number };
   if (code === 'CODEX_STALE' || status === 409) return 'task.stale';
@@ -161,6 +211,13 @@ export function CodexTaskScreen({ id, back }: { id: string; back: () => void }) 
     } finally {
       setLoadingOlder(false);
     }
+  }
+
+  function interruptTurn(target: TaskInterruptRequest) {
+    void run(async () => {
+      await apiFetch<void>(url + '/interrupt', { method: 'POST', body: JSON.stringify(target) });
+      return true;
+    });
   }
 
   function sendDraft(text: string) {
@@ -245,8 +302,27 @@ export function CodexTaskScreen({ id, back }: { id: string; back: () => void }) 
                 {t(failure)}
               </p>
             )}
-            {data?.task.status === 'RUN' && (
-              <p className="px-1.5 text-xs font-medium text-success">{t('convo.running')}</p>
+            {data?.interruption ? (
+              <p role="status" className="px-1.5 text-xs font-medium text-muted">
+                {t(data.interruption === 'interrupted' ? 'task.turnInterrupted' : 'task.stopRequested')}
+              </p>
+            ) : (
+              data?.task.status === 'RUN' && (
+                <div className="flex flex-wrap items-center justify-between gap-2 px-1.5">
+                  <p className="text-xs font-medium text-success">{t('convo.running')}</p>
+                  {!disabled &&
+                    !data.task.unloaded &&
+                    data.task.id === id &&
+                    data.activeTurnId &&
+                    !data.prompts.length && (
+                      <StopTurn
+                        key={JSON.stringify([id, data.attachment, data.activeTurnId])}
+                        target={{ attachment: data.attachment, expectedTurnId: data.activeTurnId }}
+                        onConfirm={interruptTurn}
+                      />
+                    )}
+                </div>
+              )
             )}
             <ConversationComposer
               draftKey={'codex/' + id}

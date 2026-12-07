@@ -82,7 +82,9 @@ class Attachment {
   private completed = new Set<string>();
   private legacyHistory = false;
   private stored = false;
-  private sending?: Promise<void>;
+  private mutation?: Promise<void>;
+  private interruptRequestedFor?: string;
+  private interruptRevision = 0;
   private timer: NodeJS.Timeout | undefined;
 
   constructor(
@@ -147,11 +149,30 @@ class Attachment {
   }
 
   send(text: string, expectedTurnId: unknown, expectedLastTurnId: unknown) {
-    if (this.sending) throw stale();
-    this.sending = this.sendMessage(text, expectedTurnId, expectedLastTurnId).finally(() => {
-      this.sending = undefined;
+    return this.mutate(() => this.sendMessage(text, expectedTurnId, expectedLastTurnId));
+  }
+
+  private mutate(action: () => Promise<void>) {
+    if (this.mutation) throw stale();
+    this.mutation = action().finally(() => {
+      this.mutation = undefined;
     });
-    return this.sending;
+    return this.mutation;
+  }
+
+  interrupt(expectedTurnId: unknown) {
+    return this.mutate(async () => {
+      if (typeof expectedTurnId !== 'string' || !expectedTurnId || this.stored ||
+          this.pending.size || this.interruptRequestedFor === expectedTurnId) throw stale();
+      const revision = this.interruptRevision;
+      if ((await this.currentTask()).status !== 'RUN') throw stale();
+      const latest = await this.latestTurn();
+      // Status, turn or approval notifications received during the reads invalidate that observation.
+      if (revision !== this.interruptRevision || this.pending.size ||
+          latest?.status !== 'inProgress' || latest.id !== expectedTurnId) throw stale();
+      await this.connection.call('turn/interrupt', { threadId: this.id, turnId: expectedTurnId });
+      this.interruptRequestedFor = expectedTurnId;
+    });
   }
 
   private async latestTurn() {
@@ -193,11 +214,15 @@ class Attachment {
     if (!p || p.threadId !== this.id) return;
     if (packet.method === 'thread/closed' || packet.method === 'thread/archived') {
       this.connection.close();
+    } else if (packet.method === 'thread/status/changed' || packet.method === 'turn/started' ||
+               packet.method === 'turn/completed') {
+      this.interruptRevision++;
     } else if (packet.method === 'serverRequest/resolved') {
       const id = p.requestId as number | string;
       this.pending.get(id)?.finish?.();
       this.pending.delete(id);
     } else if (packet.id !== undefined && packet.method && !this.pending.has(packet.id)) {
+      this.interruptRevision++;
       this.pending.set(packet.id, { id: packet.id, prompt: taskPrompt(randomUUID(), packet.method, p) });
     } else if ((packet.method === 'item/started' || packet.method === 'item/completed') && p.item) {
       const item = p.item as Fields;
@@ -282,7 +307,7 @@ class Attachment {
   }
 
   async detail(): Promise<TaskDetail> {
-    await this.sending?.catch(() => {});
+    await this.mutation?.catch(() => {});
     const token = this.token;
     const task = await this.currentTask();
     const [page, latest] = await Promise.all([
@@ -295,6 +320,8 @@ class Attachment {
       task,
       activeTurnId: latest?.status === 'inProgress' && (task.status === 'RUN' || task.status === 'WAIT') ? latest.id : null,
       lastStoredTurnId: latest?.id ?? null,
+      interruption: latest?.status === 'interrupted' ? 'interrupted' :
+        latest?.status === 'inProgress' && latest.id === this.interruptRequestedFor ? 'requested' : null,
       attachment: this.token,
       prompts: [...this.pending.values()].map((p) => p.prompt),
     };
@@ -417,6 +444,10 @@ export class CodexTasks {
   answer(id: string, attachment: unknown, prompt: string, answer: unknown) {
     return this.selected(id, attachment).answer(prompt, answer);
   }
+  interrupt(id: string, attachment: unknown, expectedTurnId: unknown) {
+    return this.selected(id, attachment).interrupt(expectedTurnId);
+  }
+
   async send(id: string, attachment: unknown, text: unknown, expectedTurnId: unknown, expectedLastTurnId: unknown) {
     if (typeof text !== 'string' || !text.trim() || text.length > 16000) throw badInput();
     await this.selected(id, attachment).send(text, expectedTurnId, expectedLastTurnId);
