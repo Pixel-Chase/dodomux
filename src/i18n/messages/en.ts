@@ -424,6 +424,8 @@ export const en = {
   'settings.about': 'About',
   'settings.server': 'Server',
   'settings.version': 'Version',
+  'settings.viewportDiagnostics': 'Viewport diagnostics',
+  'settings.viewportDiagnostics.body': 'Show window and keyboard sizes at the top of the screen, to track down iOS layout shifts.',
   'settings.install': 'Install DodoMux as an app',
   'settings.signOut': 'Sign out',
 
