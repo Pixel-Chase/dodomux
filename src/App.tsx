@@ -5,6 +5,8 @@ import { PasskeyGate } from './components/PasskeyGate';
 import { SwUpdateBanner } from './components/PwaBanners';
 import { SessionAliasDialog, type AliasSaveResult } from './components/SessionAliasDialog';
 import type { RawTerminalInput } from './components/TerminalPane';
+import { ViewportDiagnostics } from './components/ViewportDiagnostics';
+import { useAppViewport } from './hooks/useAppViewport';
 import { useDodoSocket } from './hooks/useDodoSocket';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import { useServiceWorkerUpdate } from './hooks/useServiceWorkerUpdate';
@@ -57,6 +59,7 @@ async function pushRegistration(): Promise<ServiceWorkerRegistration | undefined
 
 export const App: React.FC = () => {
   const { t } = useI18n();
+  useAppViewport();
   // Callbacks read the latest translator without being recreated on a language change.
   const tRef = useRef(t);
   tRef.current = t;
@@ -799,6 +802,7 @@ export const App: React.FC = () => {
 
   return (
     <>
+      <ViewportDiagnostics />
       {updateReady && <SwUpdateBanner applying={applyingUpdate} onUpdate={applyUpdate} />}
       {(route.name === 'list' || route.name === 'codex') && (
         <SessionListScreen

@@ -421,6 +421,8 @@ export const zh = {
   'settings.about': '关于',
   'settings.server': '服务器',
   'settings.version': '版本',
+  'settings.viewportDiagnostics': '视口诊断',
+  'settings.viewportDiagnostics.body': '在屏幕顶部显示窗口和键盘尺寸，用于排查 iOS 上的布局错位。',
   'settings.install': '将 DodoMux 安装为应用',
   'settings.signOut': '退出登录',
 

@@ -9,7 +9,6 @@ import { MaterialIcon } from '../components/MaterialIcon';
 import { PromptCard, promptButtonTone } from '../components/PromptCard';
 import { ProviderIcon } from '../components/ProviderIcon';
 import { RunningBar } from '../components/RunningBar';
-import { useVisualViewportHeight } from '../hooks/useVisualViewportHeight';
 import { useCodexResource } from '../hooks/useCodexResource';
 import { useI18n } from '../i18n/useI18n';
 import type { MessageKey } from '../i18n/messages/en';
@@ -146,7 +145,6 @@ export function CodexTaskScreen({ id, back }: { id: string; back: () => void }) 
   const lock = useRef(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [failure, setFailure] = useState<MessageKey | null>(null);
-  const height = useVisualViewportHeight();
   const olderPage = older?.attachment === data?.attachment ? older : null;
   const cursor = olderPage ? olderPage.nextCursor : data?.nextCursor;
   const messages = useMemo(() => {
@@ -239,7 +237,7 @@ export function CodexTaskScreen({ id, back }: { id: string; back: () => void }) 
       ? { attachment: data.attachment, expectedTurnId: data.activeTurnId }
       : null;
   return (
-    <div className="flex h-dvh flex-col bg-canvas" style={height ? { height } : undefined}>
+    <div className="flex h-[var(--app-visible-height,100dvh)] flex-col bg-canvas">
       <AppHeader
         left={
           <div className="flex min-w-0 items-center gap-2.5">

@@ -7,7 +7,6 @@ import { ConversationStatusDot } from '../components/ConversationStatusDot';
 import { ProviderIcon } from '../components/ProviderIcon';
 import { TerminalPane, type RawTerminalInput, type TerminalHeaderMeta } from '../components/TerminalPane';
 import type { SessionWatchEntry } from '../hooks/useSessionNotificationWatch';
-import { useVisualViewportHeight } from '../hooks/useVisualViewportHeight';
 import { useI18n } from '../i18n/useI18n';
 import type { DodoSession, DodoSkillItem, RawTerminalKey, SendTurnInput, TranscriptTurn } from '../types/dodo';
 import { paneView, type SessionView } from '../utils/appRoute';
@@ -91,8 +90,6 @@ export const SessionScreen: React.FC<SessionScreenProps> = (props) => {
   const { view: effectiveView, hasConversation } = paneView(session, view);
   const inTerminal = effectiveView === 'terminal';
   const [terminalMeta, setTerminalMeta] = useState<TerminalHeaderMeta | null>(null);
-  const visualViewportHeight = useVisualViewportHeight();
-  const rootHeightStyle = visualViewportHeight ? { height: `${visualViewportHeight}px` } : undefined;
 
   const metaCols = terminalMeta?.cols ?? session?.windowSize?.paneCols ?? session?.windowSize?.cols;
   const metaRows = terminalMeta?.rows ?? session?.windowSize?.paneRows ?? session?.windowSize?.rows;
@@ -262,7 +259,7 @@ export const SessionScreen: React.FC<SessionScreenProps> = (props) => {
   }
 
   return (
-    <div style={rootHeightStyle} className="flex h-dvh flex-col bg-canvas">
+    <div className="flex h-[var(--app-visible-height,100dvh)] flex-col bg-canvas">
       {header}
 
       {props.foregroundNotice && !inTerminal && (

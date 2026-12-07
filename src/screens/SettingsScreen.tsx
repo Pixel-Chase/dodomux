@@ -8,6 +8,7 @@ import { ClaudeQuotaConsentSheet } from '../components/ClaudeQuotaConsentSheet';
 import { ConnectionPill } from '../components/ConnectionPill';
 import { MaterialIcon } from '../components/MaterialIcon';
 import { TabScreen } from '../components/TabScreen';
+import { setViewportDiagnostics, useViewportDiagnosticsEnabled } from '../components/ViewportDiagnostics';
 import type { SocketConnectionState } from '../hooks/useDodoSocket';
 import { LOCALES, LOCALE_NATIVE_NAMES } from '../i18n/locale';
 import { useI18n } from '../i18n/useI18n';
@@ -306,6 +307,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   onNavigate,
 }) => {
   const { t, locale, setLocale } = useI18n();
+  const viewportDiagnostics = useViewportDiagnosticsEnabled();
   const [deviceCount, setDeviceCount] = useState<number | null>(null);
   const [eventPrefs, setEventPrefs] = useState<NotificationEventPrefs>({
     actionRequired: true,
@@ -647,6 +649,17 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             <div className="flex items-center justify-between gap-4 px-4 py-3.5">
               <span className="shrink-0 text-sm text-muted">{t('settings.version')}</span>
               <span className="font-mono text-caption text-ink">{serverVersion ?? '—'}</span>
+            </div>
+            <div className="flex items-center justify-between gap-4 px-4 py-3.5">
+              <div className="min-w-0">
+                <p className="text-sm text-ink">{t('settings.viewportDiagnostics')}</p>
+                <p className="mt-0.5 text-xs leading-relaxed text-muted">{t('settings.viewportDiagnostics.body')}</p>
+              </div>
+              <Switch
+                checked={viewportDiagnostics}
+                onChange={() => setViewportDiagnostics(!viewportDiagnostics)}
+                label={t('settings.viewportDiagnostics')}
+              />
             </div>
           </div>
           {isInstallable && (
