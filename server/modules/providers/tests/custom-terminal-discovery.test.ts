@@ -4,8 +4,7 @@ import test from 'node:test';
 import type { HostDiscoverySnapshot } from '../services/host-discovery-snapshot.service.js';
 import type { CustomProcessRecordReader } from '../services/external-cli-sessions/custom-terminal-agents.js';
 import { createExternalCliSessionDiscovery } from '../services/external-cli-sessions/discovery.js';
-import { createExternalCliSessionInferenceRetryBackoff } from '../services/external-cli-sessions/contracts-and-resume.js';
-import { applyInferredProviderSessionIds } from '../services/external-cli-sessions/provider-runtime-inference.js';
+import { applyObservedProviderSessionIds } from '../services/external-cli-sessions/provider-runtime-inference.js';
 import { assertFreshExternalTmuxTarget } from '../services/tmux-fresh-verifier.service.js';
 import { tmuxPaneIdentityKey } from '../../../../shared/tmux.js';
 
@@ -56,8 +55,7 @@ test('both cached and fresh host discovery retain terminal-only identity without
   assert.deepEqual(row.tmux, tmux);
   assert.equal(row.providerSessionId, undefined);
   assert.equal(row.binding, undefined);
-  assert.deepEqual(createExternalCliSessionInferenceRetryBackoff().attemptableSessions(first.sessions), []);
-  assert.deepEqual(applyInferredProviderSessionIds(first.sessions, new Map([[tmuxPaneIdentityKey(tmux), 'guessed-session']])), first.sessions);
+  assert.deepEqual(applyObservedProviderSessionIds(first.sessions, new Map([[tmuxPaneIdentityKey(tmux), 'guessed-session']])), first.sessions);
   assert.equal(await discovery.getExternalCliSessionsDetailed(), first);
   assert.equal(cachedScans, 1);
   assert.equal(f.reads.length, 3);
@@ -122,9 +120,7 @@ test('shell and SSH rows cannot inherit either inferred or process-observed prov
   for (const kind of ['shell', 'ssh'] as const) {
     const row = { tmuxName: 'terminal', tmux, kind, agentPid: 100, startedAtMs: 1000 };
     const key = tmuxPaneIdentityKey(tmux);
-    for (const authoritative of [new Set<string>(), new Set([key])]) {
-      const stale = { ...row, providerSessionId: 'stale-native-id', binding: 'observed' as const };
-      assert.deepEqual(applyInferredProviderSessionIds([stale], new Map([[key, 'other-native-id']]), authoritative), [row]);
-    }
+    const stale = { ...row, providerSessionId: 'stale-native-id', binding: 'observed' as const };
+    assert.deepEqual(applyObservedProviderSessionIds([stale], new Map([[key, 'other-native-id']])), [row]);
   }
 });

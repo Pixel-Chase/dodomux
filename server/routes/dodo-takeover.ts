@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
@@ -24,6 +25,7 @@ import {
   assertFreshExternalTmuxTarget,
   captureTmuxPane,
   captureTmuxPaneHistory,
+  hasVerifiedTranscriptBinding,
   getExternalCliSessionsDetailedFresh,
   getTmuxInteractivePrompt,
   killTmuxPane,
@@ -119,6 +121,7 @@ export type DodoTakeoverSession = {
   generation: DodoProcessGeneration;
   activeForegroundProcess: string;
   lineageVerified: boolean;
+  conversationKey: string | null;
   transcriptAvailable: boolean;
   transcript: DodoTranscriptState;
   pendingPrompt: DodoPendingPrompt | null;
@@ -391,6 +394,10 @@ type HostSessionScan = {
   byId: Map<string, HostSessionEntry>;
 };
 
+function codexConversationKey(id: string, process: DodoProcessGeneration, thread: string): string {
+  return createHash('sha256').update(JSON.stringify([id, process.pid, process.startedAtMs, thread])).digest('hex');
+}
+
 /**
  * Discovers the agent panes and reads each one's screen, prompt and transcript
  * state. With `onlyId`, only that pane is verified and captured: refreshing
@@ -414,17 +421,24 @@ async function scanHostSessions(deps: DodoTakeoverDeps, onlyId?: string): Promis
 
     let rawScreen = '';
     let pendingPrompt: DodoPendingPrompt | null = null;
+    let screenHasPrompt = false;
+    let currentCodexThread: string | null = null;
     let windowSize: DodoTakeoverSession['windowSize'] = null;
     try {
       const verified = await deps.assertFreshTarget(ext.tmux, {
         pid: ext.agentPid,
         startedAtMs: ext.startedAtMs,
       });
+      if (provider === 'codex' && verified.kind === provider && hasVerifiedTranscriptBinding(verified)
+        && verified.providerSessionId === ext.providerSessionId && hasVerifiedTranscriptBinding(ext)) {
+        currentCodexThread = verified.providerSessionId;
+      }
       rawScreen = await deps.capturePane(verified);
       windowSize = await deps.readWindowSize(verified.tmux);
       // The prompt is parsed from the screen captured above, not a second capture.
       const prompt = await deps.readPrompt(verified, undefined, rawScreen);
-      if (prompt) {
+      screenHasPrompt = Boolean(prompt);
+      if (prompt && (provider !== 'codex' || currentCodexThread)) {
         pendingPrompt = {
           id: prompt.id,
           kind: prompt.kind,
@@ -443,17 +457,17 @@ async function scanHostSessions(deps: DodoTakeoverDeps, onlyId?: string): Promis
     }
 
     const attention: DodoTakeoverSession['attention'] =
-      !pendingPrompt && rawScreen && looksLikeInteractivePrompt(rawScreen) ? 'unrecognized-prompt' : null;
+      !screenHasPrompt && rawScreen && looksLikeInteractivePrompt(rawScreen) ? 'unrecognized-prompt' : null;
 
     // Activity and the app session come from the bound transcript. An
     // `inferred` binding (cwd + time guess) is never treated as this pane's
     // conversation: it could belong to another session in the same folder.
-    let transcript: DodoTranscriptState = 'unavailable';
+    let transcript: DodoTranscriptState = provider === 'codex' && !currentCodexThread ? 'unverified' : 'unavailable';
     let appSessionId: string | null = null;
     let activity: Parameters<typeof mapSessionStatus>[0]['activity'];
     let terminalOutcome: Parameters<typeof mapSessionStatus>[0]['terminalOutcome'];
     if (ext.providerSessionId) {
-      if (ext.binding === 'inferred') {
+      if (!hasVerifiedTranscriptBinding(ext) || (provider === 'codex' && !currentCodexThread)) {
         transcript = 'unverified';
       } else {
         try {
@@ -479,7 +493,7 @@ async function scanHostSessions(deps: DodoTakeoverDeps, onlyId?: string): Promis
       alias: paneAlias,
       projectPath: ext.cwd || '~',
       branch,
-      status: mapSessionStatus({ pendingPrompt: Boolean(pendingPrompt) || attention !== null, activity, terminalOutcome }),
+      status: mapSessionStatus({ pendingPrompt: screenHasPrompt || attention !== null, activity, terminalOutcome }),
       tmux: {
         socketPath: ext.tmux.socketPath,
         sessionId: ext.tmux.sessionId,
@@ -493,6 +507,7 @@ async function scanHostSessions(deps: DodoTakeoverDeps, onlyId?: string): Promis
       },
       activeForegroundProcess: ext.kind,
       lineageVerified: true,
+      conversationKey: currentCodexThread ? codexConversationKey(id, { pid: ext.agentPid, startedAtMs: ext.startedAtMs }, currentCodexThread) : null,
       transcriptAvailable: transcript === 'verified',
       transcript,
       pendingPrompt,
@@ -543,6 +558,17 @@ export function createDodoTakeoverRouter(overrides: Partial<DodoTakeoverDeps> = 
       });
     }
     return verified;
+  };
+
+  const verifyConversation = async (req: express.Request) => {
+    const target = await verifyActionTarget(req);
+    if (target.kind === 'codex' && (!hasVerifiedTranscriptBinding(target) || !target.providerSessionId
+      || req.body?.conversationKey !== codexConversationKey(dodoSessionId(target.tmux), target.process, target.providerSessionId))) {
+      throw new AppError('Codex conversation changed. Refresh the conversation or open the terminal.', {
+        code: 'CODEX_CONVERSATION_CHANGED', statusCode: 409,
+      });
+    }
+    return target;
   };
 
   router.get('/sessions', async (_req, res) => {
@@ -701,10 +727,10 @@ export function createDodoTakeoverRouter(overrides: Partial<DodoTakeoverDeps> = 
       if (!text && validatedImages.length === 0) {
         return res.status(400).json({ error: 'Instruction message cannot be empty.' });
       }
-      const verifiedTarget = await verifyActionTarget(req);
+      const verifiedTarget = await verifyConversation(req);
       if (validatedImages.length > 0) {
         const imagePaths = await persistValidatedImages(req.params.id, validatedImages, deps.uploadRootDir);
-        await deps.sendTurn(verifiedTarget, { message: text, imagePaths });
+        await deps.sendTurn(await verifyConversation(req), { message: text, imagePaths });
       } else {
         await deps.sendText(verifiedTarget, text);
       }
@@ -727,7 +753,7 @@ export function createDodoTakeoverRouter(overrides: Partial<DodoTakeoverDeps> = 
       if (!promptId || !choices) {
         return res.status(400).json({ error: 'promptId and choices (option numbers, 0 = cancel) are required.' });
       }
-      const verifiedTarget = await verifyActionTarget(req);
+      const verifiedTarget = await verifyConversation(req);
       const result = await deps.answerPrompt(verifiedTarget, promptId, choices);
       const freshScreen = await deps.capturePane(verifiedTarget);
       broadcastDodoEvent(req.app.locals.wss, { event: 'session_updated', sessionId: req.params.id });
@@ -745,7 +771,7 @@ export function createDodoTakeoverRouter(overrides: Partial<DodoTakeoverDeps> = 
       if (!promptId || !message.trim()) {
         return res.status(400).json({ error: 'promptId and message are required.' });
       }
-      const verifiedTarget = await verifyActionTarget(req);
+      const verifiedTarget = await verifyConversation(req);
       await deps.submitCustomResponse(verifiedTarget, promptId, message);
       const freshScreen = await deps.capturePane(verifiedTarget);
       broadcastDodoEvent(req.app.locals.wss, { event: 'session_updated', sessionId: req.params.id });

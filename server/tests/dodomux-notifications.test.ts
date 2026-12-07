@@ -85,7 +85,7 @@ test('the turn monitor links an action-required push to the waiting pane', async
   const { completionExternalGenerationIdentityFromSession, completionExternalGenerationIdentityKey } = await import(
     '../modules/database/index.js'
   );
-  const session = { tmuxName: 'api', tmux: paneTmux, kind: 'claude', agentPid: 4242, startedAtMs: 1_000 };
+  const session = { tmuxName: 'api', tmux: paneTmux, kind: 'claude', binding: 'observed', providerSessionId: 'test-thread', agentPid: 4242, startedAtMs: 1_000 };
   const generationIdentityKey = completionExternalGenerationIdentityKey(
     completionExternalGenerationIdentityFromSession(session as never)!,
   );

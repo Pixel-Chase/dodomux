@@ -98,7 +98,18 @@ type CachedPrompt = {
 const promptCache = new Map<string, CachedPrompt>();
 const observedActivityCache = new Set<string>();
 const observedPromptContextCache = new Map<string, ParsedPrompt>();
-const customPromptCache = new Map<string, { expiresAt: number; prompt: ParsedPrompt }>();
+type CustomPrompt = { expiresAt: number; prompt: ParsedPrompt; providerSessionId: string | null };
+const customPromptCache = new Map<string, CustomPrompt>();
+
+function currentCustomPrompt(key: string, target: Pick<VerifiedTmuxActionTarget, 'kind' | 'providerSessionId'>): CustomPrompt | undefined {
+  const cached = customPromptCache.get(key);
+  if (cached && (cached.expiresAt <= Date.now()
+    || (target.kind === 'codex' && cached.providerSessionId !== target.providerSessionId))) {
+    customPromptCache.delete(key);
+    return undefined;
+  }
+  return cached;
+}
 
 function targetKey(target: Pick<VerifiedTmuxActionTarget, 'tmux' | 'process'>): string {
   return [
@@ -882,7 +893,7 @@ export function setObservedTmuxInteractiveActivity(
  * that may replace it after "Other" is selected outside DodoMux.
  */
 export function tmuxScreenHasInteractivePrompt(
-  target: Pick<VerifiedTmuxActionTarget, 'tmux' | 'process' | 'kind'>,
+  target: Pick<VerifiedTmuxActionTarget, 'tmux' | 'process' | 'kind' | 'providerSessionId'>,
   screen: string,
 ): boolean {
   const key = targetKey(target);
@@ -891,10 +902,7 @@ export function tmuxScreenHasInteractivePrompt(
     observedPromptContextCache.set(key, parsed);
     return true;
   }
-  const custom = customPromptCache.get(key);
-  const context = custom && custom.expiresAt > Date.now()
-    ? custom.prompt
-    : observedPromptContextCache.get(key);
+  const context = currentCustomPrompt(key, target)?.prompt ?? observedPromptContextCache.get(key);
   return context ? customInputIsActive(context, screen) : false;
 }
 
@@ -911,12 +919,8 @@ export async function getTmuxInteractivePrompt(
   const parsed = parseTmuxInteractivePrompt(target.kind, screen);
   if (!parsed) {
     const key = targetKey(target);
-    const custom = customPromptCache.get(key);
-    if (
-      custom
-      && custom.expiresAt > Date.now()
-      && customInputIsActive(custom.prompt, screen)
-    ) {
+    const custom = currentCustomPrompt(key, target);
+    if (custom && customInputIsActive(custom.prompt, screen)) {
       custom.expiresAt = Date.now() + CUSTOM_PROMPT_TTL_MS;
       cachePrompt(target, custom.prompt);
       return publicPrompt(custom.prompt);
@@ -1101,6 +1105,7 @@ export async function answerTmuxInteractivePrompt(
     if (keys.length > 0) await sendTmuxSelectionKeys(target, keys, run);
     customPromptCache.set(targetKey(target), {
       expiresAt: Date.now() + CUSTOM_PROMPT_TTL_MS,
+      providerSessionId: target.providerSessionId,
       prompt,
     });
     cachePrompt(target, prompt);
@@ -1161,13 +1166,10 @@ export async function submitTmuxInteractiveCustomResponse(
   }
   const screen = await captureTmuxPane(target, run);
   const key = targetKey(target);
-  const cached = customPromptCache.get(key);
+  const cached = currentCustomPrompt(key, target);
   const current = parseTmuxInteractivePrompt(target.kind, screen);
   const prompt = assertPromptId(
-    current
-    ?? (cached && cached.expiresAt > Date.now()
-      ? cached.prompt
-      : null),
+    current ?? cached?.prompt ?? null,
     requestedId,
   );
   if (!customInputIsActive(prompt, screen)) {

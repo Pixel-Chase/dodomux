@@ -6,87 +6,32 @@ import { mkdir, realpath, stat, lstat, access } from 'node:fs/promises';
 
 import {
   supportsExternalCliFullAccess,
+  type CodexRuntimeMode,
   type ExternalSpawnCli,
   type FullAccessExternalSpawnCli,
 } from '../../../../../shared/external-cli-spawn.js';
 import type { TmuxPaneIdentity } from '../../../../../shared/tmux.js';
-import { tmuxPaneIdentityKey } from '../../../../../shared/tmux.js';
 import { resolveTmuxSpawnLaunch } from '../tmux-spawn-scope.service.js';
 import { isFullAccessSpawnDisabled } from '../full-access-spawn-policy.js';
 import { PANE_TAGS } from '../tmux-pane-tags.js';
 
 import type { ExternalCliSession, ExternalPane, ProcessTreeEntry } from './contracts-and-resume.js';
-import type { ExternalProviderSessionInference } from './provider-runtime-inference.js';
-import { applyInferredProviderSessionIds, inferClaudeSessionIds } from './provider-runtime-inference.js';
-import { inferFreshCodexThreadIds, inferOpenCodexThreadIds } from './codex-runtime-inference.js';
-import { inferSharedCodexForkIds } from './codex-fork-inference.js';
+import { inferClaudeSessionIds } from './provider-runtime-inference.js';
+import { inferOpenCodexThreadIds } from './codex-runtime-inference.js';
 import { runCommand } from './process-classification.js';
 
 
 export async function inferExternalProviderSessionIds(args: {
   sessions: ExternalCliSession[];
-  attemptableSessions: ExternalCliSession[];
   panes: ExternalPane[];
   procs: ProcessTreeEntry[];
-}): Promise<ExternalProviderSessionInference> {
-  const safeSessions = args.sessions.filter((session) => !session.connectionIssue);
-  const attemptableTargetKeys = new Set(
-    args.attemptableSessions.map((session) => tmuxPaneIdentityKey(session.tmux)),
-  );
-
-  const [observedCodex, inferredClaude, freshCodex] = await Promise.all([
-    inferOpenCodexThreadIds({
-      sessions: safeSessions,
-      panes: args.panes,
-      procs: args.procs,
-    }),
-    inferClaudeSessionIds({
-      sessions: safeSessions,
-      panes: args.panes,
-      procs: args.procs,
-    }),
-    args.attemptableSessions.some((session) => session.kind === 'codex')
-      ? inferFreshCodexThreadIds({
-        sessions: args.attemptableSessions,
-        panes: args.panes,
-        procs: args.procs,
-      })
-      : Promise.resolve(new Map<string, string>()),
+}): Promise<Map<string, string>> {
+  const sessions = args.sessions.filter((session) => !session.connectionIssue);
+  const [codex, claude] = await Promise.all([
+    inferOpenCodexThreadIds({ sessions, procs: args.procs }),
+    inferClaudeSessionIds({ sessions, panes: args.panes, procs: args.procs }),
   ]);
-  const inferredFreshCodex = new Map(
-    [...freshCodex].filter(([targetKey]) => attemptableTargetKeys.has(targetKey)),
-  );
-  const inferredForks = await inferSharedCodexForkIds({
-    sessions: safeSessions,
-    panes: args.panes,
-    procs: args.procs,
-    observed: observedCodex,
-    attemptableTargetKeys,
-  });
-  const authoritativeTargetKeys = new Set([
-    ...observedCodex.keys(),
-    ...inferredClaude.keys(),
-  ]);
-  const directIds = new Map([
-    ...inferredFreshCodex,
-    ...inferredForks,
-    ...inferredClaude,
-    ...observedCodex,
-  ]);
-  const withDirectIds = applyInferredProviderSessionIds(
-    safeSessions,
-    directIds,
-    authoritativeTargetKeys,
-    new Set(inferredForks.keys()),
-  );
-  // Claude and Codex bind through receipts, resume ids and open transcripts;
-  // the indexed-database inference only served providers DodoMux dropped.
-  void withDirectIds;
-  return {
-    ids: directIds,
-    authoritativeTargetKeys,
-    displayOverrideTargetKeys: new Set(inferredForks.keys()),
-  };
+  return new Map([...codex, ...claude]);
 }
 
 export function normalizeExternalPaneOutput(output: string, maxChars = 32_768): string {
@@ -351,6 +296,7 @@ export async function spawnExternalCliSession(
   cwd: string,
   options: {
     fullAccess?: boolean;
+    codexRuntime?: CodexRuntimeMode;
     prompt?: string;
     readPaneIdentity?: boolean;
     environment?: Readonly<Record<string, string | undefined>>;
@@ -365,15 +311,25 @@ export async function spawnExternalCliSession(
   const normalizedPrompt = normalizeExternalSpawnPrompt(options.prompt);
   const run = options.run ?? runCommand;
   const executable = await resolveExternalCliExecutable(cli);
+  const runtimePath = buildExternalCliRuntimePath(process.env.PATH ?? '', homedir(), process.execPath, executable);
+  // A shared Codex daemon owns the rollout outside the pane's process tree.
+  // Prefer its native standalone mode so discovery can prove the transcript
+  // through the pane process's open files. Probe instead of assuming that
+  // older installed CLIs accept this flag; never change the user's config.
+  const codexHelp = cli === 'codex' && options.codexRuntime !== 'shared'
+    ? await run('/usr/bin/env', ['PATH=' + runtimePath, executable, '--help']).catch(() => '')
+    : '';
+  const standaloneArgs = /^[ \t]+--no-daemon(?:\s|$)/m.test(codexHelp) ? ['--no-daemon'] : [];
   const launch = await (options.launch ?? resolveTmuxSpawnLaunch)();
   const cliArgs = [
+    ...standaloneArgs,
     ...externalCliFullAccessArgs(cli, fullAccess),
     // `--` terminates option parsing so a prompt starting with `-` is never a CLI flag.
     ...(normalizedPrompt ? ['--', normalizedPrompt] : []),
   ];
   await run(launch.command, [
     ...launch.prefixArgs,
-    ...buildExternalCliTmuxSpawnArgs(executable, tmuxName, cwd, undefined, cliArgs),
+    ...buildExternalCliTmuxSpawnArgs(executable, tmuxName, cwd, runtimePath, cliArgs),
   ]);
   try {
     await run('tmux', ['set-option', '-t', tmuxName, PANE_TAGS.cli_kind, cli]);

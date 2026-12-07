@@ -74,6 +74,8 @@ async function withHome<T>(run: (home: string) => Promise<T>): Promise<T> {
 
 test('spawn rejects bad names, CLIs and full-access requests before touching tmux', async () => {
   await writeFile(tmuxLog, '');
+  assertError(await spawn({ name: 'contract', cli: 'claude', codexRuntime: 'shared' }), 400, 'INVALID_CODEX_RUNTIME');
+  assertError(await spawn({ name: 'contract', cli: 'codex', codexRuntime: 'invalid' }), 400, 'INVALID_CODEX_RUNTIME');
   assertError(await spawn({ name: 'company', cwd: '~' }), 400, 'INVALID_SPAWN_NAME');
   assertError(await spawn({ name: 'my.proj', cwd: '~' }), 400, 'INVALID_SPAWN_NAME');
   assertError(await spawn({ name: 'contract', cwd: '~', cli: 'cursor' }), 400, 'INVALID_CLI');

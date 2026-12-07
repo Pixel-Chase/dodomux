@@ -35,6 +35,18 @@ async function withIsolatedDatabase(runTest: () => void | Promise<void>): Promis
   }
 }
 
+test('a candidate or ungraded ID cannot trigger a transcript lookup', async () => {
+  for (const binding of ['inferred', undefined] as const) {
+    let calls = 0;
+    const result = await resolveExternalSessionActivity({ kind: 'codex', providerSessionId: 'candidate', binding }, {
+      getAppSession: () => { calls++; return null; },
+    });
+    assert.equal(calls, 0);
+    assert.equal(result.status, 'unavailable');
+    assert.equal(result.appSession, null);
+  }
+});
+
 test('Claude activity distinguishes tool execution, questions, and completed turns', () => {
   assert.equal(parseExternalJsonlActivity('claude', line({
     type: 'assistant',
@@ -287,7 +299,7 @@ test('default app-session lookup resolves qualified session metadata through the
       '/tmp/transcript.jsonl',
     );
     const resolved = await resolveExternalSessionActivity(
-      { kind: 'claude', providerSessionId: 'native-session' },
+      { kind: 'claude', binding: 'observed', providerSessionId: 'native-session' },
       {
         readActivityEvidence: async () => ({
           status: 'resolved',
@@ -317,7 +329,7 @@ test('resolver returns app metadata for readable evidence and fails closed for u
     custom_name: 'External session',
   };
   const resolved = await resolveExternalSessionActivity(
-    { kind: 'claude', providerSessionId: 'provider-session' },
+    { kind: 'claude', binding: 'observed', providerSessionId: 'provider-session' },
     {
       getAppSession: () => appSession,
       readActivityEvidence: async (input) => {
@@ -409,7 +421,7 @@ test('resolver returns app metadata for readable evidence and fails closed for u
 
   for (const unavailableCase of unavailableCases) {
     const result = await resolveExternalSessionActivity(
-      unavailableCase.session,
+      { ...unavailableCase.session, binding: 'observed' },
       unavailableCase.dependencies,
     );
     assert.equal(result.status, 'unavailable', unavailableCase.name);
@@ -432,7 +444,7 @@ test('standalone Codex uses the production resolver path while Claude fails clos
   for (const kind of ['codex'] as const) {
     let appLookups = 0;
     const result = await resolveExternalSessionActivity(
-      { kind, providerSessionId: `${kind}-native-id` },
+      { kind, binding: 'observed', providerSessionId: `${kind}-native-id` },
       {
         getAppSession: () => {
           appLookups += 1;
@@ -462,7 +474,7 @@ test('standalone Codex uses the production resolver path while Claude fails clos
 
   for (const kind of ['claude'] as const) {
     const result = await resolveExternalSessionActivity(
-      { kind, providerSessionId: `${kind}-native-id` },
+      { kind, binding: 'observed', providerSessionId: `${kind}-native-id` },
       { getAppSession: () => null },
     );
     assert.equal(result.status, 'unavailable', kind);

@@ -81,6 +81,19 @@ the CLI in `shared/external-cli-spawn.ts` and `LLMProvider`, process
 classification in `external-cli-sessions/process-classification.ts`, and
 prompt parsers in `tmux-interactive-prompt.service.ts`, each with tests.
 
+## Codex standalone startup
+
+New Codex sessions default to standalone mode. If the installed CLI advertises
+`--no-daemon`, DodoMux passes it for that launch. Selecting the default Codex
+runtime uses the CLI's own daemon settings. Older versions and failed probes
+keep their native arguments. Neither choice changes global Codex settings.
+
+Codex history and structured conversation actions require a unique current
+rollout held by the pane runtime. An argv resume ID, launch tag, recent file,
+or similar screen text cannot establish the currently displayed thread.
+Shared or ambiguous sessions keep their verified live terminal and screen
+attention hints. Exiting the frontend may leave shared background work running.
+
 ## Full-access startup
 
 A spawn request may ask for the agent's own auto-approval mode with

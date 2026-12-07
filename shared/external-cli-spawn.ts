@@ -4,6 +4,8 @@ export const EXTERNAL_SPAWN_CLIS = [
   'codex',
 ] as const;
 
+export type CodexRuntimeMode = 'standalone' | 'shared';
+
 export type ExternalSpawnCli = typeof EXTERNAL_SPAWN_CLIS[number];
 
 /**

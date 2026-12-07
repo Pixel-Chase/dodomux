@@ -273,7 +273,7 @@ function clientMatchesSessionHref(client, href) {
   if (!href.startsWith('/session/')) return false;
   try {
     const url = new URL(client.url);
-    return url.origin === self.location.origin && url.pathname === href;
+    return url.origin === self.location.origin && url.pathname === new URL(href, self.location.origin).pathname;
   } catch {
     return false;
   }
@@ -387,7 +387,7 @@ self.addEventListener('pushsubscriptionchange', (event) => {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const href = navigationHref(event.notification.data?.navigation) || '/';
-  const sessionMatch = href.match(/^\/session\/([^/?#]+)$/);
+  const sessionMatch = new URL(href, self.location.origin).pathname.match(/^\/session\/([^/?#]+)$/);
   const sessionId = sessionMatch ? decodeURIComponent(sessionMatch[1]) : null;
 
   event.waitUntil(

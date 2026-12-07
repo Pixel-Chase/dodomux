@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 
+import type { CodexRuntimeMode } from '../../shared/external-cli-spawn';
 import { AppHeader, BackButton } from '../components/AppHeader';
 import { ConnectionPill } from '../components/ConnectionPill';
 import { MaterialIcon } from '../components/MaterialIcon';
@@ -23,6 +24,7 @@ export type SpawnedSessionResult = {
   cwd: string;
   cli: ProviderKind;
   hasPrompt: boolean;
+  codexRuntime?: CodexRuntimeMode;
 };
 
 type NewSessionScreenProps = {
@@ -67,6 +69,7 @@ export const NewSessionScreen: React.FC<NewSessionScreenProps> = ({
 }) => {
   const { t } = useI18n();
   const [agent, setAgent] = useState<ProviderKind>('claude');
+  const [codexRuntime, setCodexRuntime] = useState<CodexRuntimeMode>('standalone');
   const [cwd, setCwd] = useState('');
   const [initialTask, setInitialTask] = useState('');
   const [fullAccess, setFullAccess] = useState(false);
@@ -162,6 +165,7 @@ export const NewSessionScreen: React.FC<NewSessionScreenProps> = ({
         method: 'POST',
         body: JSON.stringify({
           cli: agent,
+          ...(agent === 'codex' ? { codexRuntime } : {}),
           cwd: cwd.trim(),
           name: tmuxName,
           ...(fullAccessEnabled && fullAccess ? { fullAccess: true } : {}),
@@ -173,6 +177,7 @@ export const NewSessionScreen: React.FC<NewSessionScreenProps> = ({
         tmuxName: response.data?.tmuxName ?? tmuxName,
         cwd: response.data?.cwd ?? cwd.trim(),
         cli: agent,
+        ...(agent === 'codex' ? { codexRuntime } : {}),
         hasPrompt: Boolean(trimmedPrompt),
       });
     } catch (err) {
@@ -246,6 +251,18 @@ export const NewSessionScreen: React.FC<NewSessionScreenProps> = ({
             })}
           </div>
         </section>
+
+        {agent === 'codex' && (
+          <label className="block space-y-2 text-sm text-body">
+            <span className="font-semibold">{t('new.runtime')}</span>
+            <select value={codexRuntime} onChange={(event) => setCodexRuntime(event.target.value === 'shared' ? 'shared' : 'standalone')}
+              className="block h-12 w-full rounded-2xl bg-surface px-4 text-ink">
+              <option value="standalone">{t('new.runtime.standalone')}</option>
+              <option value="shared">{t('new.runtime.shared')}</option>
+            </select>
+            <span className="block text-xs text-muted">{t(codexRuntime === 'shared' ? 'new.runtime.sharedHelp' : 'new.runtime.standaloneHelp')}</span>
+          </label>
+        )}
 
         <section className="space-y-2.5">
           <div className="flex items-center justify-between">

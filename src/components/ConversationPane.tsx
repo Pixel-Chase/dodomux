@@ -280,7 +280,7 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({
               )}
             </div>
           )}
-          {!lineageSafe ? (
+          {session.provider === 'codex' && !session.conversationKey ? null : !lineageSafe ? (
             <div role="status" className="flex items-center justify-between gap-3 rounded-2xl border-l-4 border-danger bg-surface px-4 py-3">
               <div className="flex min-w-0 items-center gap-2.5">
                 <MaterialIcon name="lock" size={16} className="shrink-0 text-danger" />
