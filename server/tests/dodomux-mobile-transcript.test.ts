@@ -40,6 +40,26 @@ test('text, thinking, tool and error messages become mobile turns; tool_result r
   assert.match(tool.toolInput ?? '', /"command": "npm test"/);
 });
 
+test('a background-task notification becomes a notice turn carrying its status, not a user turn', () => {
+  const turns = toMobileTurns([
+    msg({ id: 'n1', kind: 'task_notification', status: 'completed', summary: 'Background command "wait for CI" completed (exit code 0)' }),
+    msg({ id: 'n2', kind: 'task_notification', status: 'failed', summary: 'x'.repeat(TOOL_LIMIT + 50) }),
+    msg({ id: 'n3', kind: 'task_notification', summary: '' }),
+  ]);
+
+  assert.deepEqual(turns[0], {
+    id: 'n1',
+    kind: 'notice',
+    role: 'assistant',
+    content: 'Background command "wait for CI" completed (exit code 0)',
+    timestamp: base.timestamp,
+    noticeStatus: 'completed',
+  });
+  assert.equal(turns[1]?.noticeStatus, 'failed');
+  assert.equal(turns[1]?.content, `${'x'.repeat(TOOL_LIMIT)}\n…`);
+  assert.deepEqual([turns[2]?.kind, turns[2]?.content, turns[2]?.noticeStatus], ['notice', '', undefined]);
+});
+
 test('Codex string inputs and argv arrays are summarized into one readable line', () => {
   assert.equal(summarizeToolInput('Bash', '{"command":"git status"}'), 'git status');
   assert.equal(summarizeToolInput('exec_command', { cmd: ['bash', '-lc', 'rg -n TODO src'] }), 'rg -n TODO src');

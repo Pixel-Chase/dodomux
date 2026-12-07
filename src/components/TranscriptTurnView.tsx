@@ -192,6 +192,7 @@ export const TranscriptTurnView: React.FC<{
   const { locale } = useI18n();
   if (turn.kind === 'thinking') return <ThinkingTurn turn={turn} />;
   if (turn.kind === 'tool') return <ToolTurn turn={turn} sessionId={sessionId} />;
+  if (turn.kind === 'notice') return <NoticeTurn turn={turn} />;
   if (turn.kind === 'error') {
     return (
       <div role="note" className="flex items-start gap-2 rounded-2xl border-l-4 border-danger bg-surface p-4 text-sm text-danger">
@@ -238,6 +239,35 @@ export const TranscriptTurnView: React.FC<{
   }
 
   return <AssistantTurn turn={turn} provider={provider} time={time} />;
+};
+
+const NOTICE_STYLES = {
+  completed: { label: 'turn.task.completed', icon: 'check_circle', tone: 'text-success' },
+  failed: { label: 'turn.task.failed', icon: 'cancel', tone: 'text-danger' },
+  killed: { label: 'turn.task.killed', icon: 'cancel', tone: 'text-muted' },
+  other: { label: 'turn.task.other', icon: 'info', tone: 'text-muted' },
+} as const;
+
+/** A background task the agent started has ended: a quiet line, not a message from the user. */
+const NoticeTurn: React.FC<{ turn: TranscriptTurn }> = ({ turn }) => {
+  const { t, locale } = useI18n();
+  const status = turn.noticeStatus;
+  const style = status === 'completed' || status === 'failed' || status === 'killed'
+    ? NOTICE_STYLES[status]
+    : NOTICE_STYLES.other;
+  const time = formatTime(turn.timestamp, locale);
+  return (
+    <div role="note" className="flex items-start gap-2 rounded-xl bg-surface/60 px-3 py-2 text-xs">
+      <MaterialIcon name={style.icon} size={16} className={`mt-px shrink-0 ${style.tone}`} />
+      <div className="min-w-0 flex-1">
+        <p className="flex items-baseline gap-1.5 font-medium text-body">
+          <span>{t(style.label)}</span>
+          {time && <span className="text-[11px] font-normal text-muted tabular-nums">{time}</span>}
+        </p>
+        {turn.content && <p className="mt-0.5 line-clamp-2 wrap-break-word text-muted">{turn.content}</p>}
+      </div>
+    </div>
+  );
 };
 
 const AssistantTurn: React.FC<{

@@ -58,6 +58,46 @@ test('Claude message normalization hides native pasted-content markup', () => {
   assert.equal(messages[0]?.content, 'visible prompt');
 });
 
+test('a Claude background-task notification becomes a task notice, never a user message', () => {
+  const provider = new ClaudeSessionsProvider();
+  const content = [
+    '<task-notification>',
+    '<task-id>bvuz0oiiv</task-id>',
+    '<tool-use-id>toolu_01Notify</tool-use-id>',
+    '<output-file>/tmp/claude-1000/project/tasks/bvuz0oiiv.output</output-file>',
+    '<status>completed</status>',
+    '<summary>Background command "wait for CI" completed (exit code 0)</summary>',
+    '</task-notification>',
+  ].join('\n');
+  const row = (extra: Record<string, unknown>, text: string) => provider.normalizeMessage({
+    type: 'user',
+    uuid: 'task-notification-row',
+    timestamp: '2026-12-07T16:49:00.000Z',
+    message: { role: 'user', content: text },
+    ...extra,
+  }, 'claude-session');
+
+  const marked = row({ origin: { kind: 'task-notification', producer: 'session-task' } }, content);
+  assert.deepEqual(
+    marked.map((message) => [message.kind, message.role, message.status, message.summary]),
+    [['task_notification', undefined, 'completed', 'Background command "wait for CI" completed (exit code 0)']],
+  );
+  const serialized = JSON.stringify(marked);
+  assert.equal(serialized.includes('/tmp/claude-1000'), false);
+  assert.equal(serialized.includes('toolu_01Notify'), false);
+
+  // Transcripts without the origin marker are recognized by the tag alone.
+  assert.equal(row({}, content)[0]?.kind, 'task_notification');
+
+  // A marked row in an unknown shape keeps its text as the summary instead of a user bubble.
+  const plain = row({ origin: { kind: 'task-notification' } }, 'Agent "review" finished');
+  assert.deepEqual(plain.map((message) => [message.kind, message.summary]), [['task_notification', 'Agent "review" finished']]);
+
+  // An ordinary prompt that merely mentions the tag is still the user's message.
+  const typed = row({}, 'why does <task-notification> show up in the chat?');
+  assert.deepEqual(typed.map((message) => [message.kind, message.role]), [['text', 'user']]);
+});
+
 async function withIsolatedDatabase(runTest: () => void | Promise<void>): Promise<void> {
   const previousDatabasePath = process.env.DATABASE_PATH;
   const tempDirectory = await mkdtemp(path.join(os.tmpdir(), 'claude-provider-db-'));

@@ -569,6 +569,28 @@ function parseLocalCommandPayload(content: string): ClaudeLocalCommandPayload | 
   };
 }
 
+type ClaudeTaskNotification = {
+  status: string;
+  summary: string;
+};
+
+/**
+ * Claude Code reports a finished background task (a backgrounded shell command,
+ * an agent) as a synthetic user row: `<task-notification>` holding `<status>`,
+ * `<summary>` and bookkeeping tags (task id, tool call id, output file). Only the
+ * status and the summary are kept; the output file is a local path.
+ */
+function parseTaskNotification(raw: AnyRecord, content: string): ClaudeTaskNotification | null {
+  const tagged = content.trimStart().startsWith('<task-notification>');
+  if (!tagged && raw.origin?.kind !== 'task-notification') return null;
+  const body = extractTaggedContent(content, 'task-notification') ?? content;
+  const summary = extractTaggedContent(body, 'summary') ?? (tagged ? '' : content);
+  return {
+    status: (extractTaggedContent(body, 'status') ?? '').trim().toLowerCase(),
+    summary: summary.trim(),
+  };
+}
+
 /**
  * Claude Code keeps the same provider session id after `/clear`. The durable
  * transcript marks the action with its tagged local-command record, which is
@@ -743,6 +765,20 @@ export class ClaudeSessionsProvider implements IProviderSessions {
             role: 'assistant',
             content: text,
             isCompactSummary: true,
+          }));
+          return messages;
+        }
+
+        const taskNotification = parseTaskNotification(raw, text);
+        if (taskNotification) {
+          messages.push(createNormalizedMessage({
+            id: baseId,
+            sessionId,
+            timestamp: ts,
+            provider: PROVIDER,
+            kind: 'task_notification',
+            status: taskNotification.status,
+            summary: taskNotification.summary,
           }));
           return messages;
         }
