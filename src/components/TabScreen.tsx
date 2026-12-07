@@ -17,7 +17,7 @@ export const TabScreen: React.FC<{
   scrollRef?: React.Ref<HTMLDivElement>;
   children: React.ReactNode;
 }> = ({ active, onNavigate, className = 'bg-canvas', scrollRef, children }) => (
-  <div className={`flex h-dvh flex-col ${className}`}>
+  <div className={`app-viewport flex flex-col ${className}`}>
     <div ref={scrollRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-y-none">
       {children}
     </div>

@@ -98,6 +98,16 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* One fixed frame for routes with internal scrollers. Native focus scrolling
+   moves the visual viewport; its offset is relative to this fixed origin. */
+.app-viewport {
+  position: fixed;
+  inset-inline: 0;
+  top: var(--app-visible-top, 0px);
+  height: var(--app-visible-height, 100dvh);
+  overflow: clip;
+}
+
 .pt-safe {
   padding-top: env(safe-area-inset-top, 0px);
 }

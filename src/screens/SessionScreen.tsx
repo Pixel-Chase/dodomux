@@ -240,7 +240,7 @@ export const SessionScreen: React.FC<SessionScreenProps> = (props) => {
       ? t('common.loading')
       : unknownText || t('session.gone');
     return (
-      <div className="flex h-dvh flex-col bg-canvas">
+      <div className="app-viewport flex flex-col bg-canvas">
         {header}
         <main className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center gap-4 p-6 text-center text-sm text-muted">
           <p>{message}</p>
@@ -259,7 +259,7 @@ export const SessionScreen: React.FC<SessionScreenProps> = (props) => {
   }
 
   return (
-    <div className="flex h-[var(--app-visible-height,100dvh)] flex-col bg-canvas">
+    <div className="app-viewport flex flex-col bg-canvas">
       {header}
 
       {props.foregroundNotice && !inTerminal && (
