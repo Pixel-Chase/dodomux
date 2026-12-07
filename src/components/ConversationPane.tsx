@@ -3,6 +3,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { useI18n } from '../i18n/useI18n';
 import type { DodoSession, DodoSkillItem, RawTerminalKey, SendTurnInput, TranscriptTurn } from '../types/dodo';
 import { groupTranscriptTurns } from '../utils/groupTranscriptTurns';
+import { promptOptionDetails } from '../utils/promptOptionDetails';
 
 import { ConversationComposer } from './ConversationComposer';
 import { MaterialIcon } from './MaterialIcon';
@@ -57,6 +58,10 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({
   const [confirmingStop, setConfirmingStop] = useState(false);
 
   const displayEntries = useMemo(() => groupTranscriptTurns(messages), [messages]);
+  const optionDetails = useMemo(
+    () => (session.pendingPrompt ? promptOptionDetails(session.pendingPrompt, messages) : null),
+    [session.pendingPrompt, messages],
+  );
 
   const onScroll = () => {
     const el = scrollRef.current;
@@ -181,6 +186,7 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({
           {session.pendingPrompt && lineageSafe && (
             <PromptPanel
               prompt={session.pendingPrompt}
+              optionDetails={optionDetails}
               busy={busyAction}
               customInputActive={customInputActive}
               onAnswer={onAnswerPrompt}

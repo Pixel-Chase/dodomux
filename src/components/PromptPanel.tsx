@@ -3,6 +3,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useI18n } from '../i18n/useI18n';
 import type { PendingPrompt } from '../types/dodo';
 import { triggerHaptic } from '../utils/haptics';
+import type { PromptOptionDetail } from '../utils/promptOptionDetails';
 import { parseReviewSummary } from '../utils/reviewSummary';
 
 import { MaterialIcon } from './MaterialIcon';
@@ -20,6 +21,11 @@ type PromptPanelProps = {
   customInputActive: boolean;
   onAnswer: (choices: number[]) => Promise<void>;
   onSubmitCustom: (message: string) => Promise<void>;
+  /**
+   * Per option, from the verified transcript's matching AskUserQuestion call:
+   * descriptions the screen hides and the previews it shows only one at a time.
+   */
+  optionDetails?: PromptOptionDetail[] | null;
 };
 
 const KIND_META = {
@@ -42,7 +48,14 @@ function optionTone(label: string, index: number): string {
     : 'bg-soft text-ink hover:bg-soft/80';
 }
 
-export const PromptPanel: React.FC<PromptPanelProps> = ({ prompt, busy, customInputActive, onAnswer, onSubmitCustom }) => {
+export const PromptPanel: React.FC<PromptPanelProps> = ({
+  prompt,
+  busy,
+  customInputActive,
+  onAnswer,
+  onSubmitCustom,
+  optionDetails = null,
+}) => {
   const { t } = useI18n();
   const [showBody, setShowBody] = useState(false);
   const [checked, setChecked] = useState<number[]>(prompt.checkedChoiceNumbers);
@@ -73,7 +86,12 @@ export const PromptPanel: React.FC<PromptPanelProps> = ({ prompt, busy, customIn
   const toggle = (choice: number) =>
     setChecked((prev) => (prev.includes(choice) ? prev.filter((value) => value !== choice) : [...prev, choice]));
 
+  const descriptionOf = (index: number) => prompt.options[index]?.description ?? optionDetails?.[index]?.description;
+
+  // A question with two plain options (a preview question hides its
+  // descriptions) is still a question, never a yes/no approval.
   const isBinaryApproval =
+    prompt.kind !== 'question' &&
     !prompt.multiSelect &&
     prompt.customOptionNumber === null &&
     prompt.options.length === 2 &&
@@ -179,7 +197,7 @@ export const PromptPanel: React.FC<PromptPanelProps> = ({ prompt, busy, customIn
                 />
                 <span className="text-sm text-ink">
                   {option.label}
-                  {option.description && <span className="block text-xs text-muted">{option.description}</span>}
+                  {descriptionOf(index) && <span className="block text-xs text-muted">{descriptionOf(index)}</span>}
                 </span>
               </label>
             );
@@ -221,13 +239,16 @@ export const PromptPanel: React.FC<PromptPanelProps> = ({ prompt, busy, customIn
           {prompt.options.map((option, index) => {
             const choice = index + 1;
             const isCustom = choice === prompt.customOptionNumber;
-            return (
+            const description = descriptionOf(index);
+            const preview = isCustom ? undefined : optionDetails?.[index]?.preview;
+            const button = (
               <button
-                key={choice}
                 type="button"
                 disabled={busy}
                 onClick={() => submitChoices([choice])}
-                className={`min-h-11 w-full rounded-xl px-4 py-2.5 text-left text-sm font-semibold transition-all active:scale-99 disabled:opacity-60 ${
+                className={`min-h-11 w-full px-4 py-2.5 text-left text-sm font-semibold transition-all active:scale-99 disabled:opacity-60 ${
+                  preview ? '' : 'rounded-xl'
+                } ${
                   isCustom
                     ? 'bg-canvas font-normal text-body hover:bg-soft'
                     : optionTone(option.label, index)
@@ -235,8 +256,21 @@ export const PromptPanel: React.FC<PromptPanelProps> = ({ prompt, busy, customIn
               >
                 <span className="mr-2 font-mono text-xs opacity-70">{choice}.</span>
                 {option.label}
-                {option.description && <span className="block text-xs font-normal opacity-80">{option.description}</span>}
+                {description && <span className="block text-xs font-normal opacity-80">{description}</span>}
               </button>
+            );
+            if (!preview) return <React.Fragment key={choice}>{button}</React.Fragment>;
+            // The preview sits outside the button: scrolling it never picks the option.
+            return (
+              <div key={choice} className="overflow-hidden rounded-xl bg-soft">
+                {button}
+                <div className="px-3 pt-2 pb-3">
+                  <p className="mb-1.5 text-[11px] font-semibold text-muted">{t('prompt.preview')}</p>
+                  <pre className="max-h-56 overflow-auto rounded-lg bg-canvas p-3 font-mono text-[11px] leading-snug whitespace-pre text-body">
+                    {preview}
+                  </pre>
+                </div>
+              </div>
             );
           })}
           {prompt.customOptionNumber !== null && prompt.customOptionNumber > prompt.options.length && (

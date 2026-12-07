@@ -59,6 +59,15 @@ export type TranscriptTurn = {
   toolId?: string;
   /** Images the tool returned (a Read of an image file, view_image, a screenshot). */
   toolImages?: Array<{ index: number; mediaType: string; bytes: number }>;
+  /** AskUserQuestion only: its questions with every option's description and preview. */
+  askQuestions?: TranscriptAskQuestion[];
+};
+
+export type TranscriptAskQuestion = {
+  question: string;
+  header?: string;
+  multiSelect: boolean;
+  options: Array<{ label: string; description?: string; preview?: string; previewTruncated?: boolean }>;
 };
 
 export type SkillScope = 'project' | 'user' | 'builtin';

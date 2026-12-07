@@ -187,6 +187,7 @@ export const en = {
   'prompt.answerLabel': 'Your answer',
   'prompt.answerPlaceholder': 'Type your answer…',
   'prompt.typeOwn': 'Type your own answer…',
+  'prompt.preview': 'Preview',
   'prompt.cancel': 'Cancel (Esc)',
   'prompt.err.changed': 'The prompt changed before your answer arrived.',
 

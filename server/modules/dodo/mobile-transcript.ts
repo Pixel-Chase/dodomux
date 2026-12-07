@@ -35,6 +35,18 @@ export type MobileUserImage = {
   mediaType: string;
 };
 
+/**
+ * One question of a Claude Code AskUserQuestion call, read from the unclipped
+ * tool input so the phone can show each option's description and preview
+ * next to the question parsed from the screen.
+ */
+export type MobileAskQuestion = {
+  question: string;
+  header?: string;
+  multiSelect: boolean;
+  options: Array<{ label: string; description?: string; preview?: string; previewTruncated?: boolean }>;
+};
+
 export type MobileTurn = {
   id: string;
   kind: MobileTurnKind;
@@ -52,6 +64,8 @@ export type MobileTurn = {
   /** The tool call id; with `toolImages`, it locates the images to load. */
   toolId?: string;
   toolImages?: MobileToolImage[];
+  /** AskUserQuestion only: its questions with every option's description and preview. */
+  askQuestions?: MobileAskQuestion[];
 };
 
 export const TEXT_LIMIT = 24_000;
@@ -118,6 +132,46 @@ export function summarizeToolInput(_toolName: string, rawInput: unknown): string
     return oneLine(firstLine);
   }
   return '';
+}
+
+const ASK_QUESTION_LIMIT = 4;
+const ASK_OPTION_LIMIT = 8;
+const ASK_TEXT_LIMIT = 1_000;
+const ASK_PREVIEW_LIMIT = 4_000;
+
+/** The questions of an AskUserQuestion call, or null when the input is not one. */
+function askQuestionsOf(toolName: string, rawInput: unknown): MobileAskQuestion[] | null {
+  if (toolName !== 'AskUserQuestion') return null;
+  const record = asRecord(parseMaybeJson(rawInput));
+  if (!record || !Array.isArray(record.questions)) return null;
+  const questions = record.questions.slice(0, ASK_QUESTION_LIMIT).flatMap((rawQuestion): MobileAskQuestion[] => {
+    const question = asRecord(rawQuestion);
+    if (!question || typeof question.question !== 'string' || !Array.isArray(question.options)) return [];
+    const options = question.options.slice(0, ASK_OPTION_LIMIT).flatMap((rawOption) => {
+      const option = asRecord(rawOption);
+      // Labels are matched against the screen, so they are never clipped.
+      if (!option || typeof option.label !== 'string' || option.label.length > ASK_TEXT_LIMIT) return [];
+      const description = typeof option.description === 'string' && option.description.trim()
+        ? clip(option.description, ASK_TEXT_LIMIT).text
+        : null;
+      const preview = typeof option.preview === 'string' && option.preview.trim()
+        ? clip(option.preview, ASK_PREVIEW_LIMIT)
+        : null;
+      return [{
+        label: option.label,
+        ...(description ? { description } : {}),
+        ...(preview ? { preview: preview.text, ...(preview.truncated ? { previewTruncated: true } : {}) } : {}),
+      }];
+    });
+    if (options.length === 0) return [];
+    return [{
+      question: clip(question.question, ASK_TEXT_LIMIT).text,
+      ...(typeof question.header === 'string' && question.header.trim() ? { header: question.header } : {}),
+      multiSelect: question.multiSelect === true,
+      options,
+    }];
+  });
+  return questions.length > 0 ? questions : null;
 }
 
 function formatToolInput(rawInput: unknown): string {
@@ -205,6 +259,7 @@ export function toMobileTurns(
         const result = message.toolResult;
         const resultContent = result ? clip(typeof result.content === 'string' ? result.content : '', TOOL_LIMIT) : null;
         const toolImages = message.toolId ? toolImagesOf(message) : [];
+        const askQuestions = askQuestionsOf(toolName, message.toolInput);
         turns.push({
           id,
           kind: 'tool',
@@ -219,6 +274,7 @@ export function toMobileTurns(
             ? { content: resultContent.text, isError: Boolean(result.isError), truncated: resultContent.truncated }
             : null,
           ...(toolImages.length > 0 ? { toolId: message.toolId, toolImages } : {}),
+          ...(askQuestions ? { askQuestions } : {}),
         });
         break;
       }
