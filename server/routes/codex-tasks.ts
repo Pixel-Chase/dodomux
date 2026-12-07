@@ -2,7 +2,7 @@ import express from 'express';
 
 import { CodexTasks } from '@/modules/codex-tasks/index.js';
 
-import { isCodexThreadId } from '../../shared/codex-tasks.js';
+import { isCodexThreadId, type TaskInterruptRequest } from '../../shared/codex-tasks.js';
 
 export function createCodexTaskRouter(tasks: CodexTasks) {
   const router = express.Router();
@@ -37,6 +37,10 @@ export function createCodexTaskRouter(tasks: CodexTasks) {
   });
   router.post('/:id/messages', async (req, res) => {
     await tasks.send(req.params.id, req.body?.attachment, req.body?.text, req.body?.expectedTurnId, req.body?.lastStoredTurnId);
+    res.sendStatus(204);
+  });
+  router.post<{ id: string }, void, TaskInterruptRequest>('/:id/interrupt', async (req, res) => {
+    await tasks.interrupt(req.params.id, req.body?.attachment, req.body?.expectedTurnId);
     res.sendStatus(204);
   });
   router.post('/:id/prompts/:prompt', async (req, res) => {

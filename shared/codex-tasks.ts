@@ -45,10 +45,17 @@ export type TaskPrompt = { token: string } & (
   | { kind: 'unsupported' }
 );
 export type TaskPage = { messages: TaskMessage[]; nextCursor: string | null };
+export type TaskInterruptRequest = {
+  attachment: string;
+  expectedTurnId: string;
+};
+
 export type TaskDetail = TaskPage & {
   task: CodexTask;
   prompts: TaskPrompt[];
   attachment: string;
   activeTurnId: string | null;
   lastStoredTurnId: string | null;
+  /** Status for lastStoredTurnId. Only the daemon's terminal state confirms an interruption. */
+  interruption: 'requested' | 'interrupted' | null;
 };

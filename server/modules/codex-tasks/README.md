@@ -33,6 +33,14 @@ nothing here discovers, binds or controls a pane. Pane sessions stay in
   client that can; it is never answered with a guess.
 - Thread paths, the socket path and message bodies do not go to logs.
 
+### 停止当前轮次
+
+手机首次点停止时固定线程、连接和轮次。用户确认后，手机调用
+`POST /api/dodo/codex-tasks/:id/interrupt`，提交 `attachment` 和 `expectedTurnId`。
+服务端在当前连接重新读取运行状态和最近轮次，仅在已加载、RUN、该轮仍在进行且没有待处理请求时调用
+`turn/interrupt`。校验期间收到状态变化也返回 409。中断和发送共用同一连接的操作锁。
+请求受理后，页面等待后台报告该轮进入 `interrupted` 才显示已停止。
+
 ## Notifications
 
 `server/modules/notifications/services/codex-task-monitor.service.ts` reads the
@@ -52,6 +60,10 @@ names used here were checked against the schema exported by Codex CLI `0.174.0`
 (`codex app-server generate-json-schema --experimental`). Check them again after
 a Codex upgrade. A missing socket or a failed handshake is reported as offline
 and does not affect pane sessions.
+
+Codex CLI `0.174.0` 的导出 schema 声明 `turn/interrupt` 接受 `threadId` 和 `turnId`。
+已用真实后台和手机视口验证，取消产生零次中断，确认产生一次中断，目标轮最终为 `interrupted`。
+另一端换轮后，重放旧确认返回 409，新轮正常完成。
 
 Not verified against a live daemon: whether a running turn continues, and its
 pending requests stay answerable, after the last subscriber disconnects (the
