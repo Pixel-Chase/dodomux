@@ -23,7 +23,7 @@ import type {
   SessionDetailResponse,
   TranscriptTurn,
 } from './types/dodo';
-import { parseRoute, routeUrl, type AppRoute } from './utils/appRoute';
+import { pairCodeFromSearch, parseRoute, routeUrl, urlWithoutPairCode, type AppRoute } from './utils/appRoute';
 import { clearAllComposerDrafts } from './utils/composerDraftStore';
 import { apiFetch } from './utils/dodoApi';
 import { disablePush, enablePush, isPushActive } from './utils/pushSubscription';
@@ -139,10 +139,9 @@ export const App: React.FC = () => {
     sessions,
   });
 
-  const initialPairCode = useMemo(() => {
-    const params = new URLSearchParams(window.location.search);
-    return params.get('code');
-  }, []);
+  // A pairing link keeps the passkey screen open even for a signed-in browser,
+  // so it can add a passkey; once a passkey is added or used, the link is spent.
+  const [pairLinkCode, setPairLinkCode] = useState(() => pairCodeFromSearch(window.location.search));
 
   const refreshAuthStatus = useCallback(async () => {
     try {
@@ -153,6 +152,14 @@ export const App: React.FC = () => {
       setBootError(err instanceof Error ? err.message : tRef.current('boot.unreachable'));
     }
   }, []);
+
+  const handleAuthenticated = useCallback(async () => {
+    const { pathname, search, hash } = window.location;
+    const cleaned = urlWithoutPairCode(pathname, search, hash);
+    if (cleaned !== null) window.history.replaceState({}, '', cleaned);
+    setPairLinkCode(null);
+    await refreshAuthStatus();
+  }, [refreshAuthStatus]);
 
   useEffect(() => {
     void refreshAuthStatus();
@@ -766,12 +773,12 @@ export const App: React.FC = () => {
     );
   }
 
-  if (!authStatus.isAuthenticated || initialPairCode) {
+  if (!authStatus.isAuthenticated || pairLinkCode) {
     return (
       <PasskeyGate
         status={authStatus}
-        initialPairCode={initialPairCode}
-        onAuthenticated={refreshAuthStatus}
+        initialPairCode={pairLinkCode}
+        onAuthenticated={handleAuthenticated}
       />
     );
   }

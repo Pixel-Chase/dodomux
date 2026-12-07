@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { parseRoute, routeUrl, type AppRoute } from './appRoute';
+import { pairCodeFromSearch, parseRoute, routeUrl, urlWithoutPairCode, type AppRoute } from './appRoute';
 
 test('the root is the session list', () => {
   assert.deepEqual(parseRoute('/', ''), { name: 'list' });
@@ -40,4 +40,15 @@ test('every route survives a round trip through its URL', () => {
 test('the status page lives in the hash', () => {
   assert.deepEqual(parseRoute('/', '#/status'), { name: 'status' });
   assert.equal(routeUrl({ name: 'status' }), '/#/status');
+});
+
+test('a pairing link carries its code until it is used', () => {
+  assert.equal(pairCodeFromSearch('?code=ABCD-1234'), 'ABCD-1234');
+  assert.equal(pairCodeFromSearch(''), null);
+});
+
+test('a used pairing link leaves only the list address', () => {
+  assert.equal(urlWithoutPairCode('/pair', '?code=ABCD', ''), '/');
+  assert.equal(urlWithoutPairCode('/', '?code=ABCD&lang=zh', '#/settings'), '/?lang=zh#/settings');
+  assert.equal(urlWithoutPairCode('/session/%253', '', ''), null, 'nothing to remove');
 });
