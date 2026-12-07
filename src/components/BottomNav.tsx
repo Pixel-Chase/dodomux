@@ -17,8 +17,9 @@ export const BottomNav: React.FC<{ active: NavTarget; onNavigate: (target: NavTa
   ];
   return (
     <nav
+      data-bottom-surface="nav"
       aria-label={t('nav.label')}
-      className="pb-safe shrink-0 bg-[#1e293b] shadow-md"
+      className="pb-safe shrink-0 bg-(--bottom-nav-background) shadow-md"
     >
       <div className="mx-auto grid max-w-md grid-cols-4 items-center gap-1 px-2 py-2 md:max-w-2xl">
         {items.map(({ target, label, icon }) => {
