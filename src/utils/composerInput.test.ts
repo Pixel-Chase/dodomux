@@ -81,7 +81,8 @@ test('detectSkillQuery triggers at start or after whitespace without matching fi
     replaceStart: 11,
     replaceEnd: 19,
   });
-  // Only `/` opens the menu.
+  assert.equal(detectSkillQuery('run $check', 10, '$')?.query, 'check');
+  assert.equal(detectSkillQuery('run /check', 10, '$'), null);
   assert.equal(detectSkillQuery('please run $find-sk next', 19), null);
 
   // File paths and URLs must not open the skill menu.

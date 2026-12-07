@@ -3,12 +3,13 @@ import React, { useState } from 'react';
 import { AppHeader, BackButton } from '../components/AppHeader';
 import { ConversationPane } from '../components/ConversationPane';
 import { MaterialIcon } from '../components/MaterialIcon';
+import { ConversationStatusDot } from '../components/ConversationStatusDot';
 import { ProviderIcon } from '../components/ProviderIcon';
 import { TerminalPane, type RawTerminalInput, type TerminalHeaderMeta } from '../components/TerminalPane';
 import type { SessionWatchEntry } from '../hooks/useSessionNotificationWatch';
 import { useVisualViewportHeight } from '../hooks/useVisualViewportHeight';
 import { useI18n } from '../i18n/useI18n';
-import type { DodoSession, DodoSkillItem, RawTerminalKey, SendTurnInput, SessionStatus, TranscriptTurn } from '../types/dodo';
+import type { DodoSession, DodoSkillItem, RawTerminalKey, SendTurnInput, TranscriptTurn } from '../types/dodo';
 import { paneView, type SessionView } from '../utils/appRoute';
 import { discoveryNoticeMessageKey, type DiscoveryNotice } from '../utils/discoveryHealth';
 
@@ -55,13 +56,6 @@ const TONE_STYLES: Record<TerminalHeaderMeta['tone'], { dot: string; text: strin
   info: { dot: 'bg-cyan-signal', text: 'text-cyan-signal' },
   pending: { dot: 'bg-pending', text: 'text-pending' },
   danger: { dot: 'bg-danger', text: 'text-danger' },
-};
-
-const SESSION_STATUS_DOT: Record<SessionStatus, string> = {
-  RUN: 'animate-pulse bg-success',
-  READY: 'bg-muted/65',
-  WAIT: 'animate-pulse bg-pending',
-  ERROR: 'bg-danger',
 };
 
 const BellSvg: React.FC<{ muted: boolean }> = ({ muted }) => (
@@ -124,12 +118,7 @@ export const SessionScreen: React.FC<SessionScreenProps> = (props) => {
               <div className="min-w-0">
                 <div className="flex min-w-0 items-center gap-1.5">
                   {!inTerminal && (
-                    <span
-                      role="img"
-                      aria-label={t(`status.${session.status}`)}
-                      title={t(`status.${session.status}`)}
-                      className={`size-2 shrink-0 rounded-full ${SESSION_STATUS_DOT[session.status]}`}
-                    />
+                    <ConversationStatusDot status={session.status} />
                   )}
                   <h1 className="truncate font-display text-body-md leading-tight font-bold text-ink">
                     {session.title}

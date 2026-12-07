@@ -63,7 +63,7 @@ const SKILL_FRAGMENT_RE = /^[a-zA-Z0-9_.:-]{0,64}$/;
  * Only triggers at the start of the text or after whitespace so file paths
  * (`src/App.tsx`) and URLs (`https://example.com/foo`) never open the menu.
  */
-export function detectSkillQuery(text: string, cursorIndex: number): ActiveSkillQuery | null {
+export function detectSkillQuery(text: string, cursorIndex: number, trigger: SkillTrigger = '/'): ActiveSkillQuery | null {
   const caret = Math.max(0, Math.min(cursorIndex, text.length));
   const before = text.slice(0, caret);
 
@@ -75,7 +75,7 @@ export function detectSkillQuery(text: string, cursorIndex: number): ActiveSkill
   const token = before.slice(tokenStart);
   if (!token) return null;
   const first = token[0];
-  if (first !== '/') return null;
+  if (first !== trigger) return null;
 
   const query = token.slice(1);
   if (!SKILL_FRAGMENT_RE.test(query)) return null;

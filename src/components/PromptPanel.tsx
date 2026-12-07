@@ -6,6 +6,7 @@ import { triggerHaptic } from '../utils/haptics';
 import type { PromptOptionDetail } from '../utils/promptOptionDetails';
 import { parseReviewSummary } from '../utils/reviewSummary';
 
+import { PromptCard, promptButtonTone } from './PromptCard';
 import { MaterialIcon } from './MaterialIcon';
 
 /**
@@ -41,11 +42,11 @@ function isRejectLabel(label: string): boolean {
 
 function optionTone(label: string, index: number): string {
   if (isRejectLabel(label)) {
-    return 'bg-soft text-danger hover:bg-danger/20';
+    return promptButtonTone.danger;
   }
   return index === 0
-    ? 'bg-mint-strong text-mint-on hover:bg-mint'
-    : 'bg-soft text-ink hover:bg-soft/80';
+    ? promptButtonTone.primary
+    : promptButtonTone.neutral;
 }
 
 export const PromptPanel: React.FC<PromptPanelProps> = ({
@@ -98,18 +99,7 @@ export const PromptPanel: React.FC<PromptPanelProps> = ({
     prompt.options.every((opt) => !opt.description);
 
   return (
-    <section
-      aria-label={t(meta.label)}
-      className="space-y-4 rounded-2xl border-l-4 border-pending bg-surface p-5"
-    >
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <MaterialIcon name={meta.icon} size={19} className="shrink-0 text-pending" />
-          <h2 className="font-display text-base font-semibold text-pending">{t(meta.label)}</h2>
-        </div>
-        <span className="shrink-0 text-[11px] font-semibold text-pending">{t('prompt.needsAnswer')}</span>
-      </div>
-
+    <PromptCard title={t(meta.label)} icon={meta.icon}>
       {prompt.kind !== 'review' && (
         <p className="text-[15px] leading-relaxed wrap-break-word text-ink">{prompt.question || prompt.title}</p>
       )}
@@ -224,8 +214,8 @@ export const PromptPanel: React.FC<PromptPanelProps> = ({
                 onClick={() => submitChoices([choice])}
                 className={`flex h-11 flex-1 items-center justify-center gap-1.5 rounded-xl text-sm font-semibold transition-all active:scale-95 disabled:opacity-55 ${
                   reject
-                    ? 'bg-soft text-danger hover:bg-danger/20'
-                    : 'bg-mint-strong text-mint-on hover:bg-mint'
+                    ? promptButtonTone.danger
+                    : promptButtonTone.primary
                 }`}
               >
                 <MaterialIcon name={reject ? 'close' : 'check'} size={18} />
@@ -296,6 +286,6 @@ export const PromptPanel: React.FC<PromptPanelProps> = ({
           {t('prompt.cancel')}
         </button>
       )}
-    </section>
+    </PromptCard>
   );
 };

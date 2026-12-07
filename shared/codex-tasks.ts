@@ -50,5 +50,5 @@ export type TaskDetail = TaskPage & {
   prompts: TaskPrompt[];
   attachment: string;
   activeTurnId: string | null;
-  lastStoredTurnId?: string | null;
+  lastStoredTurnId: string | null;
 };

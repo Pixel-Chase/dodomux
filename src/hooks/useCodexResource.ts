@@ -8,7 +8,7 @@ export function useCodexResource<T>(url: string | null, interval: number) {
   const [error, setError] = useState<number | null>(null);
   const mounted = useRef(false);
   const current = useRef<AbortController | null>(null);
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (reportFailure = false) => {
     if (!mounted.current || !url) return;
     current.current?.abort();
     const controller = new AbortController();
@@ -18,9 +18,13 @@ export function useCodexResource<T>(url: string | null, interval: number) {
       if (!controller.signal.aborted) {
         setData(next);
         setError(null);
+        return next;
       }
     } catch (err) {
-      if (!controller.signal.aborted) setError((err as { status?: number }).status ?? 503);
+      if (!controller.signal.aborted) {
+        setError((err as { status?: number }).status ?? 503);
+        if (reportFailure) throw err;
+      }
     } finally {
       if (current.current === controller) current.current = null;
     }

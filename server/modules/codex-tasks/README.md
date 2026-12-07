@@ -18,7 +18,10 @@ nothing here discovers, binds or controls a pane. Pane sessions stay in
   Group by the daemon's project assignment, falling back to the full working directory.
   Reading a saved thread leaves it unloaded. Sending from that view revalidates its
   catalog membership, resumes the selected thread ID and checks its live state
-  before starting a turn. A changed active turn requires a fresh decision.
+  before starting a turn. A draft binds to the attachment, active turn and latest
+  stored turn at its first edit. The phone checks all three again on submit,
+  including when another client completed an entire turn between polls.
+  A restored draft or changed target requires a separate explicit send.
 - Every write names the attachment token it was shown with. A reconnect mints a
   new token, so a stale screen gets `409` instead of acting on a new connection.
 - Input to a running turn goes through `turn/steer` with the turn id the phone

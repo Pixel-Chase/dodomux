@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { useI18n } from '../i18n/useI18n';
-import type { DodoSkillItem, ProviderKind, SendTurnInput, SkillScope } from '../types/dodo';
+import type { DodoSkillItem, SendTurnInput, SkillScope } from '../types/dodo';
 import {
   clearComposerDraft,
   loadComposerDraft,
@@ -29,9 +29,15 @@ import {
 import { MaterialIcon } from './MaterialIcon';
 
 type ConversationComposerProps = {
-  sessionId: string;
-  provider: ProviderKind;
-  paneId: string;
+  draftKey: string;
+  agentLabel: string;
+  inputLabel: string;
+  maxLength?: number;
+  skillMode?: 'text' | 'structured';
+  skillsEnabled?: boolean;
+  imagesEnabled?: boolean;
+  sendDisabled?: boolean;
+  onDraftPresenceChange?: (present: boolean) => void;
   busy: boolean;
   skills: DodoSkillItem[];
   skillsLoading: boolean;
@@ -52,65 +58,50 @@ function hasFinePointer(): boolean {
 }
 
 export const ConversationComposer: React.FC<ConversationComposerProps> = ({
-  sessionId,
-  provider,
-  paneId,
+  draftKey,
+  agentLabel,
+  inputLabel,
+  skillMode = 'text',
+  skillsEnabled = true,
+  imagesEnabled = true,
+  maxLength,
+  sendDisabled,
+  onDraftPresenceChange,
   busy,
   skills,
   skillsLoading,
   onSend,
 }) => {
   const { t } = useI18n();
-  const agent = t(`agent.${provider}`);
+  const trigger = skillMode === 'text' ? '/' : '$';
+  const skillKey = (skill: DodoSkillItem) => skillMode === 'structured' ? skill.id : skillToken(skill);
 
-  const [draft, setDraft] = useState(() => loadComposerDraft(sessionId).draft);
-  const [cursorIndex, setCursorIndex] = useState(() => loadComposerDraft(sessionId).draft.length);
+  const [draft, setDraft] = useState(() => loadComposerDraft(draftKey).draft);
+  const [cursorIndex, setCursorIndex] = useState(() => loadComposerDraft(draftKey).draft.length);
   const [expanded, setExpanded] = useState(false);
   const [canToggleExpand, setCanToggleExpand] = useState(false);
 
   const [selectedSkills, setSelectedSkills] = useState<DodoSkillItem[]>(
-    () => loadComposerDraft(sessionId).selectedSkills,
+    () => skillsEnabled ? loadComposerDraft(draftKey).selectedSkills : [],
   );
   const [manualSkillSheetOpen, setManualSkillSheetOpen] = useState(false);
   const [manualSkillSearch, setManualSkillSearch] = useState('');
   const [dismissedQueryKey, setDismissedQueryKey] = useState<string | null>(null);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
 
-  const [images, setImages] = useState<DraftImageAttachment[]>(() => loadStagedImages(sessionId));
+  const [images, setImages] = useState<DraftImageAttachment[]>(() => imagesEnabled ? loadStagedImages(draftKey) : []);
   const [processingImages, setProcessingImages] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const loadedSessionRef = useRef<string>(sessionId);
-
-  // Restore saved draft & staged images whenever the user switches sessions.
   useEffect(() => {
-    if (loadedSessionRef.current === sessionId) return;
-    loadedSessionRef.current = sessionId;
-    const saved = loadComposerDraft(sessionId);
-    setDraft(saved.draft);
-    setCursorIndex(saved.draft.length);
-    setExpanded(false);
-    setCanToggleExpand(false);
-    setSelectedSkills(saved.selectedSkills);
-    setManualSkillSheetOpen(false);
-    setManualSkillSearch('');
-    setDismissedQueryKey(null);
-    setHighlightedIndex(0);
-    setImages(loadStagedImages(sessionId));
-    setLocalError(null);
-  }, [sessionId]);
+    saveComposerDraft(draftKey, { draft, selectedSkills });
+  }, [draftKey, draft, selectedSkills]);
 
   useEffect(() => {
-    if (loadedSessionRef.current !== sessionId) return;
-    saveComposerDraft(sessionId, { draft, selectedSkills });
-  }, [sessionId, draft, selectedSkills]);
-
-  useEffect(() => {
-    if (loadedSessionRef.current !== sessionId) return;
-    saveStagedImages(sessionId, images);
-  }, [sessionId, images]);
+    saveStagedImages(draftKey, images);
+  }, [draftKey, images]);
 
   // Auto-grow / auto-shrink textarea to fit content up to collapsed or expanded ceiling.
   useLayoutEffect(() => {
@@ -124,7 +115,7 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
     setCanToggleExpand(metrics.canToggleExpand);
   }, [draft, expanded]);
 
-  const inlineQuery = useMemo(() => detectSkillQuery(draft, cursorIndex), [draft, cursorIndex]);
+  const inlineQuery = useMemo(() => skillsEnabled ? detectSkillQuery(draft, cursorIndex, trigger) : null, [skillsEnabled, draft, cursorIndex, trigger]);
   const inlineQueryKey = inlineQuery ? `${inlineQuery.replaceStart}:${inlineQuery.trigger}${inlineQuery.query}` : null;
   const inlineAutocompleteOpen = Boolean(
     inlineQuery && inlineQueryKey !== dismissedQueryKey && (skills.length > 0 || skillsLoading),
@@ -145,9 +136,28 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
     setHighlightedIndex(0);
   }, [manualSkillSearch, inlineQueryKey, manualSkillSheetOpen]);
 
+  const hasDraft = Boolean(draft || selectedSkills.length || images.length || processingImages);
+  const presence = useRef(hasDraft);
+  const notifyPresence = (present: boolean) => {
+    if (presence.current !== present) {
+      presence.current = present;
+      onDraftPresenceChange?.(present);
+    }
+  };
+
+  // A failed image read may finish after the user has started typing.
+  useEffect(() => {
+    if (!hasDraft && presence.current) {
+      presence.current = false;
+      onDraftPresenceChange?.(false);
+    }
+  }, [hasDraft, onDraftPresenceChange]);
+
   const handleSelectSkill = (skill: DodoSkillItem) => {
-    const key = skillToken(skill);
-    setSelectedSkills((prev) => (prev.some((item) => skillToken(item) === key) ? prev : [...prev, skill]));
+    const key = skillKey(skill);
+    if (!key) return;
+    notifyPresence(true);
+    setSelectedSkills((prev) => (prev.some((item) => skillKey(item) === key) ? prev : [...prev, skill]));
 
     if (inlineAutocompleteOpen && inlineQuery && !manualSkillSheetOpen) {
       const cleaned = stripSkillQueryRange(draft, inlineQuery);
@@ -172,13 +182,16 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
   };
 
   const handleRemoveSkill = (target: DodoSkillItem) => {
-    const key = skillToken(target);
-    setSelectedSkills((prev) => prev.filter((item) => skillToken(item) !== key));
+    const key = skillKey(target);
+    const remaining = selectedSkills.filter(item => skillKey(item) !== key);
+    notifyPresence(Boolean(draft || remaining.length || images.length || processingImages));
+    setSelectedSkills(remaining);
   };
 
   const addImageFiles = async (fileList: readonly File[]) => {
     if (fileList.length === 0) return;
     setLocalError(null);
+    notifyPresence(true);
     setProcessingImages(true);
     try {
       const prepared = await prepareDraftImages(fileList, images.length);
@@ -226,10 +239,10 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
   };
 
   const composedMessage = useMemo(
-    () => composePromptMessage({ selectedSkills, draft }),
-    [selectedSkills, draft],
+    () => skillMode === 'text' ? composePromptMessage({ selectedSkills, draft }) : draft,
+    [skillMode, selectedSkills, draft],
   );
-  const canSend = !busy && !processingImages && (composedMessage.length > 0 || images.length > 0);
+  const canSend = !busy && !sendDisabled && !processingImages && (composedMessage.trim().length > 0 || selectedSkills.length > 0 || images.length > 0);
   const hasAttachments = selectedSkills.length > 0 || images.length > 0;
 
   const submitTurn = async () => {
@@ -238,12 +251,14 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
     setManualSkillSheetOpen(false);
     const ok = await onSend({
       message: composedMessage,
+      ...(skillMode === 'structured' && selectedSkills.length ? { skillIds: selectedSkills.flatMap(s => s.id ? [s.id] : []) } : {}),
       ...(images.length > 0
         ? { images: images.map(({ mediaType, data }) => ({ mediaType, data })) }
         : {}),
     });
     if (ok) {
-      clearComposerDraft(sessionId);
+      notifyPresence(false);
+      clearComposerDraft(draftKey);
       setDraft('');
       setCursorIndex(0);
       setExpanded(false);
@@ -328,7 +343,7 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
         >
           <div className="flex items-center justify-between gap-2 border-b border-line/40 px-3.5 py-2">
             <div className="flex min-w-0 items-center gap-2">
-              <span className="font-mono text-xs font-bold text-mint" aria-hidden="true">/</span>
+              <span className="font-mono text-xs font-bold text-mint" aria-hidden="true">{trigger}</span>
               <span className="truncate text-xs font-semibold text-ink">{t('convo.skillsTitle')}</span>
             </div>
             <button
@@ -373,7 +388,7 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
                 const active = idx === highlightedIndex && inlineAutocompleteOpen && !manualSkillSheetOpen;
                 return (
                   <button
-                    key={`${skill.trigger}:${skill.name}`}
+                    key={skillKey(skill)}
                     type="button"
                     onClick={() => handleSelectSkill(skill)}
                     className={`flex w-full flex-col gap-0.5 rounded-xl px-3 py-2 text-left transition-colors ${
@@ -404,7 +419,7 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
         onSubmit={handleFormSubmit}
         className="rounded-3xl bg-surface/95 shadow-sm ring-1 ring-line/55 transition-shadow focus-within:ring-mint/55"
       >
-        <input
+        {imagesEnabled && <input
           ref={fileInputRef}
           type="file"
           accept="image/png,image/jpeg,image/gif,image/webp"
@@ -412,7 +427,7 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
           onChange={handleFileChange}
           className="sr-only"
           tabIndex={-1}
-        />
+        />}
 
         {/* Inline selected skill chips + image thumbnails inside the top of the card */}
         {hasAttachments && (
@@ -428,7 +443,11 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
                     <button
                       type="button"
                       disabled={busy}
-                      onClick={() => setImages((prev) => prev.filter((item) => item.id !== image.id))}
+                      onClick={() => {
+                        const remaining = images.filter(item => item.id !== image.id);
+                        notifyPresence(Boolean(draft || selectedSkills.length || remaining.length || processingImages));
+                        setImages(remaining);
+                      }}
                       aria-label={t('convo.removeImage', { index: index + 1 })}
                       className="absolute top-1 right-1 flex size-5 items-center justify-center rounded-full bg-canvas/90 text-ink shadow-xs hover:bg-danger-strong hover:text-white"
                     >
@@ -445,7 +464,7 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
                   const token = skillToken(skill);
                   return (
                     <span
-                      key={token}
+                      key={skillKey(skill)}
                       className="inline-flex items-center gap-1 rounded-full bg-soft py-0.5 pr-1.5 pl-2.5 font-mono text-xs font-semibold text-mint ring-1 ring-mint/35"
                     >
                       <span>{token}</span>
@@ -469,7 +488,7 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
         {/* Row 1: Full-width auto-growing textarea */}
         <div className="relative">
           <label htmlFor="dodo-prompt-input" className="sr-only">
-            {t('convo.inputLabel', { agent, pane: paneId })}
+            {inputLabel}
           </label>
           <textarea
             ref={textareaRef}
@@ -477,6 +496,7 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
             rows={1}
             value={draft}
             onChange={(event) => {
+              notifyPresence(Boolean(event.target.value || hasAttachments || processingImages));
               setDraft(event.target.value);
               setCursorIndex(event.target.selectionStart ?? event.target.value.length);
               if (dismissedQueryKey) setDismissedQueryKey(null);
@@ -485,8 +505,9 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
               setCursorIndex(event.currentTarget.selectionStart ?? 0);
             }}
             onKeyDown={handleKeyDown}
-            onPaste={handlePaste}
-            placeholder={t('convo.placeholder', { agent })}
+            maxLength={maxLength}
+            onPaste={imagesEnabled ? handlePaste : undefined}
+            placeholder={t('convo.placeholder', { agent: agentLabel })}
             disabled={busy}
             style={{ minHeight: `${COMPOSER_MIN_HEIGHT_PX}px` }}
             className={`block w-full resize-none border-0 bg-transparent pl-4 text-[15px] leading-relaxed text-ink placeholder:text-muted/85 focus:ring-0 focus:outline-hidden ${
@@ -513,7 +534,7 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
         {/* Row 2: Lightweight ghost action icons on the left + circular send button on the right */}
         <div className="flex items-center justify-between gap-2 px-2.5 pt-0.5 pb-2">
           <div className="flex items-center gap-0.5">
-            <button
+            {imagesEnabled && <button
               type="button"
               disabled={busy || processingImages || images.length >= MAX_UPLOAD_IMAGES}
               onClick={() => fileInputRef.current?.click()}
@@ -530,9 +551,9 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
               ) : (
                 <MaterialIcon name="add" size={22} />
               )}
-            </button>
+            </button>}
 
-            <button
+            {skillsEnabled && <button
               type="button"
               disabled={busy}
               aria-expanded={manualSkillSheetOpen}
@@ -548,8 +569,8 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
                   : 'text-body/80 hover:bg-soft/60 hover:text-ink'
               }`}
             >
-              /
-            </button>
+              {trigger}
+            </button>}
 
             {images.length > 0 && (
               <span

@@ -9,6 +9,7 @@ import test from 'node:test';
 import express from 'express';
 import { WebSocketServer, type WebSocket } from 'ws';
 
+import { groupTranscriptTurns } from '../../src/utils/groupTranscriptTurns.js';
 import { createCodexTaskRouter } from '../routes/codex-tasks.js';
 import type { TaskDetail } from '../../shared/codex-tasks.js';
 import { CodexTasks } from '../modules/codex-tasks/index.js';
@@ -27,6 +28,9 @@ test('a late phone can decide once on exactly its loaded thread and continue aft
   const started: string[] = [];
   const archived = '00000000-0000-4000-8000-000000000003';
   const saved = '00000000-0000-4000-8000-000000000004';
+  const writes: string[] = [];
+  let storedTurn: string | null = 'turn';
+  let historyTools: { id: string; type: string; status: string }[] = [];
   let savedStatus = 'notLoaded';
   let raceAfterResume = false;
   const send = (ws: WebSocket, packet: object) => ws.send(JSON.stringify(packet));
@@ -38,6 +42,7 @@ test('a late phone can decide once on exactly its loaded thread and continue aft
       const packet = JSON.parse(raw.toString());
       const { method, params } = packet;
       const reply = (result: unknown) => send(ws, { id: packet.id, result });
+      if (method === 'turn/start' || method === 'turn/steer') writes.push(method);
       switch (method) {
         case 'initialize':
           reply({});
@@ -95,15 +100,15 @@ test('a late phone can decide once on exactly its loaded thread and continue aft
           break;
         case 'thread/items/list':
           reply({
-            data: [{ turnId: 'turn', item: { type: 'agentMessage', id: 'same-id', text: subscription } }],
+            data: historyTools.length ? historyTools.toReversed().map(item => ({ turnId: 'turn', item })) : [{ turnId: 'turn', item: { type: 'agentMessage', id: 'same-id', text: subscription } }],
             nextCursor: params.cursor ? null : 'older',
           });
           break;
         case 'thread/turns/list':
           reply({
-            data: [
+            data: params.threadId === saved && storedTurn === null ? [] : [
               {
-                id: 'turn',
+                id: params.threadId === saved ? storedTurn : 'turn',
                 status: 'inProgress',
                 items: [{ type: 'agentMessage', id: 'same-id', text: subscription }],
               },
@@ -220,10 +225,35 @@ test('a late phone can decide once on exactly its loaded thread and continue aft
   assert.equal(crash.status, 502);
   assert.equal((await crash.json()).code, 'CODEX_FAILED');
 
+  // Exercise the same grouping used by the phone with both wire events and a historical page.
+  for (const [left, right, expected] of [
+    ['inProgress', 'inProgress', 'turn,turn'],
+    ['completed', 'failed', 'turn,turn'],
+    ['completed', 'completed', 'tool-group'],
+  ] as const) {
+    historyTools = [left, right].map((status, i) => ({ id: 'tool' + i, type: 'commandExecution', status }));
+    for (const item of historyTools) {
+      send(clients.get(first)!, {
+        method: item.status === 'inProgress' ? 'item/started' : 'item/completed',
+        params: { threadId: first, turnId: 'turn', item },
+      });
+    }
+    const history = await (await get('/' + first + '/history?cursor=older&attachment=' + fresh.attachment)).json();
+    assert.equal(groupTranscriptTurns(history.messages).map(entry => entry.type).join(','), expected);
+    historyTools = [];
+    const liveTools = (await detail(first)).messages.filter(message => message.kind === 'tool');
+    assert.equal(groupTranscriptTurns(liveTools).map(entry => entry.type).join(','), expected);
+  }
+
   const stored = await detail(saved);
   assert.equal(stored.task.unloaded, true);
   const continueSaved = (attachment: string) =>
     post('/' + saved + '/messages', { text: 'continue', attachment, expectedTurnId: null, lastStoredTurnId: 'turn' });
+  const initialWrites = writes.length;
+  assert.equal((await post('/' + saved + '/messages', {
+    text: 'missing snapshot', attachment: stored.attachment, expectedTurnId: null,
+  })).status, 409);
+  assert.equal(writes.length, initialWrites);
   raceAfterResume = true;
   assert.equal((await continueSaved(stored.attachment)).status, 409);
   assert.deepEqual(started, [first]);
@@ -239,4 +269,24 @@ test('a late phone can decide once on exactly its loaded thread and continue aft
   assert.equal((await continueSaved(reopened.attachment)).status, 204);
   assert.equal((await continueSaved(reopened.attachment)).status, 409);
   assert.deepEqual(started, [first, saved]);
+  const liveSaved = await detail(saved);
+  const writesBeforeConflict = writes.length;
+  assert.equal((await post('/' + saved + '/messages', {
+    text: 'outdated', attachment: liveSaved.attachment, expectedTurnId: null, lastStoredTurnId: 'old',
+  })).status, 409);
+  assert.equal(writes.length, writesBeforeConflict);
+  const disconnect = once(clients.get(saved)!, 'close');
+  clients.get(saved)!.terminate();
+  await disconnect;
+  savedStatus = 'notLoaded';
+  storedTurn = null;
+  const empty = await detail(saved);
+  assert.equal(empty.lastStoredTurnId, null);
+  assert.equal((await continueSaved(empty.attachment)).status, 409);
+  assert.equal(writes.length, writesBeforeConflict);
+  const current = await detail(saved);
+  assert.equal((await post('/' + saved + '/messages', {
+    text: 'first turn', attachment: current.attachment, expectedTurnId: null, lastStoredTurnId: null,
+  })).status, 204);
+  assert.deepEqual(writes.slice(writesBeforeConflict), ['turn/start']);
 });

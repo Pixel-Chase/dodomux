@@ -70,9 +70,10 @@ export type TranscriptAskQuestion = {
 
 export type SkillScope = 'project' | 'user' | 'builtin';
 
-export type SkillTrigger = '/';
+export type SkillTrigger = '/' | '$';
 
 export type DodoSkillItem = {
+  id?: string;
   name: string;
   description: string;
   scope: SkillScope;
@@ -87,6 +88,7 @@ export type SendImagePayload = {
 export type SendTurnInput = {
   message: string;
   images?: SendImagePayload[];
+  skillIds?: string[];
 };
 
 export type SessionDetailResponse = {
