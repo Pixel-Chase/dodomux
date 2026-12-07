@@ -354,38 +354,46 @@ test('parseExternalPanes reads transcript id and cwd from the extended tmux form
   ]);
 });
 
-test('a second open Codex rollout invalidates the binding until only one remains', {
+test('only one matching open writer lock and rollout can bind a Codex thread', {
   skip: process.platform !== 'linux',
 }, async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), 'dodo-rollouts-'));
+  const locks = path.join(root, 'thread-writer-locks');
+  const sessions = path.join(root, 'sessions');
+  await Promise.all([mkdir(locks), mkdir(sessions)]);
   const first = '01900000-0000-7000-8000-000000000001';
   const second = '01900000-0000-7000-8000-000000000002';
   const child = spawn(process.execPath, ['-e', `
     const fs = require('node:fs');
-    const firstFd = fs.openSync(process.argv[1], 'a');
-    process.on('message', command => {
-      if (command === 'open') fs.openSync(process.argv[2], 'a');
-      else fs.closeSync(firstFd);
+    const open = new Map();
+    process.on('message', ({operation, file}) => {
+      if (operation === 'open') open.set(file, fs.openSync(file, 'a'));
+      else fs.closeSync(open.get(file));
       process.send('ready');
     });
-    process.send('ready');
-  `, ...[first, second].map(id => path.join(root, `rollout-test-${id}.jsonl`))], {
-    stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
-  });
+  `], { stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
   t.after(async () => {
     const exited = once(child, 'exit');
     child.kill();
     await exited;
     await rm(root, { recursive: true, force: true });
   });
-  await once(child, 'message');
-  assert.deepEqual(await readOpenCodexThreads(child.pid!, root), [first]);
-  child.send('open');
-  await once(child, 'message');
-  assert.deepEqual(await readOpenCodexThreads(child.pid!, root), []);
-  child.send('close');
-  await once(child, 'message');
-  assert.deepEqual(await readOpenCodexThreads(child.pid!, root), [second]);
+  const lock = (id: string) => path.join(locks, `${id}.lock`);
+  const rollout = (id: string) => path.join(sessions, `rollout-test-${id}.jsonl`);
+  const step = async (operation: 'open' | 'close', file: string, expected: string[]) => {
+    child.send({ operation, file });
+    await once(child, 'message');
+    assert.deepEqual(await readOpenCodexThreads(child.pid!, sessions, locks), expected);
+  };
+  await step('open', rollout(first), []);
+  await step('open', lock(first), [first]);
+  // A fresh /new thread takes its lock before creating a rollout.
+  await step('open', lock(second), []);
+  await step('close', lock(first), []);
+  await step('open', rollout(second), []);
+  await step('close', rollout(first), [second]);
+  await rm(lock(second));
+  assert.deepEqual(await readOpenCodexThreads(child.pid!, sessions, locks), []);
 });
 
 test('extractCodexThreadIdFromRolloutPath accepts only contained rollout JSONL files', () => {

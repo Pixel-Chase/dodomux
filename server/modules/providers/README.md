@@ -88,8 +88,11 @@ New Codex sessions default to standalone mode. If the installed CLI advertises
 runtime uses the CLI's own daemon settings. Older versions and failed probes
 keep their native arguments. Neither choice changes global Codex settings.
 
-Codex history and structured conversation actions require a unique current
-rollout held by the pane runtime. An argv resume ID, launch tag, recent file,
+Codex history and structured conversation actions require the pane runtime to
+hold exactly one rollout and one matching Codex thread writer lock. After
+`/new`, a second lock may appear before the new thread writes its first
+message. Multiple locks, conflicting IDs, and CLIs without these locks fall
+back to the terminal. An argv resume ID, launch tag, recent file,
 or similar screen text cannot establish the currently displayed thread.
 Shared or ambiguous sessions keep their verified live terminal and screen
 attention hints. Exiting the frontend may leave shared background work running.
