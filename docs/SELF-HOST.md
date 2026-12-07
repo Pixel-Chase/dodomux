@@ -16,7 +16,7 @@
 
 ## 零侵入约定
 
-- `tmux` 是唯一的事实来源。DodoMux 停止、重启、升级、卸载都**不会**结束 tmux 中的任务。
+- 共享 Codex 任务由服务用户的 Codex 后台管理，终端会话由 `tmux` 管理。DodoMux 停止、重启、升级、卸载都**不会**结束 tmux 中的任务。
 - DodoMux 启动的 tmux 会话放在独立的 `systemd-run --user --scope` 中，不属于 `dodomux.service` 的 cgroup，因此 `systemctl --user stop dodomux` 不会波及它们。
 
 ## 升级与回滚

@@ -1,0 +1,39 @@
+import express from 'express';
+
+import { CodexTasks } from '@/modules/codex-tasks/index.js';
+
+import { isCodexThreadId } from '../../shared/codex-tasks.js';
+
+export function createCodexTaskRouter(tasks: CodexTasks) {
+  const router = express.Router();
+  router.param('id', (_req, res, next, id) => {
+    if (!isCodexThreadId(id)) {
+      res.status(404).json({ error: 'Unknown task.' });
+      return;
+    }
+    next();
+  });
+  router.get('/', async (_req, res) => {
+    res.json({ tasks: await tasks.list() });
+  });
+  router.get('/:id', async (req, res) => {
+    res.json(await tasks.detail(req.params.id));
+  });
+  router.get('/:id/history', async (req, res) => {
+    const { cursor, attachment } = req.query;
+    if (typeof cursor !== 'string' || !cursor || cursor.length > 4096) {
+      res.sendStatus(400);
+      return;
+    }
+    res.json(await tasks.page(req.params.id, attachment, cursor));
+  });
+  router.post('/:id/messages', async (req, res) => {
+    await tasks.send(req.params.id, req.body?.attachment, req.body?.text, req.body?.expectedTurnId);
+    res.sendStatus(204);
+  });
+  router.post('/:id/prompts/:prompt', async (req, res) => {
+    await tasks.answer(req.params.id, req.body?.attachment, req.params.prompt, req.body?.answer);
+    res.sendStatus(204);
+  });
+  return router;
+}

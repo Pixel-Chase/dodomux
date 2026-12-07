@@ -2,7 +2,7 @@
 
 ## Project overview
 
-DodoMux is a self-hosted, passkey-protected mobile web app (PWA) for following and answering Claude Code and Codex sessions that keep running in tmux on your own machine. The phone is a control and observation surface; tmux and the agents' own transcript files stay authoritative.
+DodoMux is a self-hosted, passkey-protected mobile web app (PWA) for following and answering Claude Code and Codex sessions that keep running in tmux on your own machine. The phone is a control and observation surface. The existing Codex app-server owns shared tasks, while tmux and process-bound transcripts own pane sessions.
 
 DodoMux is derived from [devswha/chatmux](https://github.com/devswha/chatmux) (see `NOTICE`). Most of ChatMux's scope has been removed: other agents, SDK-driven runs, fleet federation, the desktop editor UI and the Rust core.
 
@@ -25,6 +25,7 @@ DodoMux is derived from [devswha/chatmux](https://github.com/devswha/chatmux) (s
 
 ## Safety invariants
 
+- Shared Codex task views select a loaded app-server thread directly. Bind decisions to the live connection and pending request. A thread does not establish tmux pane identity.
 - A matching working directory never authorizes input, termination, or another destructive action.
 - Revalidate the exact tmux pane identity (socket, session, window, pane) and the agent's process generation (pid + start time) at the action boundary. Fail closed when identity is stale or uncertain.
 - Show a pane's conversation only from a process-bound transcript binding (runtime receipt, resume id, open file, or DodoMux spawn tag). A cwd/time guess is reported as `unverified`, never shown as the pane's conversation.

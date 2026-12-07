@@ -10,6 +10,7 @@ import { usePWAInstall } from './hooks/usePWAInstall';
 import { useServiceWorkerUpdate } from './hooks/useServiceWorkerUpdate';
 import { useSessionNotificationWatch } from './hooks/useSessionNotificationWatch';
 import { useI18n } from './i18n/useI18n';
+import { CodexTaskScreen } from './screens/CodexTaskScreen';
 import { NewSessionScreen, type SpawnedSessionResult } from './screens/NewSessionScreen';
 import { SessionListScreen } from './screens/SessionListScreen';
 import { SessionScreen } from './screens/SessionScreen';
@@ -396,7 +397,7 @@ export const App: React.FC = () => {
   handleSelectSessionRef.current = handleSelectSession;
 
   const handleSessionSpawned = useCallback(async (result: SpawnedSessionResult) => {
-    if (result.sessionId) {
+    if (result.sessionId && !(result.codexRuntime === 'shared' && result.hasPrompt)) {
       for (let attempt = 0; attempt < 7; attempt += 1) {
         if (attempt > 0) {
           await new Promise((resolve) => window.setTimeout(resolve, 300));
@@ -828,6 +829,7 @@ export const App: React.FC = () => {
           globalNotificationsPaused={globalPaused}
           onToggleSessionWatch={(id) => void toggleWatch(id)}
           onRefresh={handleManualRefresh}
+          onOpenTask={id => navigate({ name: 'codex-task', id })}
           onOpenSession={handleSelectSession}
           onEditAlias={(session) => openAliasDialog(session)}
           onRequestCloseSession={(session) => openCloseDialog(session)}
@@ -835,6 +837,8 @@ export const App: React.FC = () => {
           onNavigate={goTopLevel}
         />
       )}
+
+      {route.name === 'codex-task' && <CodexTaskScreen key={route.id} id={route.id} back={() => navigate({ name: 'list' })} />}
 
       {route.name === 'session' && (
         <SessionScreen

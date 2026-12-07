@@ -39,6 +39,8 @@ import { registerApiNotFound, registerRemovedApiNamespaces, registerSpaFallback 
 import settingsRoutes from './routes/settings.js';
 import providerRoutes from './modules/providers/provider.routes.js';
 import { createDodoTakeoverRouter, startDodoTranscriptPush } from './routes/dodo-takeover.js';
+import { CodexTasks } from './modules/codex-tasks/index.js';
+import { createCodexTaskRouter } from './routes/codex-tasks.js';
 import { createDodoStatusRouter } from './routes/dodo-status.js';
 import { buildExternalCliRuntimePath } from './modules/providers/services/external-cli-sessions.service.js';
 import { initializeDatabase, sessionsDb } from './modules/database/index.js';
@@ -215,6 +217,9 @@ export function createDodoAppInstance({ serveStaticSpa = true } = {}) {
 
   // Mobile-first DodoMux tmux takeover routes (protected by Passkey session)
   // Status page: machine readings and Claude / Codex usage limits (protected by Passkey session)
+  const codexTasks = new CodexTasks();
+  server.once('close', () => codexTasks.close());
+  app.use('/api/dodo/codex-tasks', authenticateToken, createCodexTaskRouter(codexTasks));
   app.use('/api/dodo/status', authenticateToken, createDodoStatusRouter());
   app.use('/api/dodo', authenticateToken, createDodoTakeoverRouter());
 

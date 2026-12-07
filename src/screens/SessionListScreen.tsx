@@ -1,5 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 
+import type { CodexTask } from '../../shared/codex-tasks';
+import { useCodexResource } from '../hooks/useCodexResource';
 import { AppHeader, BrandMark } from '../components/AppHeader';
 import { BottomNav, type NavTarget } from '../components/BottomNav';
 import { ConnectionPill } from '../components/ConnectionPill';
@@ -44,6 +46,7 @@ type SessionListScreenProps = {
   globalNotificationsPaused?: boolean;
   onToggleSessionWatch?: (sessionId: string) => void;
   onRefresh?: () => Promise<void> | void;
+  onOpenTask: (id: string) => void;
   onOpenSession: (id: string) => void;
   onEditAlias?: (session: DodoSession) => void;
   onRequestCloseSession?: (session: DodoSession) => void;
@@ -290,13 +293,16 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
   globalNotificationsPaused = false,
   onToggleSessionWatch,
   onRefresh,
+  onOpenTask,
   onOpenSession,
   onEditAlias,
   onRequestCloseSession,
   onNewSession,
   onNavigate,
 }) => {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const taskList = useCodexResource<{ tasks: CodexTask[] }>('/api/dodo/codex-tasks', 6000);
+  const tasks = taskList.data?.tasks;
   const [filter, setFilter] = useState<Filter>(() =>
     typeof window !== 'undefined' ? parseInitialFilter(window.location.search) : 'all',
   );
@@ -347,7 +353,7 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
     if (shouldRefresh && onRefresh) {
       setRefreshing(true);
       try {
-        await onRefresh();
+        await Promise.all([onRefresh(), taskList.refresh()]);
       } finally {
         setRefreshing(false);
       }
@@ -356,13 +362,13 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
 
   const counts = useMemo(() => {
     const byStatus: Record<Filter, number> = { all: 0, WAIT: 0, RUN: 0, READY: 0 };
-    for (const session of sessions) {
+    for (const session of [...sessions, ...(tasks ?? []).map(task => ({ provider: 'codex', status: task.status }))]) {
       if (providerFilter !== 'all' && session.provider !== providerFilter) continue;
       byStatus.all += 1;
       if (session.status !== 'ERROR') byStatus[session.status] += 1;
     }
     return byStatus;
-  }, [sessions, providerFilter]);
+  }, [sessions, providerFilter, tasks]);
 
   const visible = useMemo(
     () =>
@@ -373,8 +379,10 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
     [sessions, providerFilter, filter, query],
   );
 
+  const visibleTasks = providerFilter === 'claude' ? [] : (tasks ?? []).filter(task =>
+    (filter === 'all' || task.status === filter) && [task.title, task.cwd].some(s => s.toLowerCase().includes(query.trim().toLowerCase())));
   const emptyText =
-    sessions.length > 0
+    sessions.length > 0 || tasks?.length
       ? t('list.emptyFiltered')
       : tmuxRuntime === 'unavailable'
         ? t('list.emptyNoTmux')
@@ -510,13 +518,29 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
           onInstall={onInstallPwa}
         />
 
-        {visible.length === 0 ? (
+        {taskList.error && providerFilter !== 'claude' && <p role="status" className="px-1 text-sm text-muted">{t('task.offline')}</p>}
+        {visibleTasks.length > 0 && <section className="space-y-3">
+          <h2 className="font-display text-sm font-semibold text-body">{t('task.group')}</h2>
+          <ul className="space-y-3">{visibleTasks.map(task => <li key={task.id}>
+            <button type="button" disabled={!!taskList.error} onClick={() => onOpenTask(task.id)}
+              className={`w-full rounded-2xl bg-surface p-4 text-left disabled:opacity-50 ${task.status === 'WAIT' ? 'border-l-4 border-pending' : ''}`}>
+              <div className="flex items-center gap-3"><ProviderIcon provider="codex" size={18} />
+                <span className="min-w-0 flex-1 truncate font-semibold text-ink">{task.title || t('task.title')}</span>
+                <StatusBadge status={task.status} /></div>
+              <p className="mt-2 truncate text-xs text-muted">{task.cwd}</p>
+              <p className="mt-2 flex justify-between text-xs text-muted"><span>{formatRelativeTime(new Date(task.updatedAt * 1000).toISOString(), locale)}</span>
+                <span className="font-mono">{task.id.slice(-8)}</span></p>
+            </button>
+          </li>)}</ul>
+        </section>}
+        {visible.length === 0 && visibleTasks.length === 0 ? (
           <div className="py-16 text-center">
             <MaterialIcon name="terminal" size={36} className="mb-2 text-muted" />
             <p className="text-sm text-muted">{emptyText}</p>
           </div>
-        ) : (
+        ) : visible.length > 0 && (
           <div className="space-y-3">
+            <h2 className="font-display text-sm font-semibold text-body">{t('task.terminals')}</h2>
             {(onEditAlias || onRequestCloseSession) && (
               <p className="px-1 text-[11px] text-muted">{t('list.swipeHint')}</p>
             )}
