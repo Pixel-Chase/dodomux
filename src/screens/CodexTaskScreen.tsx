@@ -1,22 +1,19 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
-import type {
-  TaskDetail,
-  TaskInterruptRequest,
-  TaskMessage,
-  TaskPage,
-  TaskPrompt,
-} from '../../shared/codex-tasks';
+import { MAX_TASK_REQUEST_BYTES, type TaskInterruptRequest, type TaskDetail, type TaskMessage, type TaskPage, type TaskPrompt, type TaskSkill, type TaskSendRequest } from '../../shared/codex-tasks';
 import { AppHeader, BackButton } from '../components/AppHeader';
 import { ConversationComposer } from '../components/ConversationComposer';
 import { ConversationStatusDot } from '../components/ConversationStatusDot';
 import { ConversationView } from '../components/ConversationView';
+import { MaterialIcon } from '../components/MaterialIcon';
 import { PromptCard, promptButtonTone } from '../components/PromptCard';
 import { ProviderIcon } from '../components/ProviderIcon';
+import { RunningBar } from '../components/RunningBar';
 import { useVisualViewportHeight } from '../hooks/useVisualViewportHeight';
 import { useCodexResource } from '../hooks/useCodexResource';
 import { useI18n } from '../i18n/useI18n';
 import type { MessageKey } from '../i18n/messages/en';
+import type { SendTurnInput } from '../types/dodo';
 import { apiFetch } from '../utils/dodoApi';
 
 const button = 'min-h-10 rounded-xl bg-soft px-4 py-2 text-sm font-semibold text-mint disabled:opacity-50';
@@ -48,7 +45,7 @@ function Decision({
                   type="button"
                   key={o.label}
                   aria-pressed={answers[q.id] === o.label}
-                  className={`min-h-11 w-full rounded-xl px-4 py-2.5 text-left text-sm font-semibold ${answers[q.id] === o.label ? promptButtonTone.primary : promptButtonTone.neutral}`}
+                  className={`min-h-11 w-full rounded-xl px-4 py-2.5 text-left text-sm font-semibold transition-all active:scale-99 disabled:opacity-60 ${answers[q.id] === o.label ? promptButtonTone.primary : promptButtonTone.neutral}`}
                   onClick={() => setAnswers({ ...answers, [q.id]: o.label })}
                 >
                   {o.label}
@@ -62,7 +59,8 @@ function Decision({
                   rows={1}
                   aria-label={q.question}
                   maxLength={8000}
-                  className="min-h-11 w-full resize-y rounded-xl bg-canvas px-3.5 py-3 text-sm text-ink"
+                  placeholder={t('prompt.answerPlaceholder')}
+                  className="min-h-11 w-full resize-none rounded-xl border-0 bg-canvas px-3.5 py-3 text-sm leading-5 text-ink placeholder:text-muted focus:ring-1 focus:ring-mint focus:outline-hidden"
                   value={answers[q.id] ?? ''}
                   onChange={(e) => setAnswers({ ...answers, [q.id]: e.target.value })}
                 />
@@ -70,11 +68,12 @@ function Decision({
             </fieldset>
           ))}
           <button
-            className={button}
+            type="button"
+            className="h-11 w-full rounded-xl bg-mint-strong text-sm font-semibold text-mint-on transition-all hover:bg-mint active:scale-98 disabled:opacity-50"
             disabled={disabled || prompt.questions.some((q) => !answers[q.id]?.trim())}
             onClick={() => onAnswer(answers)}
           >
-            {t('common.send')}
+            {t('prompt.submit')}
           </button>
         </>
       ) : (
@@ -82,15 +81,19 @@ function Decision({
           <pre className="max-h-64 overflow-auto font-mono text-sm wrap-anywhere whitespace-pre-wrap text-ink">
             {prompt.description}
           </pre>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex items-center gap-3 pt-1">
             {prompt.choices.map((choice) => (
               <button
                 key={choice}
-                className={`min-h-11 flex-1 rounded-xl px-4 text-sm font-semibold disabled:opacity-50 ${promptButtonTone[choice === 'accept' ? 'primary' : choice === 'decline' ? 'danger' : 'neutral']}`}
+                type="button"
+                className={`flex h-11 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl px-2 text-sm font-semibold transition-all active:scale-95 disabled:opacity-55 ${promptButtonTone[choice === 'accept' ? 'primary' : choice === 'decline' ? 'danger' : 'neutral']}`}
                 disabled={disabled}
                 onClick={() => onAnswer(choice)}
               >
-                {t(prompt.kind === 'permissions' && choice === 'accept' ? 'task.allowTurn' : `task.${choice}`)}
+                <MaterialIcon name={choice === 'accept' ? 'check' : 'close'} size={18} className="shrink-0" />
+                <span className="truncate">
+                  {t(prompt.kind === 'permissions' && choice === 'accept' ? 'task.allowTurn' : `task.${choice}`)}
+                </span>
               </button>
             ))}
           </div>
@@ -100,48 +103,10 @@ function Decision({
   );
 }
 
-// The parent keys this control by connection and turn, and unmounts it while ineligible.
-function StopTurn({
-  target,
-  onConfirm,
-}: {
-  target: TaskInterruptRequest;
-  onConfirm: (target: TaskInterruptRequest) => void;
-}) {
-  const { t } = useI18n();
-  const [selected, setSelected] = useState<TaskInterruptRequest | null>(null);
-  if (!selected)
-    return (
-      <button
-        type="button"
-        onClick={() => setSelected(target)}
-        className="rounded-full border border-danger/40 bg-danger/10 px-2.5 py-1 text-xs font-semibold text-danger"
-      >
-        {t('convo.stopRun')}
-      </button>
-    );
-  return (
-    <div
-      role="group"
-      aria-label={t('convo.stopConfirm')}
-      className="flex flex-wrap items-center gap-2 rounded-xl bg-surface px-3 py-2 text-xs ring-1 ring-danger/35"
-    >
-      <span>{t('convo.stopConfirm')}</span>
-      <button type="button" className="rounded-lg bg-soft px-2 py-1" onClick={() => setSelected(null)}>
-        {t('common.cancel')}
-      </button>
-      <button
-        type="button"
-        className="rounded-lg bg-danger-strong px-2.5 py-1 font-semibold text-white"
-        onClick={() => {
-          setSelected(null);
-          onConfirm(selected);
-        }}
-      >
-        {t('task.confirmStop')}
-      </button>
-    </div>
-  );
+// Reading the task: a lasting 409 means the thread left the catalog (archived or no longer eligible).
+// Transient conflicts clear on the next poll. Actions map their own errors in actionError.
+function loadError(status: number): MessageKey {
+  return status === 409 ? 'task.gone' : 'task.offline';
 }
 
 function actionError(err: unknown): MessageKey {
@@ -149,6 +114,8 @@ function actionError(err: unknown): MessageKey {
   if (code === 'CODEX_STALE' || status === 409) return 'task.stale';
   if (code === 'CODEX_OFFLINE' || status === 503) return 'task.offline';
   if (status === 413) return 'task.requestTooLarge';
+  if (code === 'SKILL_DIRECTORY_UNAVAILABLE') return 'task.skillDirectory';
+  if (code === 'IMAGE_UPLOAD_FAILED') return 'task.imageUploadFailed';
   if (code === 'UNKNOWN_SKILL') return 'task.unknownSkill';
   if (code === 'TOO_MANY_IMAGES') return 'task.tooManyImages';
   if (code === 'INVALID_IMAGE_PAYLOAD') return 'task.invalidImage';
@@ -160,6 +127,19 @@ export function CodexTaskScreen({ id, back }: { id: string; back: () => void }) 
   const { t } = useI18n();
   const url = '/api/dodo/codex-tasks/' + encodeURIComponent(id);
   const { data, error, refresh } = useCodexResource<TaskDetail>(url, 2300);
+  const attachment = data?.attachment;
+  const [skillReload, setSkillReload] = useState(0);
+  const [catalog, setCatalog] = useState<{ attachment: string; skills: TaskSkill[]; error?: MessageKey }>();
+  const currentCatalog = catalog?.attachment === attachment ? catalog : undefined;
+  useEffect(() => {
+    if (!attachment) return;
+    const controller = new AbortController();
+    setCatalog(undefined);
+    apiFetch<{ skills: TaskSkill[] }>(url + '/skills?' + new URLSearchParams({ attachment }), { signal: controller.signal })
+      .then(({ skills }) => { if (!controller.signal.aborted) setCatalog({ attachment, skills }); })
+      .catch(err => { if (!controller.signal.aborted) setCatalog({ attachment, skills: [], error: actionError(err) }); });
+    return () => controller.abort();
+  }, [url, attachment, data?.task.cwd, skillReload]);
   const [older, setOlder] = useState<(TaskPage & { attachment: string }) | null>(null);
   const draftTarget = useRef<Pick<TaskDetail, 'attachment' | 'activeTurnId' | 'lastStoredTurnId'> | null>(null);
   const [busy, setBusy] = useState(false);
@@ -220,12 +200,23 @@ export function CodexTaskScreen({ id, back }: { id: string; back: () => void }) 
     });
   }
 
-  function sendDraft(text: string) {
+  function sendDraft({ message: text, images, skillIds }: SendTurnInput) {
     return run(async () => {
+      const target = draftTarget.current;
+      const shown = target ?? data;
+      if (!shown) return false;
+      const payload: TaskSendRequest = {
+        text, images, skillIds, attachment: shown.attachment,
+        expectedTurnId: shown.activeTurnId, lastStoredTurnId: shown.lastStoredTurnId,
+      };
+      const body = JSON.stringify(payload);
+      if (new Blob([body]).size > MAX_TASK_REQUEST_BYTES) {
+        setFailure('task.requestTooLarge');
+        return false;
+      }
       // A desktop turn can start and finish entirely between two phone polls.
       const latest = await refresh(true);
       if (!latest) return false;
-      const target = draftTarget.current;
       if (latest.task.id !== id) throw Object.assign(new Error(), { status: 409 });
       if (
         !target ||
@@ -237,20 +228,16 @@ export function CodexTaskScreen({ id, back }: { id: string; back: () => void }) 
         setFailure('task.reviewDraft');
         return false;
       }
-      await apiFetch<void>(url + '/messages', {
-        method: 'POST',
-        body: JSON.stringify({
-          text,
-          attachment: target.attachment,
-          expectedTurnId: target.activeTurnId,
-          lastStoredTurnId: target.lastStoredTurnId,
-        }),
-      });
+      await apiFetch<void>(url + '/messages', { method: 'POST', body });
       return true;
     });
   }
 
   const disabled = busy || error !== null || !data;
+  const stopTarget: TaskInterruptRequest | null =
+    data && error === null && !data.task.unloaded && data.task.id === id && data.activeTurnId && !data.prompts.length
+      ? { attachment: data.attachment, expectedTurnId: data.activeTurnId }
+      : null;
   return (
     <div className="flex h-dvh flex-col bg-canvas" style={height ? { height } : undefined}>
       <AppHeader
@@ -283,7 +270,7 @@ export function CodexTaskScreen({ id, back }: { id: string; back: () => void }) 
         notice={
           error !== null ? (
             <p role="alert" className="text-pending">
-              {t(actionError({ status: error }))}
+              {t(loadError(error))}
               <button className={button} onClick={() => void refresh()}>
                 {t('boot.retry')}
               </button>
@@ -308,31 +295,31 @@ export function CodexTaskScreen({ id, back }: { id: string; back: () => void }) 
               </p>
             ) : (
               data?.task.status === 'RUN' && (
-                <div className="flex flex-wrap items-center justify-between gap-2 px-1.5">
-                  <p className="text-xs font-medium text-success">{t('convo.running')}</p>
-                  {!disabled &&
-                    !data.task.unloaded &&
-                    data.task.id === id &&
-                    data.activeTurnId &&
-                    !data.prompts.length && (
-                      <StopTurn
-                        key={JSON.stringify([id, data.attachment, data.activeTurnId])}
-                        target={{ attachment: data.attachment, expectedTurnId: data.activeTurnId }}
-                        onConfirm={interruptTurn}
-                      />
-                    )}
-                </div>
+                // Keyed by connection and turn: a confirmation stops only the turn it was opened for.
+                <RunningBar
+                  key={JSON.stringify([id, data.attachment, data.activeTurnId])}
+                  busy={busy}
+                  stopOptions={
+                    stopTarget
+                      ? [{ id: 'interrupt', label: t('task.confirmStop'), onSelect: () => interruptTurn(stopTarget) }]
+                      : undefined
+                  }
+                />
               )
+            )}
+            {currentCatalog?.error && (
+              <p role="status" className="flex items-center justify-between gap-2 px-1.5 text-xs text-pending">
+                {t(currentCatalog.error)}
+                <button type="button" className={button} onClick={() => setSkillReload(n => n + 1)}>{t('boot.retry')}</button>
+              </p>
             )}
             <ConversationComposer
               draftKey={'codex/' + id}
               agentLabel="Codex"
               inputLabel={t('convo.placeholder', { agent: 'Codex' })}
-              skills={[]}
-              skillsLoading={false}
+              skills={currentCatalog?.skills ?? []}
+              skillsLoading={!currentCatalog}
               skillMode="structured"
-              skillsEnabled={false}
-              imagesEnabled={false}
               busy={busy}
               maxLength={16000}
               sendDisabled={disabled || (data?.task.status !== 'READY' && !data?.activeTurnId)}
@@ -340,7 +327,7 @@ export function CodexTaskScreen({ id, back }: { id: string; back: () => void }) 
                 if (!present) draftTarget.current = null;
                 else if (data && !error) rememberTarget(data);
               }}
-              onSend={({ message }) => sendDraft(message)}
+              onSend={sendDraft}
             />
           </>
         }

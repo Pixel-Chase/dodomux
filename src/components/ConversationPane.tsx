@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
 
 import { useI18n } from '../i18n/useI18n';
 import type { DodoSession, DodoSkillItem, RawTerminalKey, SendTurnInput, TranscriptTurn } from '../types/dodo';
@@ -8,6 +8,7 @@ import { ConversationComposer } from './ConversationComposer';
 import { MaterialIcon } from './MaterialIcon';
 import { PromptPanel } from './PromptPanel';
 import { ConversationView } from './ConversationView';
+import { RunningBar } from './RunningBar';
 
 type ConversationPaneProps = {
   session: DodoSession;
@@ -47,16 +48,11 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({
   onSwitchToCliTab,
 }) => {
   const { t } = useI18n();
-  const [confirmingStop, setConfirmingStop] = useState(false);
 
   const optionDetails = useMemo(
     () => (session.pendingPrompt ? promptOptionDetails(session.pendingPrompt, messages) : null),
     [session.pendingPrompt, messages],
   );
-
-  useEffect(() => {
-    setConfirmingStop(false);
-  }, [session.id, session.status]);
 
   const agentLabel = t(`agent.${session.provider}`);
   return (
@@ -92,60 +88,17 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({
       footer={
         <>
           {session.status === 'RUN' && lineageSafe && !session.pendingPrompt && (
-            <div className="space-y-1.5 px-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <p className="flex items-center gap-2 text-xs font-medium text-success">
-                  <span className="size-1.5 animate-pulse rounded-full bg-success" aria-hidden="true" />
-                  {t('convo.running')}
-                </p>
-                {onInterruptRun && !confirmingStop && (
-                  <button
-                    type="button"
-                    disabled={busyAction}
-                    onClick={() => setConfirmingStop(true)}
-                    className="rounded-full border border-danger/40 bg-danger/10 px-2.5 py-0.5 text-[11px] font-semibold text-danger transition-colors hover:bg-danger/20 disabled:opacity-50"
-                  >
-                    {t('convo.stopRun')}
-                  </button>
-                )}
-              </div>
-              {onInterruptRun && confirmingStop && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-surface px-3 py-2 text-xs ring-1 ring-danger/35">
-                  <span className="text-body">{t('convo.stopConfirm')}</span>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      disabled={busyAction}
-                      onClick={() => {
-                        setConfirmingStop(false);
-                        void onInterruptRun('Escape');
-                      }}
-                      className="rounded-lg bg-danger-strong px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-danger-strong/85 disabled:opacity-50"
-                    >
-                      {t('convo.stopEsc')}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busyAction}
-                      onClick={() => {
-                        setConfirmingStop(false);
-                        void onInterruptRun('CtrlC');
-                      }}
-                      className="rounded-lg bg-soft px-2.5 py-1 font-mono text-[11px] font-semibold text-danger hover:bg-danger/20 disabled:opacity-50"
-                    >
-                      {t('convo.stopCtrlC')}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmingStop(false)}
-                      className="rounded-lg px-2 py-1 text-[11px] text-muted hover:text-ink"
-                    >
-                      {t('common.cancel')}
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
+            // Keyed by session: a confirmation opened on one pane never stops another.
+            <RunningBar
+              key={session.id}
+              busy={busyAction}
+              stopOptions={
+                onInterruptRun && [
+                  { id: 'Escape', label: t('convo.stopEsc'), onSelect: () => void onInterruptRun('Escape') },
+                  { id: 'CtrlC', label: t('convo.stopCtrlC'), mono: true, onSelect: () => void onInterruptRun('CtrlC') },
+                ]
+              }
+            />
           )}
           {!lineageSafe ? (
             <div

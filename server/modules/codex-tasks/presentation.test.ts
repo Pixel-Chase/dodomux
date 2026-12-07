@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { taskMessage, taskPrompt, taskResponse } from './presentation.js';
+import { skillText } from './skills.js';
 
 test('questions retain their allowed choices and incomplete permission requests stay with the original client', () => {
   const q = taskPrompt('q', 'item/tool/requestUserInput', {
@@ -35,4 +36,17 @@ test('Codex tool results distinguish running, declined, nonzero exits and image 
   });
   assert.equal(image?.imageCount, 1);
   assert.equal(image?.toolResult?.isError, false);
+});
+
+test('skill references keep the draft text, disambiguate steering and hide source links in phone history', () => {
+  const skill = { name: 'plug:review', path: '/private/space and (parens)/SKILL.md' };
+  const link = '[$plug:review](/private/space%20and%20%28parens%29/SKILL.md)';
+  assert.equal(skillText('  plain text  ', [], false), '  plain text  ');
+  assert.equal(skillText('', [skill], false), '$plug:review');
+  assert.equal(skillText('Use $plug:review.', [skill], false), 'Use $plug:review.');
+  const text = skillText('Use $plug:review.', [skill], true);
+  assert.equal(text, 'Use ' + link + '.');
+  assert.equal(taskMessage('turn', {
+    type: 'userMessage', id: 'msg', content: [{ type: 'text', text }, { type: 'skill', ...skill }],
+  })?.content, 'Use $plug:review.');
 });
