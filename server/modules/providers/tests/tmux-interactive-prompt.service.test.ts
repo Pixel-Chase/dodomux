@@ -781,6 +781,182 @@ test('a Claude approval above a session-named input border is still the live dia
   assert.equal(approval?.options.length, 3);
 });
 
+// Screens captured from Claude Code 2.1.337: an AskUserQuestion whose options
+// carry previews (the focused option's preview stands beside the options).
+
+const CLAUDE_PREVIEW_FIRST = `
+────────────────────────────────────────
+ ☐ Scroll
+
+Which history view should we build?
+
+❯ 1. Read-only view               ┌──────────────────────────────────────────┐
+    (Recommended)                 │ +----------------------------------+     │
+  2. tmux copy-mode               │ | $ build --watch                  |     │
+                                  │ | > compiled 42 modules            |     │
+                                  │ +----------------------------------+     │
+                                  │ | HISTORY                          |     │
+                                  │ | [12:01] server started           |     │
+                                  │ | [12:03] tests passed (38/38)     |     │
+                                  └──────────────────────────────────────────┘
+
+                                  Notes: press n to add notes
+
+────────────────────────────────────────
+  Chat about this
+
+Enter to select · ↑/↓ to navigate · n to add notes · Esc to cancel
+`;
+
+// "Chat about this" is focused; the previewed option keeps its ❯.
+const CLAUDE_PREVIEW_CHAT_FOCUSED = `
+────────────────────────────────────────
+ ☐ Scroll
+
+Which history view should we build?
+
+  1. Read-only view               ┌──────────────────────────────────────────┐
+    (Recommended)                 │ enter copy mode, then scroll             │
+❯ 2. tmux copy-mode               │                                          │
+                                  │ tmux copy-mode -e                        │
+                                  │ scroll with mouse or PageUp              │
+                                  │                                          │
+                                  │ bind -T copy-mode-vi q send -X cancel    │
+                                  └──────────────────────────────────────────┘
+
+                                  Notes: press n to add notes
+
+────────────────────────────────────────
+❯ Chat about this
+
+Enter to select · ↑/↓ to navigate · n to add notes · Esc to cancel
+`;
+
+// The same question in a 60-column window: the key hint wraps onto two lines.
+const CLAUDE_PREVIEW_NARROW = `
+────────────────────────────────────────
+ ☐ Scroll
+
+Which history view should we build?
+
+❯ 1. Read-only view              ┌────────────────────────┐
+    (Recommended)                │ +--------------------- │
+  2. tmux copy-mode              │ -------------+         │
+                                 │ | $ build --watch      │
+                                 │              |         │
+                                 │ | > compiled 42        │
+                                 │ modules            |   │
+                                 │ +--------------------- │
+                                 │ -------------+         │
+                                 └────────────────────────┘
+
+                                 Notes: press n to add notes
+
+────────────────────────────────────────
+  Chat about this
+
+Enter to select · ↑/↓ to navigate · n to add notes · Esc to
+cancel
+`;
+
+// The first of two questions, with Chinese labels (two columns per character).
+const CLAUDE_PREVIEW_FORM_CJK = `
+────────────────────────────────────────
+←  ☐ 方案  ☐ 通知  ✔ Submit  →
+
+滚动历史用哪种方案？
+
+❯ 1. 只读历史视图（推荐）         ┌──────────────────────────────────────────┐
+  2. tmux 复制模式                │ +----------------------------------+     │
+                                  │ | $ build --watch                  |     │
+                                  │ | 历史: [12:01] server started     |     │
+                                  └──────────────────────────────────────────┘
+
+                                  Notes: press n to add notes
+
+────────────────────────────────────────
+  Chat about this
+
+Enter to select · ↑/↓ to navigate · n to add notes · Tab to switch questions · Esc to cancel
+`;
+
+test('parses a Claude Code 2.1.337 question whose options carry previews', () => {
+  const first = parseTmuxInteractivePrompt('claude', CLAUDE_PREVIEW_FIRST);
+  assert.equal(first?.kind, 'question');
+  assert.equal(first?.question, 'Which history view should we build?');
+  assert.equal(first?.multiSelect, false);
+  // A wrapped label is one option; previews and "Notes" are not options.
+  assert.deepEqual(first?.options, [{ label: 'Read-only view (Recommended)' }, { label: 'tmux copy-mode' }]);
+  assert.equal(first?.customOptionNumber, null);
+  assert.equal(first?.selectedIndex, 0);
+  assert.equal(first?.questionCount, 1);
+
+  // The cursor and the window width do not change which prompt this is.
+  const chat = parseTmuxInteractivePrompt('claude', CLAUDE_PREVIEW_CHAT_FOCUSED);
+  assert.equal(chat?.id, first?.id);
+  assert.equal(chat?.selectedIndex, 2);
+  const narrow = parseTmuxInteractivePrompt('claude', CLAUDE_PREVIEW_NARROW);
+  assert.equal(narrow?.id, first?.id);
+  assert.equal(narrow?.selectedIndex, 0);
+
+  const form = parseTmuxInteractivePrompt('claude', CLAUDE_PREVIEW_FORM_CJK);
+  assert.equal(form?.question, '滚动历史用哪种方案？');
+  assert.deepEqual(form?.options.map((option) => option.label), ['只读历史视图（推荐）', 'tmux 复制模式']);
+  assert.equal(form?.questionCount, 2);
+});
+
+test('a preview question is answered from wherever its cursor is and offers no typed answer', async () => {
+  const prompt = parseTmuxInteractivePrompt('claude', CLAUDE_PREVIEW_FIRST);
+  assert.ok(prompt);
+
+  const fromFirst = keyRecorder(CLAUDE_PREVIEW_FIRST);
+  await answerTmuxInteractivePrompt(claudeTarget(), prompt.id, [2], fromFirst.run);
+  assert.deepEqual(fromFirst.keys(), ['Down', 'Enter']);
+
+  const fromChat = keyRecorder(CLAUDE_PREVIEW_CHAT_FOCUSED);
+  await answerTmuxInteractivePrompt(claudeTarget(), prompt.id, [1], fromChat.run);
+  assert.deepEqual(fromChat.keys(), ['Up', 'Up', 'Enter']);
+
+  // In a form, Enter answers this question and opens the next (verified live).
+  const form = parseTmuxInteractivePrompt('claude', CLAUDE_PREVIEW_FORM_CJK);
+  assert.ok(form);
+  const inForm = keyRecorder(CLAUDE_PREVIEW_FORM_CJK);
+  await answerTmuxInteractivePrompt(claudeTarget(), form.id, [1], inForm.run);
+  assert.deepEqual(inForm.keys(), ['Enter']);
+
+  // There is no "Type something." row: a third choice is refused before any key.
+  const custom = keyRecorder(CLAUDE_PREVIEW_FIRST);
+  await assert.rejects(
+    answerTmuxInteractivePrompt(claudeTarget(), prompt.id, [3], custom.run),
+    { code: 'TMUX_INTERACTIVE_CHOICE_INVALID' },
+  );
+  assert.deepEqual(custom.keys(), []);
+
+  const cancel = keyRecorder(CLAUDE_PREVIEW_FIRST);
+  await answerTmuxInteractivePrompt(claudeTarget(), prompt.id, [0], cancel.run);
+  assert.deepEqual(cancel.keys(), ['Escape']);
+});
+
+test('a Claude question whose key hint wraps in a narrow window is still the live prompt', () => {
+  const hint = 'Enter to select · Tab/Arrow keys to navigate · Esc to cancel';
+  assert.ok(CLAUDE_FORM_MULTI_CHECKED.includes(hint));
+  const wrapped = CLAUDE_FORM_MULTI_CHECKED.replace(hint, 'Enter to select · Tab/Arrow keys to navigate · Esc to\ncancel');
+  assert.equal(parseTmuxInteractivePrompt('claude', wrapped)?.id, parseTmuxInteractivePrompt('claude', CLAUDE_FORM_MULTI_CHECKED)?.id);
+  assert.ok(parseTmuxInteractivePrompt('claude', wrapped));
+  // Output below the wrapped hint means the menu is gone.
+  assert.equal(parseTmuxInteractivePrompt('claude', `${wrapped}● Done\n`), null);
+});
+
+test('a preview question that no longer ends the screen is not a prompt', () => {
+  assert.equal(parseTmuxInteractivePrompt('claude', `${CLAUDE_PREVIEW_FIRST}● Answered Claude's questions\n`), null);
+  assert.equal(parseTmuxInteractivePrompt('claude', `${CLAUDE_PREVIEW_NARROW}● Answered Claude's questions\n`), null);
+  // Two cursors on options and none on Chat is not a screen Claude Code draws.
+  assert.equal(
+    parseTmuxInteractivePrompt('claude', CLAUDE_PREVIEW_FIRST.replace('  2. tmux copy-mode', '❯ 2. tmux copy-mode')),
+    null,
+  );
+});
+
 // Screens captured from Codex 0.174 (request_user_input, request_user_input_async).
 
 const CODEX_LAST_QUESTION = `
