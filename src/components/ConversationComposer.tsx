@@ -192,7 +192,7 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
       window.requestAnimationFrame(() => {
         const el = textareaRef.current;
         if (el) {
-          el.focus();
+          el.focus({ preventScroll: true });
           el.setSelectionRange(nextCaret, nextCaret);
         }
       });
@@ -200,7 +200,7 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
       setManualSkillSheetOpen(false);
       setManualSkillSearch('');
       window.requestAnimationFrame(() => {
-        textareaRef.current?.focus();
+        textareaRef.current?.focus({ preventScroll: true });
       });
     }
     setDismissedQueryKey(null);

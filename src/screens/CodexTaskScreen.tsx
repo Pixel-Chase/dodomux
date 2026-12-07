@@ -237,7 +237,7 @@ export function CodexTaskScreen({ id, back }: { id: string; back: () => void }) 
       ? { attachment: data.attachment, expectedTurnId: data.activeTurnId }
       : null;
   return (
-    <div className="flex h-[var(--app-visible-height,100dvh)] flex-col bg-canvas">
+    <div className="app-viewport flex flex-col bg-canvas">
       <AppHeader
         left={
           <div className="flex min-w-0 items-center gap-2.5">
