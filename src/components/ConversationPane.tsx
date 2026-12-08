@@ -1,8 +1,9 @@
 import React, { useMemo } from 'react';
 
+import type { ClaudeModelCatalog } from '../../shared/claude-models';
 import { useI18n } from '../i18n/useI18n';
 import type { DodoCommandItem, DodoSession, DodoSkillItem, RawTerminalKey, SendTurnInput, TranscriptTurn } from '../types/dodo';
-import { buildClaudeModelOptions } from '../utils/modelCatalog';
+import { buildClaudeModelOptions, claudeSessionModelId } from '../utils/modelCatalog';
 import { promptOptionDetails } from '../utils/promptOptionDetails';
 
 import { ConversationComposer } from './ConversationComposer';
@@ -21,9 +22,12 @@ type ConversationPaneProps = {
   actionError: string | null;
   skills: DodoSkillItem[];
   skillsLoading: boolean;
+  /** Claude Code's model list from the server; null until loaded or when it could not be read. */
+  claudeModelCatalog: ClaudeModelCatalog | null;
+  claudeModelsLoading: boolean;
   onLoadOlder: () => Promise<void>;
   onSendTurn: (input: SendTurnInput) => Promise<boolean>;
-  onSwitchModel?: (modelId: string) => Promise<void>;
+  onSwitchModel?: (modelId: string, label: string) => Promise<void>;
   customInputActive: boolean;
   onAnswerPrompt: (choices: number[]) => Promise<void>;
   onSubmitCustomAnswer: (message: string) => Promise<void>;
@@ -41,6 +45,8 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({
   actionError,
   skills,
   skillsLoading,
+  claudeModelCatalog,
+  claudeModelsLoading,
   onLoadOlder,
   onSendTurn,
   onSwitchModel,
@@ -73,7 +79,11 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({
         })),
     [skills],
   );
-  const claudeModelOptions = useMemo(() => buildClaudeModelOptions(t), [t]);
+  // Until the list arrives the picker says it is loading; if it cannot be read, the fallback aliases apply.
+  const claudeModelOptions = useMemo(
+    () => (!claudeModelCatalog && claudeModelsLoading ? [] : buildClaudeModelOptions(claudeModelCatalog, t)),
+    [claudeModelCatalog, claudeModelsLoading, t],
+  );
   const modelDisabled =
     session.status !== 'READY'
     || Boolean(session.pendingPrompt)
@@ -158,9 +168,14 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({
               skillsLoading={skillsLoading}
               onSend={onSendTurn}
               modelOptions={claudeModelOptions}
-              selectedModel={session.model ?? 'default'}
+              modelsLoading={!claudeModelCatalog && claudeModelsLoading}
+              selectedModel={claudeSessionModelId(session.model, claudeModelCatalog)}
               modelDisabled={modelDisabled}
-              onSelectModel={onSwitchModel ? (modelId) => onSwitchModel(modelId) : undefined}
+              onSelectModel={
+                onSwitchModel
+                  ? (modelId) => onSwitchModel(modelId, claudeModelOptions.find((option) => option.id === modelId)?.label ?? modelId)
+                  : undefined
+              }
             />
           )}
         </>

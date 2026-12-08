@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 
+import type { ClaudeModelCatalog } from '../../shared/claude-models';
 import { AppHeader, BackButton } from '../components/AppHeader';
 import { ConversationPane } from '../components/ConversationPane';
 import { MaterialIcon } from '../components/MaterialIcon';
@@ -43,7 +44,9 @@ type SessionScreenProps = {
   skills: DodoSkillItem[];
   skillsLoading: boolean;
   onSendTurn: (input: SendTurnInput) => Promise<boolean>;
-  onSwitchModel?: (modelId: string) => Promise<void>;
+  claudeModelCatalog: ClaudeModelCatalog | null;
+  claudeModelsLoading: boolean;
+  onSwitchModel?: (modelId: string, label: string) => Promise<void>;
   customInputActive: boolean;
   onAnswerPrompt: (choices: number[]) => Promise<void>;
   onSubmitCustomAnswer: (message: string) => Promise<void>;
@@ -345,6 +348,8 @@ export const SessionScreen: React.FC<SessionScreenProps> = (props) => {
             skills={props.skills}
             skillsLoading={props.skillsLoading}
             onSendTurn={props.onSendTurn}
+            claudeModelCatalog={props.claudeModelCatalog}
+            claudeModelsLoading={props.claudeModelsLoading}
             onSwitchModel={props.onSwitchModel}
             customInputActive={props.customInputActive}
             onAnswerPrompt={props.onAnswerPrompt}

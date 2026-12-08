@@ -62,6 +62,11 @@ async function fixture(t: test.TestContext, overrides: Partial<Deps> = {}) {
       return { action: 'selected' };
     }) as Deps['answerPrompt'],
     submitCustomResponse: (async (target: { tmux: Pane }) => { calls.sent.push(`${target.tmux.paneId}:custom`); }) as Deps['submitCustomResponse'],
+    // Never start the real Claude Code: without a list, the fallback aliases apply.
+    claudeModels: {
+      get: async () => ({ source: 'fallback', claudeVersion: null, fetchedAt: null, models: [] }),
+      noteObservedModel: () => {},
+    },
     ...overrides,
   };
   const app = express();
@@ -625,4 +630,74 @@ test('Claude model switching validates allowlist, enforces idle verified pane st
 
   const updatedDetail = await request(`/sessions/${idA}/detail?limit=20`);
   assert.equal((updatedDetail.body.session as { model?: string }).model, 'opus');
+});
+
+test('Claude model switching offers exactly the models the installed Claude Code lists', async (t) => {
+  const observed: string[] = [];
+  const transcript = { model: 'claude-fable-5-2', timestamp: '2026-01-01T10:00:00.000Z' };
+  const catalog = {
+    source: 'claude' as const,
+    claudeVersion: '2.1.339',
+    fetchedAt: '2026-12-07T00:00:00.000Z',
+    models: [
+      { value: 'default', resolvedModel: 'claude-opus-5-5', displayName: 'Default (recommended)', description: '', overflow: false },
+      { value: 'fable', resolvedModel: 'claude-fable-5-2', displayName: 'Fable 5.2', description: '', overflow: false },
+      { value: 'claude-opus-4-6', resolvedModel: 'claude-opus-4-6', displayName: 'Opus 4.6', description: '', overflow: true },
+    ],
+  };
+  const { calls, request, base } = await fixture(t, {
+    discover: async () => ({
+      ok: true,
+      sessions: [{ ...discovered(paneA), providerSessionId: 'native-1', binding: 'observed' as const }],
+    }),
+    resolveActivity: (async () => ({
+      status: 'resolved', activity: 'idle', terminalOutcome: null, appSession: { session_id: 'app-sess-1' },
+    })) as never,
+    fetchHistoryPage: (async () => ({
+      messages: [{
+        id: 'm1', sessionId: 'app-sess-1', timestamp: transcript.timestamp, provider: 'claude',
+        kind: 'text', role: 'assistant', content: 'Ready.', model: transcript.model,
+      }],
+      hasMore: false, total: 1, cursorLost: false,
+    })) as never,
+    claudeModels: { get: async () => catalog, noteObservedModel: (model) => { observed.push(model); } },
+  });
+
+  const listed = await fetch(`${base}/claude/models`);
+  assert.equal(listed.status, 200);
+  assert.deepEqual(await listed.json(), catalog);
+
+  // The transcript model is reported as is and handed to the catalog.
+  const detail = await request(`/sessions/${idA}/detail?limit=20`);
+  assert.equal((detail.body.session as { model?: string }).model, 'claude-fable-5-2');
+  assert.deepEqual(observed, ['claude-fable-5-2']);
+
+  // A fallback alias Claude Code no longer lists is refused, and so is a case variant.
+  for (const model of ['opusplan', 'Fable', 'claude-fable-5-2']) {
+    const refused = await request(`/sessions/${idA}/model`, { model, tmux: paneA, generation });
+    assert.equal(refused.status, 400, model);
+    assert.equal(refused.body.code, 'INVALID_MODEL', model);
+  }
+  assert.deepEqual(calls.sent, []);
+
+  const detailModel = async () => ((await request(`/sessions/${idA}/detail?limit=20`)).body.session as { model?: string }).model;
+  const switchTo = async (model: string) => {
+    const switched = await request(`/sessions/${idA}/model`, { model, tmux: paneA, generation });
+    assert.equal(switched.status, 200, model);
+    assert.equal(switched.body.model, model);
+  };
+
+  await switchTo('fable');
+  assert.equal(await detailModel(), 'fable');
+  // A later reply from the model `fable` runs keeps the alias that was chosen.
+  transcript.timestamp = '2099-01-01T00:00:00.000Z';
+  assert.equal(await detailModel(), 'fable');
+
+  transcript.timestamp = '2026-01-01T11:00:00.000Z';
+  await switchTo('claude-opus-4-6');
+  assert.equal(await detailModel(), 'claude-opus-4-6');
+  // A later reply from another model than the switch selected wins.
+  transcript.timestamp = '2099-01-02T00:00:00.000Z';
+  assert.equal(await detailModel(), 'claude-fable-5-2');
+  assert.deepEqual(calls.sent, ['%1:text:/model fable', '%1:text:/model claude-opus-4-6']);
 });

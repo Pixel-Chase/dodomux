@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import type { ClaudeModelCatalog } from '../shared/claude-models';
+
 import { CloseSessionDialog, type CloseSessionMode } from './components/CloseSessionDialog';
 import { PasskeyGate } from './components/PasskeyGate';
 import { SwUpdateBanner } from './components/PwaBanners';
@@ -116,6 +118,8 @@ export const App: React.FC = () => {
   const [actionError, setActionError] = useState<string | null>(null);
   const [sessionSkills, setSessionSkills] = useState<DodoSkillItem[]>([]);
   const [skillsLoading, setSkillsLoading] = useState(false);
+  const [claudeModelCatalog, setClaudeModelCatalog] = useState<ClaudeModelCatalog | null>(null);
+  const [claudeModelsLoading, setClaudeModelsLoading] = useState(false);
 
   const [pushEnabled, setPushEnabled] = useState(false);
   const pushBusyRef = useRef(false);
@@ -301,6 +305,27 @@ export const App: React.FC = () => {
         if (!cancelled) {
           setSkillsLoading(false);
         }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [authStatus?.isAuthenticated, activeSessionId]);
+
+  // Claude Code's model list, read and cached by the server. It belongs to the
+  // machine, not to a pane, so it is kept across sessions; asking again on
+  // each open picks up a list the server has refreshed since.
+  useEffect(() => {
+    if (!authStatus?.isAuthenticated || !activeSessionId) return;
+    let cancelled = false;
+    setClaudeModelsLoading(true);
+    void apiFetch<ClaudeModelCatalog>('/api/dodo/claude/models')
+      .then((catalog) => {
+        if (!cancelled && Array.isArray(catalog?.models)) setClaudeModelCatalog(catalog);
+      })
+      // Keep the list in hand; with none, the picker offers the fallback aliases.
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setClaudeModelsLoading(false);
       });
     return () => {
       cancelled = true;
@@ -517,7 +542,7 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleSwitchClaudeModel = async (modelId: string): Promise<void> => {
+  const handleSwitchClaudeModel = async (modelId: string, label: string): Promise<void> => {
     if (!actionTarget) return;
     setBusyAction(true);
     setActionError(null);
@@ -535,7 +560,7 @@ export const App: React.FC = () => {
       );
       if (activeSessionIdRef.current === actionTarget.id) {
         if (typeof res.cliOutput === 'string') setCliOutput(res.cliOutput);
-        setForegroundPushNotice(tRef.current('convo.model.switched', { model: modelId }));
+        setForegroundPushNotice(tRef.current('convo.model.switched', { model: label }));
         window.setTimeout(() => setForegroundPushNotice(null), 3_000);
       }
       await loadSessionsAndDetail();
@@ -910,6 +935,8 @@ export const App: React.FC = () => {
           actionError={actionError}
           skills={sessionSkills}
           skillsLoading={skillsLoading}
+          claudeModelCatalog={claudeModelCatalog}
+          claudeModelsLoading={claudeModelsLoading}
           onSendTurn={handleSendTurn}
           onSwitchModel={handleSwitchClaudeModel}
           customInputActive={customInputActive}
