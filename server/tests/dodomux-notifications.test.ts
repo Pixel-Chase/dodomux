@@ -133,3 +133,79 @@ test('status alerts are a notification event of their own, on by default', async
   assert.equal(update.preferences.events.actionRequired, true, 'other events keep their value');
   assert.equal(notificationPreferencesDb.getPreferences(ownerId).events.statusAlerts, false);
 });
+
+test('global user locale defaults to English and applies uniformly across all devices and outbox deliveries', async () => {
+  const {
+    completionNotificationOutboxDb,
+    notificationPreferencesDb,
+    pushSubscriptionsDb,
+  } = await import('../modules/database/index.js');
+  const { localizeCompletionPayload, sendTestWebPush } = await import('../modules/notifications/index.js');
+
+  pushSubscriptionsDb.removeAllForUser(ownerId);
+  pushSubscriptionsDb.createPushSubscription(ownerId, 'https://push.example/dev-phone', 'AQ', 'Ag');
+  pushSubscriptionsDb.createPushSubscription(ownerId, 'https://push.example/dev-desktop', 'AQ', 'Ag');
+
+  const sentBodies = async () => {
+    const map = new Map<string, { title: string; body: string }>();
+    const result = await sendTestWebPush(ownerId, {
+      sendNotification: async (sub: { endpoint: string }, rawPayload: string) => {
+        map.set(sub.endpoint, JSON.parse(rawPayload) as { title: string; body: string });
+      },
+    });
+    return { result, map };
+  };
+
+  // Unset user locale defaults to English for every device.
+  assert.equal(userDb.getStoredLocale(ownerId), null);
+  assert.equal(userDb.getLocale(ownerId), 'en');
+  const defaultPush = await sentBodies();
+  assert.deepEqual(defaultPush.result, { subscriptionCount: 2, sent: 2, failed: 0 });
+  assert.equal(defaultPush.map.get('https://push.example/dev-phone')?.body, 'Test notification — Web Push is working on this device.');
+  assert.equal(defaultPush.map.get('https://push.example/dev-desktop')?.body, 'Test notification — Web Push is working on this device.');
+
+  // Switching the global user locale to Chinese updates all subscribed devices uniformly.
+  userDb.updateLocale(ownerId, 'zh');
+  const zhPush = await sentBodies();
+  assert.equal(zhPush.map.get('https://push.example/dev-phone')?.body, '测试通知 — 当前设备的网页推送工作正常。');
+  assert.equal(zhPush.map.get('https://push.example/dev-desktop')?.body, '测试通知 — 当前设备的网页推送工作正常。');
+
+  // Outbox deliveries resolve the owner's global locale at claim/dispatch time.
+  const prefs = notificationPreferencesDb.getPreferences(ownerId);
+  notificationPreferencesDb.updateCompletionPreferencesAndDeliveryState(
+    ownerId,
+    { ...prefs, channels: { ...prefs.channels, webPush: true } },
+    Date.now(),
+    true,
+  );
+  const target = completionNotificationTargetsDb.createTarget('generation:i18n-outbox', 'external_generation', ['alias-i18n']);
+  ensureAutoWatched(target, 'alias-i18n', ownerId, true);
+  completionNotificationTargetsDb.observeGeneration(target.id, 'cursor-1', 'running');
+  const decision = completionNotificationOutboxDb.recordTerminalDecision({
+    generationTargetId: target.id,
+    evidenceCursor: 'cursor-2',
+    eventCode: 'reply_ready',
+    targetAliasSnapshot: 'alias-i18n',
+    payload: completionPayload({ tmuxName: 'api', tmux: paneTmux, kind: 'claude' } as never),
+    now: Date.now(),
+  });
+  assert.equal(decision.status, 'decided');
+
+  const claimed = completionNotificationOutboxDb.claimDue(Date.now() + 1_000, 10);
+  assert.equal(claimed.length, 2);
+  for (const delivery of claimed) {
+    assert.equal(delivery.locale, 'zh');
+    const rendered = localizeCompletionPayload(delivery.payload, delivery.locale);
+    assert.equal(rendered.body, 'Claude：回复已就绪');
+    assert.equal('template' in rendered, false);
+  }
+
+  // Legacy outbox rows stored without a template keep their pre-rendered body untouched.
+  const legacyRendered = localizeCompletionPayload({
+    title: 'legacy-pane',
+    body: 'Claude: Reply ready',
+    tag: 'completion:legacy',
+    navigation: { href: '/session/legacy', title: 'legacy-pane' },
+  }, 'zh');
+  assert.equal(legacyRendered.body, 'Claude: Reply ready');
+});

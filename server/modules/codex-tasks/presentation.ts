@@ -6,6 +6,7 @@ import type {
   TaskQuestion,
 } from '../../../shared/codex-tasks.js';
 
+import { extractCodexToolImageRefs, extractCodexUserImageRefs } from './images.js';
 import { skillMention, SKILL_REFERENCE } from './skills.js';
 
 type Fields = Record<string, unknown>;
@@ -25,6 +26,8 @@ export function taskSummary(raw: Fields): CodexTask | null {
   )
     return null;
   const flags = array(status.activeFlags);
+  const model = string(raw.model).trim();
+  const reasoningEffort = string(raw.reasoningEffort).trim();
   return {
     id: string(raw.id),
     title: (string(raw.name) || string(raw.preview)).slice(0, 180),
@@ -32,6 +35,8 @@ export function taskSummary(raw: Fields): CodexTask | null {
     projectId: string(raw.projectId) || undefined,
     unloaded: status.type === 'notLoaded',
     updatedAt: Number(raw.updatedAt) || 0,
+    ...(model ? { model } : {}),
+    ...(reasoningEffort ? { reasoningEffort } : {}),
     status:
       status.type === 'active' ? (flags.length ? 'WAIT' : 'RUN') : status.type === 'systemError' ? 'ERROR' : 'READY',
   };
@@ -59,6 +64,8 @@ export function taskMessage(turnId: string, item: Fields): TaskMessage | null {
         if (!text.match(SKILL_REFERENCE)?.includes(token)) text = [text, token].filter(Boolean).join('\n');
       }
       base.imageCount = parts.filter((p) => p.type === 'image' || p.type === 'localImage').length;
+      const userImages = extractCodexUserImageRefs(item);
+      if (userImages.length > 0) base.userImages = userImages;
       break;
     }
     case 'reasoning':
@@ -76,6 +83,43 @@ export function taskMessage(turnId: string, item: Fields): TaskMessage | null {
     case 'plan':
       text = string(item.text);
       break;
+    case 'imageView': {
+      const viewPath = string(item.path);
+      base.role = 'tool';
+      base.kind = 'tool';
+      base.toolName = 'view_image';
+      base.toolSummary = clip(viewPath || 'view_image');
+      base.toolResult = { content: clip(viewPath), isError: false, truncated: viewPath.length > 12_000 };
+      const toolImages = extractCodexToolImageRefs(item);
+      if (toolImages.length > 0) {
+        base.imageCount = toolImages.length;
+        base.toolId = base.id;
+        base.toolImages = toolImages;
+      }
+      return base;
+    }
+    case 'imageGeneration': {
+      base.role = 'tool';
+      base.kind = 'tool';
+      base.toolName = 'image_generation';
+      base.toolSummary = clip(string(item.revisedPrompt) || string(item.savedPath) || 'image_generation');
+      const status = string(item.status);
+      if (status && !['completed', 'failed', 'declined'].includes(status)) return base;
+      const failureMsg = string(fields(item.failure).message);
+      const outText = failureMsg || string(item.revisedPrompt) || string(item.savedPath);
+      const toolImages = extractCodexToolImageRefs(item);
+      if (toolImages.length > 0) {
+        base.imageCount = toolImages.length;
+        base.toolId = base.id;
+        base.toolImages = toolImages;
+      }
+      base.toolResult = {
+        content: clip(outText),
+        isError: Boolean(item.failure) || (Boolean(status) && status !== 'completed'),
+        truncated: outText.length > 12_000,
+      };
+      return base;
+    }
     case 'commandExecution':
     case 'fileChange':
     case 'mcpToolCall': {
@@ -92,6 +136,11 @@ export function taskMessage(turnId: string, item: Fields): TaskMessage | null {
       if (!['completed', 'failed', 'declined'].includes(string(item.status))) return base;
       const result = fields(item.result);
       base.imageCount = array(result.content).map(fields).filter(part => part.type === 'image').length;
+      const toolImages = extractCodexToolImageRefs(item);
+      if (toolImages.length > 0) {
+        base.toolId = base.id;
+        base.toolImages = toolImages;
+      }
       text = string(item.aggregatedOutput) || string(fields(item.error).message);
       base.toolResult = {
         content: clip(text),

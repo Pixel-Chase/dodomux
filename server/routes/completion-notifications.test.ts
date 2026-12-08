@@ -574,3 +574,30 @@ test('push subscribe records consent while register does not; validation, owner 
   assert.equal(removed.status, 200);
   assert.equal(removed.body.device.registered, false);
 });
+
+test('global user locale defaults to English, persists updates, validates input, and stays isolated per user', async () => {
+  const initial = await request('/locale', 'GET');
+  assert.equal(initial.status, 200);
+  assert.deepEqual(initial.body, { locale: 'en', configured: false });
+
+  const invalid = await request('/locale', 'PUT', { locale: 'fr' });
+  assert.equal(invalid.status, 400);
+  assert.equal(invalid.body.code, 'INVALID_LOCALE');
+
+  const updated = await request('/locale', 'PUT', { locale: 'zh' });
+  assert.equal(updated.status, 200);
+  assert.deepEqual(updated.body, { success: true, locale: 'zh' });
+
+  const persisted = await request('/locale', 'GET');
+  assert.equal(persisted.status, 200);
+  assert.deepEqual(persisted.body, { locale: 'zh', configured: true });
+
+  // Another user still sees the default English locale.
+  const otherInitial = await request('/locale', 'GET', undefined, `Bearer ${otherToken}`);
+  assert.equal(otherInitial.status, 200);
+  assert.deepEqual(otherInitial.body, { locale: 'en', configured: false });
+
+  const switchedBack = await request('/locale', 'PUT', { locale: 'en' });
+  assert.equal(switchedBack.status, 200);
+  assert.deepEqual(switchedBack.body, { success: true, locale: 'en' });
+});

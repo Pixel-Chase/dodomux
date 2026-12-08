@@ -23,6 +23,7 @@ const fixtures: readonly MigrationFixture[] = [
         'git_name',
         'has_completed_onboarding',
         'id',
+        'locale',
         'password_hash',
         'username',
       ]);

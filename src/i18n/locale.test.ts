@@ -1,24 +1,21 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { formatMessage, resolveLocale } from './locale';
+import { DEFAULT_LOCALE, LOCALES, formatMessage, resolveLocale } from './locale';
 import { en } from './messages/en';
 import { zh } from './messages/zh';
 
-test('a saved choice wins over the browser language', () => {
-  assert.equal(resolveLocale('en', ['zh-CN']), 'en');
-  assert.equal(resolveLocale('zh', ['en-US']), 'zh');
+test('English is the default locale and appears first in LOCALES', () => {
+  assert.equal(DEFAULT_LOCALE, 'en');
+  assert.deepEqual(LOCALES, ['en', 'zh']);
 });
 
-test('an unsupported or missing saved value falls back to the browser language', () => {
-  assert.equal(resolveLocale('fr', ['zh-TW', 'en']), 'zh');
-  assert.equal(resolveLocale(null, ['de', 'en-GB']), 'en');
-  assert.equal(resolveLocale(undefined, ['ZH-hans-CN']), 'zh');
-});
-
-test('with nothing usable the language is English', () => {
-  assert.equal(resolveLocale(null, []), 'en');
-  assert.equal(resolveLocale(null, ['ja-JP', 'ko']), 'en');
+test('a saved valid choice is preserved, and missing or unsupported values default to English', () => {
+  assert.equal(resolveLocale('en'), 'en');
+  assert.equal(resolveLocale('zh'), 'zh');
+  assert.equal(resolveLocale('fr'), 'en');
+  assert.equal(resolveLocale(null), 'en');
+  assert.equal(resolveLocale(undefined), 'en');
 });
 
 test('placeholders are filled and unknown ones stay visible', () => {

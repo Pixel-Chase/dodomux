@@ -1,6 +1,12 @@
 import { userDb } from '@/modules/database/index.js';
 import { serverStatusService } from '@/modules/status/index.js';
 
+import { formatDuration } from '../../../../shared/i18n/duration.js';
+import {
+  renderStatusAlertMessage,
+  type StatusAlertDescriptor,
+  type StatusAlertWindowDescriptor,
+} from '../../../../shared/i18n/push-messages.js';
 import {
   collectStatusAlerts,
   type QuotaProvider,
@@ -26,6 +32,9 @@ import { notifyStatusAlert } from './notification-orchestrator.service.js';
 export type StatusPush = {
   provider: QuotaProvider | 'system';
   key: string;
+  /** Structured alert payload localized per subscribed device at delivery time. */
+  alert: StatusAlertDescriptor;
+  /** English fallback text for logs and legacy consumers. */
   message: string;
   /** Distinguishes two pushes about the same subject (e.g. its exhaustion and its reset). */
   occurrence: string;
@@ -35,43 +44,41 @@ type Tracked =
   | { kind: 'quota'; provider: QuotaProvider; window: QuotaWindow }
   | { kind: 'resource' };
 
-const PROVIDER_NAMES: Record<QuotaProvider, string> = { claude: 'Claude', codex: 'Codex' };
-
-function windowName(window: QuotaWindow): string {
-  if (window.id === 'spend_limit') return window.period ? `${window.period} spend` : 'spend';
-  const minutes = window.windowMinutes;
-  if (minutes === 7 * 24 * 60) return 'weekly';
-  if (minutes != null && minutes % (24 * 60) === 0) return `${minutes / (24 * 60)}-day`;
-  if (minutes != null && minutes % 60 === 0) return `${minutes / 60}-hour`;
-  return minutes != null ? `${minutes}-minute` : '';
-}
-
-/** "5d 8h", "1h 48m", "12m": push text is English, like the server's other notifications. */
+/** "5d 8h", "1h 48m", "12m": English short duration kept for existing callers/tests. */
 export function formatDurationShort(ms: number): string {
-  const minutes = Math.max(1, Math.round(ms / 60_000));
-  const days = Math.floor(minutes / (24 * 60));
-  const hours = Math.floor((minutes % (24 * 60)) / 60);
-  const rest = minutes % 60;
-  if (days > 0) return hours > 0 ? `${days}d ${hours}h` : `${days}d`;
-  if (hours > 0) return rest > 0 ? `${hours}h ${rest}m` : `${hours}h`;
-  return `${rest}m`;
+  return formatDuration(ms, 'en');
 }
 
-function quotaSubject(provider: QuotaProvider, window: QuotaWindow): string {
-  return [PROVIDER_NAMES[provider], windowName(window), 'usage limit'].filter(Boolean).join(' ');
+function windowDescriptor(window: QuotaWindow): StatusAlertWindowDescriptor {
+  return {
+    id: window.id,
+    windowMinutes: window.windowMinutes,
+    ...(window.period ? { period: window.period } : {}),
+  };
 }
 
-function startedMessage(alert: StatusAlert, now: number): string {
+function startedAlert(alert: StatusAlert, now: number): StatusAlertDescriptor {
   switch (alert.kind) {
     case 'quota': {
       const { resetsAt } = alert.window;
-      const reset = resetsAt != null && resetsAt > now ? ` · resets in ${formatDurationShort(resetsAt - now)}` : '';
-      return `${quotaSubject(alert.provider, alert.window)} reached${reset}`;
+      return {
+        kind: 'quota_reached',
+        provider: alert.provider,
+        window: windowDescriptor(alert.window),
+        resetsInMs: resetsAt != null && resetsAt > now ? resetsAt - now : null,
+      };
     }
     case 'disk':
-      return `${alert.disk.id === 'home' ? 'Home' : 'System'} disk is ${Math.round(alert.disk.usedPercent)}% full — agents may fail to write files`;
+      return {
+        kind: 'disk_critical',
+        diskId: alert.disk.id,
+        usedPercent: alert.disk.usedPercent,
+      };
     case 'memory':
-      return `Memory is ${Math.round(alert.usedPercent)}% used — agents may be stopped`;
+      return {
+        kind: 'memory_critical',
+        usedPercent: alert.usedPercent,
+      };
   }
 }
 
@@ -98,10 +105,16 @@ export function createStatusAlertMonitor(deps: {
           if (resetsAt != null && resetsAt <= at) {
             active.delete(key);
             if (primed) {
+              const descriptor: StatusAlertDescriptor = {
+                kind: 'quota_reset',
+                provider: tracked.provider,
+                window: windowDescriptor(tracked.window),
+              };
               deps.push({
                 provider: tracked.provider,
                 key,
-                message: `${quotaSubject(tracked.provider, tracked.window)} has reset — agents can continue`,
+                alert: descriptor,
+                message: renderStatusAlertMessage(descriptor, 'en'),
                 occurrence: `reset:${resetsAt}`,
               });
             }
@@ -123,10 +136,12 @@ export function createStatusAlertMonitor(deps: {
           active.set(alert.key, { kind: 'resource' });
         }
         if (primed) {
+          const descriptor = startedAlert(alert, at);
           deps.push({
             provider: alert.kind === 'quota' ? alert.provider : 'system',
             key: alert.key,
-            message: startedMessage(alert, at),
+            alert: descriptor,
+            message: renderStatusAlertMessage(descriptor, 'en'),
             occurrence: alert.kind === 'quota' ? `reached:${alert.window.resetsAt ?? 'unknown'}` : `crossing:${(crossings += 1)}`,
           });
         }

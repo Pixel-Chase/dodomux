@@ -18,6 +18,7 @@ import { ProviderIcon } from '../components/ProviderIcon';
 import { TabScreen } from '../components/TabScreen';
 import { useServerStatus } from '../hooks/useServerStatus';
 import { useI18n } from '../i18n/useI18n';
+import { resolveApiError } from '../utils/apiError';
 import { apiFetch } from '../utils/dodoApi';
 import { formatRelativeTime } from '../utils/relativeTime';
 import {
@@ -398,7 +399,7 @@ export const StatusScreen: React.FC<StatusScreenProps> = ({ onNavigate }) => {
       replaceClaudeQuota(res.claude);
       setConsentOpen(false);
     } catch (err) {
-      setConsentError(err instanceof Error ? err.message : t('status.consent.error'));
+      setConsentError(resolveApiError(err, t, 'status.consent.error'));
     } finally {
       setConsentBusy(false);
     }

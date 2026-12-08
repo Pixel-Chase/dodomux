@@ -139,7 +139,35 @@ export type DodoTakeoverSession = {
   updatedAt: string;
   latestSeq: number;
   summary: string;
+  model?: string | null;
 };
+
+const CLAUDE_ALLOWED_MODELS = new Set(['default', 'sonnet', 'opus', 'haiku', 'opusplan']);
+
+function extractLatestClaudeModel(
+  messages: readonly {
+    timestamp?: string;
+    model?: string;
+    isLocalCommand?: boolean;
+    commandName?: string;
+    commandArgs?: string;
+  }[],
+): { model: string; timestampMs: number } | null {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const msg = messages[i];
+    if (!msg) continue;
+    const parsedTime = Date.parse(msg.timestamp ?? '');
+    const timestampMs = Number.isFinite(parsedTime) ? parsedTime : 0;
+    if (msg.isLocalCommand && msg.commandName === '/model' && typeof msg.commandArgs === 'string') {
+      const arg = msg.commandArgs.trim();
+      if (arg) return { model: arg, timestampMs };
+    }
+    if (typeof msg.model === 'string' && msg.model.trim() && !msg.model.trim().startsWith('<')) {
+      return { model: msg.model.trim(), timestampMs };
+    }
+  }
+  return null;
+}
 
 type HttpError = Error & { statusCode?: number; code?: string };
 
@@ -483,7 +511,7 @@ async function scanHostSessions(deps: DodoTakeoverDeps, onlyId?: string): Promis
       windowSize,
       updatedAt: new Date().toISOString(),
       latestSeq: 0,
-      summary: pendingPrompt ? pendingPrompt.title : summarizeScreenTail(rawScreen) || 'Active tmux pane',
+      summary: pendingPrompt ? pendingPrompt.title : summarizeScreenTail(rawScreen),
     };
 
     byId.set(id, { summary, rawScreen, appSessionId });
@@ -506,6 +534,10 @@ function discoveryUnavailableError(): HttpError {
 export function createDodoTakeoverRouter(overrides: Partial<DodoTakeoverDeps> = {}): express.Router {
   const deps: DodoTakeoverDeps = { ...defaultDeps, ...overrides };
   const router = express.Router();
+  const switchedModels = new Map<string, { model: string; atMs: number }>();
+
+  const generationModelKey = (id: string, generation: DodoProcessGeneration): string =>
+    `${id}:${generation.pid}:${generation.startedAtMs}`;
 
   const requireHostTmux = async (): Promise<void> => {
     if (!(await deps.isHostTmuxAvailable())) throw tmuxUnavailableError();
@@ -560,7 +592,7 @@ export function createDodoTakeoverRouter(overrides: Partial<DodoTakeoverDeps> = 
       });
     } catch (error) {
       console.error('Failed to list DodoMux sessions:', error);
-      res.status(500).json({ error: 'Failed to read tmux sessions.' });
+      res.status(500).json({ error: 'Failed to read tmux sessions.', code: 'TMUX_READ_FAILED' });
     }
   });
 
@@ -573,21 +605,33 @@ export function createDodoTakeoverRouter(overrides: Partial<DodoTakeoverDeps> = 
       if (!hostResult.ok) throw discoveryUnavailableError();
       const item = hostResult.byId.get(req.params.id);
       if (!item) {
-        return res.status(404).json({ error: 'tmux pane session not found.' });
+        return res.status(404).json({ error: 'tmux pane session not found.', code: 'SESSION_NOT_FOUND' });
       }
 
       let page: TranscriptPage = { messages: [], hasMore: false, total: 0, cursorLost: false };
+      let detectedModel: { model: string; timestampMs: number } | null = null;
       if (item.summary.transcript === 'verified' && item.appSessionId) {
         try {
           const history = await deps.fetchHistoryPage(item.appSessionId, { limit, before });
+          if (!before) {
+            detectedModel = extractLatestClaudeModel(history.messages);
+          }
           page = { ...history, messages: toMobileTurns(history.messages) };
         } catch {
           // Unreadable transcript -> the UI falls back to CLI output.
         }
       }
 
+      const cachedSwitch = switchedModels.get(generationModelKey(req.params.id, item.summary.generation));
+      const activeModel =
+        cachedSwitch && (!detectedModel || cachedSwitch.atMs >= detectedModel.timestampMs)
+          ? cachedSwitch.model
+          : (detectedModel?.model ?? null);
+      const sessionWithModel: DodoTakeoverSession =
+        activeModel !== null ? { ...item.summary, model: activeModel } : item.summary;
+
       res.json({
-        session: item.summary,
+        session: sessionWithModel,
         ...page,
         // The live screen only belongs to the newest page.
         cliOutput: before ? undefined : item.rawScreen,
@@ -651,7 +695,7 @@ export function createDodoTakeoverRouter(overrides: Partial<DodoTakeoverDeps> = 
       if (!hostResult.ok) throw discoveryUnavailableError();
       const item = hostResult.byId.get(req.params.id);
       if (!item) {
-        return res.status(404).json({ error: 'tmux pane session not found.' });
+        return res.status(404).json({ error: 'tmux pane session not found.', code: 'SESSION_NOT_FOUND' });
       }
       // The catalog feeds the conversation composer, which only Claude panes have.
       const skills: DodoSkillItem[] = item.summary.provider === 'claude'
@@ -707,7 +751,7 @@ export function createDodoTakeoverRouter(overrides: Partial<DodoTakeoverDeps> = 
       const text = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
       const validatedImages = validateIncomingImages(req.body?.images);
       if (!text && validatedImages.length === 0) {
-        return res.status(400).json({ error: 'Instruction message cannot be empty.' });
+        return res.status(400).json({ error: 'Instruction message cannot be empty.', code: 'EMPTY_MESSAGE' });
       }
       const verifiedTarget = await verifyConversation(req);
       if (validatedImages.length > 0) {
@@ -727,13 +771,55 @@ export function createDodoTakeoverRouter(overrides: Partial<DodoTakeoverDeps> = 
     }
   });
 
+  // Switch the active Claude Code session's model via a strict allowlisted
+  // `/model <alias>` slash command when the verified pane is idle.
+  router.post('/sessions/:id/model', async (req, res) => {
+    try {
+      const rawModel = typeof req.body?.model === 'string' ? req.body.model.trim().toLowerCase() : '';
+      if (!CLAUDE_ALLOWED_MODELS.has(rawModel)) {
+        return res.status(400).json({ error: 'Unsupported Claude model alias.', code: 'INVALID_MODEL' });
+      }
+      const verifiedTarget = await verifyConversation(req);
+      const hostResult = await scanHostSessions(deps, req.params.id);
+      if (!hostResult.ok) throw discoveryUnavailableError();
+      const item = hostResult.byId.get(req.params.id);
+      if (!item) {
+        return res.status(404).json({ error: 'tmux pane session not found.', code: 'SESSION_NOT_FOUND' });
+      }
+      if (item.summary.status !== 'READY' || item.summary.pendingPrompt || item.summary.attention) {
+        return res.status(409).json({
+          error: 'Model can only be changed while the session is idle.',
+          code: 'MODEL_SWITCH_BUSY',
+        });
+      }
+      await deps.sendText(verifiedTarget, `/model ${rawModel}`);
+      const key = generationModelKey(req.params.id, verifiedTarget.process);
+      switchedModels.set(key, { model: rawModel, atMs: Date.now() });
+      if (switchedModels.size > 64) {
+        const oldestKey = switchedModels.keys().next().value;
+        if (oldestKey) switchedModels.delete(oldestKey);
+      }
+      const freshScreen = await deps.capturePane(verifiedTarget);
+      broadcastDodoEvent(req.app.locals.wss, {
+        event: 'session_updated',
+        sessionId: req.params.id,
+      });
+      res.json({ ok: true, model: rawModel, cliOutput: freshScreen });
+    } catch (error) {
+      sendError(res, error, 'MODEL_SWITCH_REJECTED', 'Could not switch Claude model.');
+    }
+  });
+
   // Answer the menu currently on screen: approvals, plan confirmations and questions.
   router.post('/sessions/:id/prompt', async (req, res) => {
     try {
       const promptId = typeof req.body?.promptId === 'string' ? req.body.promptId : '';
       const choices = parseChoices(req.body?.choices);
       if (!promptId || !choices) {
-        return res.status(400).json({ error: 'promptId and choices (option numbers, 0 = cancel) are required.' });
+        return res.status(400).json({
+          error: 'promptId and choices (option numbers, 0 = cancel) are required.',
+          code: 'INVALID_PROMPT_INPUT',
+        });
       }
       const verifiedTarget = await verifyConversation(req);
       const result = await deps.answerPrompt(verifiedTarget, promptId, choices);
@@ -751,7 +837,7 @@ export function createDodoTakeoverRouter(overrides: Partial<DodoTakeoverDeps> = 
       const promptId = typeof req.body?.promptId === 'string' ? req.body.promptId : '';
       const message = typeof req.body?.message === 'string' ? req.body.message : '';
       if (!promptId || !message.trim()) {
-        return res.status(400).json({ error: 'promptId and message are required.' });
+        return res.status(400).json({ error: 'promptId and message are required.', code: 'INVALID_PROMPT_INPUT' });
       }
       const verifiedTarget = await verifyConversation(req);
       await deps.submitCustomResponse(verifiedTarget, promptId, message);

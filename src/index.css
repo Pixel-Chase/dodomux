@@ -177,6 +177,67 @@ html:has([data-bottom-surface="nav"]) {
   scrollbar-width: none;
 }
 
+/* GPU-composited audio-wave indicator and aurora text shimmer for RunningBar.
+   Colors stay strictly in the emerald-mint-cyan signal band so they never
+   collide with pending (amber) or danger (rose). */
+@keyframes dodo-eq-wave {
+  0%,
+  100% {
+    transform: scaleY(0.32);
+    opacity: 0.65;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes dodo-aurora-shift {
+  0%,
+  100% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+}
+
+.dodo-eq-bar {
+  transform-origin: center;
+  will-change: transform, opacity;
+  background-image: linear-gradient(180deg, var(--color-cyan-signal), var(--color-mint), var(--color-success));
+  animation: dodo-eq-wave 1.05s ease-in-out infinite;
+}
+
+.dodo-running-shimmer {
+  background-image: linear-gradient(
+    90deg,
+    var(--color-success) 0%,
+    var(--color-mint) 38%,
+    var(--color-cyan-signal) 68%,
+    var(--color-success) 100%
+  );
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: dodo-aurora-shift 3.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dodo-eq-bar {
+    animation: none;
+    transform: scaleY(0.75);
+    opacity: 0.9;
+  }
+
+  .dodo-running-shimmer {
+    animation: none;
+    background-image: none;
+    color: var(--color-mint);
+  }
+}
+
 /* Material Symbols (subset font from src/assets/fonts). Hidden until loaded so
    the icon name is never shown as text. */
 .material-symbols-outlined {

@@ -83,6 +83,32 @@ export type DodoSkillItem = {
   trigger: SkillTrigger;
 };
 
+export type DodoCommandItem = {
+  id: string;
+  name: string;
+  description: string;
+  /** Extra search terms (e.g. "new" for Codex `/clear`). */
+  keywords?: readonly string[];
+  /** True when the command may carry trailing free-form instructions (e.g. `/review`, `/compact`). */
+  acceptsArgs?: boolean;
+};
+
+export type ComposerReasoningEffortOption = {
+  value: string;
+  label: string;
+  description?: string;
+};
+
+export type ComposerModelOption = {
+  id: string;
+  label: string;
+  shortLabel?: string;
+  description?: string;
+  isDefault?: boolean;
+  defaultEffort?: string;
+  efforts?: readonly ComposerReasoningEffortOption[];
+};
+
 export type SendImagePayload = {
   mediaType: string;
   data: string;
@@ -92,6 +118,8 @@ export type SendTurnInput = {
   message: string;
   images?: SendImagePayload[];
   skillIds?: string[];
+  model?: string;
+  effort?: string;
 };
 
 export type SessionDetailResponse = {
@@ -130,6 +158,7 @@ export type DodoSession = {
   updatedAt: string;
   latestSeq: number;
   summary: string;
+  model?: string | null;
 };
 
 export type AuthStatusResponse = {
@@ -141,6 +170,8 @@ export type AuthStatusResponse = {
   deviceCount: number;
   isAuthenticated: boolean;
   user: { id: number; username: string } | null;
+  locale?: 'en' | 'zh' | null;
+  localeConfigured?: boolean;
 };
 
 export type PasskeyDeviceItem = {

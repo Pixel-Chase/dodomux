@@ -1,4 +1,4 @@
-import type { DodoSkillItem, SkillTrigger } from '../types/dodo';
+import type { DodoCommandItem, DodoSkillItem, SkillTrigger } from '../types/dodo';
 
 export const COMPOSER_MIN_HEIGHT_PX = 36;
 export const COMPOSER_COLLAPSED_MAX_HEIGHT_PX = 156;
@@ -63,7 +63,14 @@ const SKILL_FRAGMENT_RE = /^[a-zA-Z0-9_.:-]{0,64}$/;
  * Only triggers at the start of the text or after whitespace so file paths
  * (`src/App.tsx`) and URLs (`https://example.com/foo`) never open the menu.
  */
-export function detectSkillQuery(text: string, cursorIndex: number, trigger: SkillTrigger = '/'): ActiveSkillQuery | null {
+export function detectSkillQuery(
+  text: string,
+  cursorIndex: number,
+  trigger: SkillTrigger | readonly SkillTrigger[] = '/',
+): ActiveSkillQuery | null {
+  const allowedTriggers: readonly SkillTrigger[] = Array.isArray(trigger)
+    ? trigger
+    : [trigger as SkillTrigger];
   const caret = Math.max(0, Math.min(cursorIndex, text.length));
   const before = text.slice(0, caret);
 
@@ -74,8 +81,8 @@ export function detectSkillQuery(text: string, cursorIndex: number, trigger: Ski
 
   const token = before.slice(tokenStart);
   if (!token) return null;
-  const first = token[0];
-  if (first !== trigger) return null;
+  const first = token[0] as SkillTrigger;
+  if (!allowedTriggers.includes(first)) return null;
 
   const query = token.slice(1);
   if (!SKILL_FRAGMENT_RE.test(query)) return null;
@@ -135,6 +142,52 @@ export function filterSkills(
     if (aStarts !== bStarts) return aStarts - bStarts;
     return a.name.localeCompare(b.name);
   });
+}
+
+/** Filters built-in slash commands by name, keywords, and description. */
+export function filterCommands(
+  commands: readonly DodoCommandItem[],
+  query: string,
+): DodoCommandItem[] {
+  const needle = query.trim().toLowerCase();
+  const candidates = commands.filter((item) => {
+    if (!needle) return true;
+    return (
+      item.name.toLowerCase().includes(needle)
+      || item.description.toLowerCase().includes(needle)
+      || (item.keywords?.some((kw) => kw.toLowerCase().includes(needle)) ?? false)
+    );
+  });
+
+  if (!needle) return [...candidates];
+
+  return [...candidates].sort((a, b) => {
+    const aStarts = a.name.toLowerCase().startsWith(needle) ? 0 : 1;
+    const bStarts = b.name.toLowerCase().startsWith(needle) ? 0 : 1;
+    if (aStarts !== bStarts) return aStarts - bStarts;
+    return a.name.localeCompare(b.name);
+  });
+}
+
+/**
+ * Recognizes when a plain-text draft starts with `/<builtinCommand>` so a
+ * manually typed `/clear`, `/compact` or `/review` in Codex routes to its
+ * dedicated command handler instead of being sent as chat text to the model.
+ */
+export function matchTypedBuiltinCommand(
+  draft: string,
+  commands: readonly DodoCommandItem[],
+): { command: DodoCommandItem; args: string } | null {
+  const trimmed = draft.trim();
+  if (!trimmed.startsWith('/')) return null;
+  const match = /^\/([a-zA-Z0-9_.:-]+)(?:\s+([\s\S]*))?$/.exec(trimmed);
+  if (!match) return null;
+  const typedName = match[1]!.toLowerCase();
+  const rest = (match[2] ?? '').trim();
+  const command = commands.find((item) => item.name.toLowerCase() === typedName);
+  if (!command) return null;
+  if (rest && !command.acceptsArgs) return null;
+  return { command, args: rest };
 }
 
 /** Combines selected skill chips and free-form draft text without duplicating leading tokens. */

@@ -15,6 +15,11 @@ import {
 } from '@/modules/providers/index.js';
 import { dodoSessionHref } from '@/modules/dodo/index.js';
 
+import {
+  renderCompletionBody,
+  type CompletionPushTemplate,
+} from '../../../../shared/i18n/push-messages.js';
+
 import { wakeCompletionOutboxDispatcher } from './completion-outbox-dispatcher.service.js';
 import {
   completionTargetResolver,
@@ -166,14 +171,15 @@ export function completionPayload(session: ExternalCliSession): TerminalCompleti
     ?? (typeof session.tmuxName === 'string' && session.tmuxName.trim()
       ? session.tmuxName.trim()
       : 'DodoMux');
-  const label = ({
-    claude: 'Claude',
-    codex: 'Codex',
-  } as Record<string, string>)[session.kind] ?? 'Assistant';
+  const template: CompletionPushTemplate = {
+    code: 'reply_ready',
+    provider: session.kind,
+  };
   return {
     title,
-    body: `${label}: Reply ready`,
+    body: renderCompletionBody(template, 'en'),
     navigation: { href: dodoSessionHref(session.tmux), title },
+    template,
   };
 }
 

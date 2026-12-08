@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 
 import { useI18n } from '../i18n/useI18n';
-import type { TranscriptTurn } from '../types/dodo';
+import type { ProviderKind, TranscriptTurn } from '../types/dodo';
 import { toolImageUrl, userMessageImageUrl } from '../utils/toolImage';
 
 import { MaterialIcon } from './MaterialIcon';
@@ -77,10 +77,16 @@ const Thumbnail: React.FC<{ src: string; alt: string; single: boolean; onOpen: (
   );
 };
 
-export const ToolImages: React.FC<{ sessionId: string; toolId: string; images: ToolImage[] }> = ({
+export const ToolImages: React.FC<{
+  sessionId: string;
+  toolId: string;
+  images: ToolImage[];
+  provider?: ProviderKind;
+}> = ({
   sessionId,
   toolId,
   images,
+  provider = 'claude',
 }) => {
   const { t } = useI18n();
   const [open, setOpen] = useState<number | null>(null);
@@ -92,7 +98,7 @@ export const ToolImages: React.FC<{ sessionId: string; toolId: string; images: T
       {images.map((image, position) => (
         <Thumbnail
           key={image.index}
-          src={toolImageUrl(sessionId, toolId, image.index)}
+          src={toolImageUrl(sessionId, toolId, image.index, provider)}
           alt={t('turn.toolImage', { index: position + 1 })}
           single={single}
           onOpen={() => setOpen(image.index)}
@@ -100,7 +106,7 @@ export const ToolImages: React.FC<{ sessionId: string; toolId: string; images: T
       ))}
       {opened && (
         <Lightbox
-          src={toolImageUrl(sessionId, toolId, opened.index)}
+          src={toolImageUrl(sessionId, toolId, opened.index, provider)}
           alt={t('turn.toolImage', { index: images.indexOf(opened) + 1 })}
           onClose={() => setOpen(null)}
         />
@@ -109,10 +115,16 @@ export const ToolImages: React.FC<{ sessionId: string; toolId: string; images: T
   );
 };
 
-export const UserMessageImages: React.FC<{ sessionId: string; messageId: string; images: UserImage[] }> = ({
+export const UserMessageImages: React.FC<{
+  sessionId: string;
+  messageId: string;
+  images: UserImage[];
+  provider?: ProviderKind;
+}> = ({
   sessionId,
   messageId,
   images,
+  provider = 'claude',
 }) => {
   const { t } = useI18n();
   const [open, setOpen] = useState<number | null>(null);
@@ -124,7 +136,7 @@ export const UserMessageImages: React.FC<{ sessionId: string; messageId: string;
       {images.map((image, position) => (
         <Thumbnail
           key={image.index}
-          src={userMessageImageUrl(sessionId, messageId, image.index)}
+          src={userMessageImageUrl(sessionId, messageId, image.index, provider)}
           alt={t('turn.userImage', { index: position + 1 })}
           single={single}
           onOpen={() => setOpen(image.index)}
@@ -132,7 +144,7 @@ export const UserMessageImages: React.FC<{ sessionId: string; messageId: string;
       ))}
       {opened && (
         <Lightbox
-          src={userMessageImageUrl(sessionId, messageId, opened.index)}
+          src={userMessageImageUrl(sessionId, messageId, opened.index, provider)}
           alt={t('turn.userImage', { index: images.indexOf(opened) + 1 })}
           onClose={() => setOpen(null)}
         />

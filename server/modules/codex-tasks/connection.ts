@@ -19,16 +19,53 @@ export type Packet = {
   method?: string;
   params?: Record<string, unknown>;
   result?: unknown;
-  error?: { code?: number };
+  error?: { code?: number; message?: string };
 };
+
+const rpcErrors = new WeakMap<Error, { code?: number; message?: string }>();
+
+function withRpcError(error: AppError, rpc: { code?: number; message?: string }): AppError {
+  rpcErrors.set(error, rpc);
+  return error;
+}
+
+/**
+ * True when Codex app-server rejects a read/resume because a newly started
+ * thread has not materialized its rollout file on disk yet (before its first turn).
+ */
+export function isMissingRolloutError(error: unknown): boolean {
+  const rpc = error instanceof Error ? rpcErrors.get(error) : undefined;
+  const message = typeof rpc?.message === 'string' ? rpc.message.toLowerCase() : '';
+  return message.includes('no rollout found for thread') || message.includes('not materialized yet');
+}
+
+/**
+ * True when `thread/turns/list` or `thread/items/list` hits the daemon's
+ * unmaterialized rollout stub before or while the first turn flushes to disk.
+ */
+export function isUnmaterializedHistoryError(error: unknown): boolean {
+  if (isMissingRolloutError(error)) return true;
+  const rpc = error instanceof Error ? rpcErrors.get(error) : undefined;
+  const message = typeof rpc?.message === 'string' ? rpc.message.toLowerCase() : '';
+  return (
+    rpc?.code === -32601 &&
+    (message.includes('list_turns is not supported yet') ||
+      message.includes('thread/items/list is not supported yet'))
+  );
+}
 
 export class CodexConnection {
   private readonly ws: WebSocket;
   private sequence = 0;
   private calls = new Map<number, { finish: (value: unknown) => void; fail: (error: Error) => void }>();
+  private onReceive: (packet: Packet) => void;
+  private onClosed: () => void;
+  private closed = false;
   readonly ready: Promise<void>;
 
   constructor(socket: string, receive: (packet: Packet) => void, onClose: () => void) {
+    this.onReceive = receive;
+    this.onClosed = onClose;
     this.ws = new WebSocket('ws://localhost/', {
       createConnection: () => createConnection({ path: socket }),
       handshakeTimeout: 3000,
@@ -37,25 +74,31 @@ export class CodexConnection {
     this.ws.on('message', (raw) => {
       try {
         const packet: Packet = JSON.parse(raw.toString());
-        if (packet.method) receive(packet);
+        if (packet.method) this.onReceive(packet);
         else if (typeof packet.id === 'number') {
           const call = this.calls.get(packet.id);
           if (packet.error?.code === -32601) {
             call?.fail(
-              new AppError('This Codex server does not support the task protocol.', {
-                statusCode: 502,
-                code: 'CODEX_UNSUPPORTED',
-              }),
+              withRpcError(
+                new AppError('This Codex server does not support the task protocol.', {
+                  statusCode: 502,
+                  code: 'CODEX_UNSUPPORTED',
+                }),
+                packet.error,
+              ),
             );
           } else if (packet.error?.code === -32603) {
             // The daemon failed on its own: refreshing the task would not help.
             call?.fail(
-              new AppError('The Codex server failed to handle the request.', {
-                statusCode: 502,
-                code: 'CODEX_FAILED',
-              }),
+              withRpcError(
+                new AppError('The Codex server failed to handle the request.', {
+                  statusCode: 502,
+                  code: 'CODEX_FAILED',
+                }),
+                packet.error,
+              ),
             );
-          } else if (packet.error) call?.fail(stale());
+          } else if (packet.error) call?.fail(withRpcError(stale(), packet.error));
           else call?.finish(packet.result);
         }
       } catch {
@@ -63,8 +106,9 @@ export class CodexConnection {
       }
     });
     this.ws.on('close', () => {
+      this.closed = true;
       for (const call of this.calls.values()) call.fail(offline());
-      onClose();
+      this.onClosed();
     });
     this.ws.on('error', () => this.close());
     this.ready = new Promise<void>((resolve, reject) => {
@@ -118,6 +162,12 @@ export class CodexConnection {
         reject(offline());
       }
     });
+  }
+
+  setHandlers(receive: (packet: Packet) => void, onClose: () => void) {
+    this.onReceive = receive;
+    this.onClosed = onClose;
+    if (this.closed) onClose();
   }
 
   close() {

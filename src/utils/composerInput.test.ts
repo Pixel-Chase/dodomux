@@ -10,7 +10,9 @@ import {
   computeTextareaMetrics,
   detectSkillQuery,
   extractLeadingSkillTokens,
+  filterCommands,
   filterSkills,
+  matchTypedBuiltinCommand,
   shouldSubmitOnEnter,
   stripSkillQueryRange,
 } from './composerInput';
@@ -83,6 +85,8 @@ test('detectSkillQuery triggers at start or after whitespace without matching fi
   });
   assert.equal(detectSkillQuery('run $check', 10, '$')?.query, 'check');
   assert.equal(detectSkillQuery('run /check', 10, '$'), null);
+  assert.equal(detectSkillQuery('run /check', 10, ['/', '$'])?.trigger, '/');
+  assert.equal(detectSkillQuery('run $check', 10, ['/', '$'])?.trigger, '$');
   assert.equal(detectSkillQuery('please run $find-sk next', 19), null);
 
   // File paths and URLs must not open the skill menu.
@@ -141,4 +145,23 @@ test('extractLeadingSkillTokens highlights leading skill tokens while leaving Un
     badges: [],
     body: '/tmp/dodomux-uploads/a.png check this',
   });
+});
+
+test('filterCommands and matchTypedBuiltinCommand support unified slash built-in commands', () => {
+  const commands = [
+    { id: 'clear', name: 'clear', description: 'Start a new blank session', keywords: ['new', 'reset'], acceptsArgs: false },
+    { id: 'compact', name: 'compact', description: 'Compact context', acceptsArgs: false },
+    { id: 'review', name: 'review', description: 'Review git changes', acceptsArgs: true },
+  ];
+
+  assert.deepEqual(filterCommands(commands, 'new').map((c) => c.id), ['clear']);
+  assert.deepEqual(filterCommands(commands, 'rev').map((c) => c.id), ['review']);
+
+  assert.deepEqual(matchTypedBuiltinCommand('/clear', commands), { command: commands[0], args: '' });
+  assert.equal(matchTypedBuiltinCommand('/clear unexpected', commands), null);
+  assert.deepEqual(matchTypedBuiltinCommand('/review check auth flow', commands), {
+    command: commands[2],
+    args: 'check auth flow',
+  });
+  assert.equal(matchTypedBuiltinCommand('/unknown', commands), null);
 });

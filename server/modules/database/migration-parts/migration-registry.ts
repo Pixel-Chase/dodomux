@@ -198,5 +198,13 @@ export const MIGRATIONS: Migration[] = [
       db.exec(COMPLETION_NOTIFICATION_REDIRECT_TRIGGER_SQL);
     },
   },
+  {
+    version: 23,
+    migrate: (db) => {
+      if (!tableExists(db, 'users')) return;
+      const columns = getTableInfo(db, 'users').map((column) => column.name);
+      addColumnToTableIfNotExists(db, 'users', columns, 'locale', 'TEXT');
+    },
+  },
 ];
 

@@ -1,6 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import { MAX_TASK_REQUEST_BYTES, type TaskInterruptRequest, type TaskDetail, type TaskMessage, type TaskPage, type TaskPrompt, type TaskSkill, type TaskSendRequest } from '../../shared/codex-tasks';
+import {
+  MAX_TASK_REQUEST_BYTES,
+  type CodexBuiltinCommandId,
+  type TaskCommandRequest,
+  type TaskCommandResponse,
+  type TaskDetail,
+  type TaskInterruptRequest,
+  type TaskMessage,
+  type TaskModelOption,
+  type TaskPage,
+  type TaskPrompt,
+  type TaskSendRequest,
+  type TaskSkill,
+} from '../../shared/codex-tasks';
 import { AppHeader, BackButton } from '../components/AppHeader';
 import { ConversationComposer } from '../components/ConversationComposer';
 import { ConversationStatusDot } from '../components/ConversationStatusDot';
@@ -12,8 +25,9 @@ import { RunningBar } from '../components/RunningBar';
 import { useCodexResource } from '../hooks/useCodexResource';
 import { useI18n } from '../i18n/useI18n';
 import type { MessageKey } from '../i18n/messages/en';
-import type { SendTurnInput } from '../types/dodo';
+import type { DodoCommandItem, SendTurnInput } from '../types/dodo';
 import { apiFetch } from '../utils/dodoApi';
+import { buildCodexModelOptions } from '../utils/modelCatalog';
 
 const button = 'min-h-10 rounded-xl bg-soft px-4 py-2 text-sm font-semibold text-mint disabled:opacity-50';
 
@@ -122,14 +136,26 @@ function actionError(err: unknown): MessageKey {
   return 'task.actionError';
 }
 
-export function CodexTaskScreen({ id, back }: { id: string; back: () => void }) {
+export function CodexTaskScreen({
+  id,
+  back,
+  onOpenTask,
+}: {
+  id: string;
+  back: () => void;
+  onOpenTask?: (nextId: string) => void;
+}) {
   const { t } = useI18n();
   const url = '/api/dodo/codex-tasks/' + encodeURIComponent(id);
   const { data, error, refresh } = useCodexResource<TaskDetail>(url, 2300);
   const attachment = data?.attachment;
   const [skillReload, setSkillReload] = useState(0);
   const [catalog, setCatalog] = useState<{ attachment: string; skills: TaskSkill[]; error?: MessageKey }>();
+  const [modelCatalog, setModelCatalog] = useState<{ attachment: string; models: TaskModelOption[] }>();
+  const [modelOverride, setModelOverride] = useState<{ model: string; effort?: string } | null>(null);
+  const [commandNotice, setCommandNotice] = useState<MessageKey | null>(null);
   const currentCatalog = catalog?.attachment === attachment ? catalog : undefined;
+  const currentModelCatalog = modelCatalog?.attachment === attachment ? modelCatalog : undefined;
   useEffect(() => {
     if (!attachment) return;
     const controller = new AbortController();
@@ -139,6 +165,15 @@ export function CodexTaskScreen({ id, back }: { id: string; back: () => void }) 
       .catch(err => { if (!controller.signal.aborted) setCatalog({ attachment, skills: [], error: actionError(err) }); });
     return () => controller.abort();
   }, [url, attachment, data?.task.cwd, skillReload]);
+  useEffect(() => {
+    if (!attachment) return;
+    const controller = new AbortController();
+    setModelCatalog(undefined);
+    apiFetch<{ models: TaskModelOption[] }>(url + '/models?' + new URLSearchParams({ attachment }), { signal: controller.signal })
+      .then(({ models }) => { if (!controller.signal.aborted) setModelCatalog({ attachment, models }); })
+      .catch(() => { if (!controller.signal.aborted) setModelCatalog({ attachment, models: [] }); });
+    return () => controller.abort();
+  }, [url, attachment]);
   const [older, setOlder] = useState<(TaskPage & { attachment: string }) | null>(null);
   const draftTarget = useRef<Pick<TaskDetail, 'attachment' | 'activeTurnId' | 'lastStoredTurnId'> | null>(null);
   const [busy, setBusy] = useState(false);
@@ -153,23 +188,69 @@ export function CodexTaskScreen({ id, back }: { id: string; back: () => void }) 
     return Array.from(all.values());
   }, [data, olderPage]);
 
+  const codexModelOptions = useMemo(
+    () => buildCodexModelOptions(currentModelCatalog?.models ?? [], t),
+    [currentModelCatalog?.models, t],
+  );
+  const effectiveModel =
+    modelOverride?.model
+    ?? data?.task.model
+    ?? codexModelOptions.find((item) => item.isDefault)?.id
+    ?? null;
+  const effectiveEffort =
+    modelOverride?.effort
+    ?? data?.task.reasoningEffort
+    ?? codexModelOptions.find((item) => item.id === effectiveModel)?.defaultEffort
+    ?? null;
+
+  const builtinCommands = useMemo<DodoCommandItem[]>(
+    () => [
+      {
+        id: 'clear',
+        name: 'clear',
+        description: t('task.cmd.clearDesc'),
+        keywords: ['new', 'reset', 'fresh', '新建'],
+        acceptsArgs: false,
+      },
+      {
+        id: 'compact',
+        name: 'compact',
+        description: t('task.cmd.compactDesc'),
+        keywords: ['compress', '压缩'],
+        acceptsArgs: false,
+      },
+      {
+        id: 'review',
+        name: 'review',
+        description: t('task.cmd.reviewDesc'),
+        keywords: ['diff', '审查'],
+        acceptsArgs: true,
+      },
+    ],
+    [t],
+  );
+
   function rememberTarget(detail: TaskDetail) {
     const { attachment, activeTurnId, lastStoredTurnId } = detail;
     draftTarget.current = { attachment, activeTurnId, lastStoredTurnId };
   }
 
-  async function run(action: () => Promise<boolean>) {
+  async function run(action: () => Promise<{ ok: boolean; skipRefresh?: boolean }>) {
     if (lock.current) return false;
     lock.current = true;
     setBusy(true);
     setFailure(null);
+    setCommandNotice(null);
+    let skipRefresh = false;
     try {
-      return await action();
+      const outcome = await action();
+      skipRefresh = Boolean(outcome.skipRefresh);
+      return outcome.ok;
     } catch (err) {
       setFailure(actionError(err));
       return false;
     } finally {
-      await refresh();
+      if (!skipRefresh) await refresh();
       lock.current = false;
       setBusy(false);
     }
@@ -194,27 +275,97 @@ export function CodexTaskScreen({ id, back }: { id: string; back: () => void }) 
   function interruptTurn(target: TaskInterruptRequest) {
     void run(async () => {
       await apiFetch<void>(url + '/interrupt', { method: 'POST', body: JSON.stringify(target) });
-      return true;
+      return { ok: true };
     });
   }
 
-  function sendDraft({ message: text, images, skillIds }: SendTurnInput) {
+  function runBuiltinCommand(cmd: DodoCommandItem, args: string) {
+    return run(async () => {
+      const commandId = cmd.id as CodexBuiltinCommandId;
+      if (commandId === 'clear') {
+        if (!data) return { ok: false };
+        const reqBody: TaskCommandRequest = {
+          attachment: data.attachment,
+          command: 'clear',
+          ...(effectiveModel ? { model: effectiveModel } : {}),
+        };
+        const res = await apiFetch<TaskCommandResponse>(url + '/commands', {
+          method: 'POST',
+          body: JSON.stringify(reqBody),
+        });
+        if (res.newThreadId && onOpenTask) {
+          onOpenTask(res.newThreadId);
+          return { ok: true, skipRefresh: true };
+        }
+        return { ok: true };
+      }
+
+      const target = draftTarget.current;
+      const latest = await refresh(true);
+      if (!latest) return { ok: false };
+      if (latest.task.id !== id) throw Object.assign(new Error(), { status: 409 });
+      if (latest.task.status !== 'READY' || latest.activeTurnId !== null) {
+        rememberTarget(latest);
+        setFailure('task.stale');
+        return { ok: false };
+      }
+      if (
+        target &&
+        (target.attachment !== latest.attachment
+          || target.activeTurnId !== latest.activeTurnId
+          || target.lastStoredTurnId !== latest.lastStoredTurnId)
+      ) {
+        rememberTarget(latest);
+        setFailure('task.reviewDraft');
+        return { ok: false };
+      }
+      const reqBody: TaskCommandRequest = {
+        attachment: latest.attachment,
+        command: commandId,
+        expectedTurnId: null,
+        lastStoredTurnId: latest.lastStoredTurnId,
+        ...(args ? { instructions: args } : {}),
+      };
+      await apiFetch<TaskCommandResponse>(url + '/commands', {
+        method: 'POST',
+        body: JSON.stringify(reqBody),
+      });
+      setCommandNotice(commandId === 'compact' ? 'task.cmd.compacted' : 'task.cmd.reviewStarted');
+      return { ok: true };
+    });
+  }
+
+  function sendDraft({ message: text, images, skillIds, model, effort }: SendTurnInput) {
     return run(async () => {
       const target = draftTarget.current;
       const shown = target ?? data;
-      if (!shown) return false;
+      if (!shown) return { ok: false };
+      const shouldSendModel =
+        shown.activeTurnId === null
+        && Boolean(model)
+        && (Boolean(modelOverride) || model !== data?.task.model);
+      const shouldSendEffort =
+        shown.activeTurnId === null
+        && Boolean(effort)
+        && (Boolean(modelOverride) || effort !== data?.task.reasoningEffort);
       const payload: TaskSendRequest = {
-        text, images, skillIds, attachment: shown.attachment,
-        expectedTurnId: shown.activeTurnId, lastStoredTurnId: shown.lastStoredTurnId,
+        text,
+        images,
+        skillIds,
+        attachment: shown.attachment,
+        expectedTurnId: shown.activeTurnId,
+        lastStoredTurnId: shown.lastStoredTurnId,
+        ...(shouldSendModel && model ? { model } : {}),
+        ...(shouldSendEffort && effort ? { effort } : {}),
       };
       const body = JSON.stringify(payload);
       if (new Blob([body]).size > MAX_TASK_REQUEST_BYTES) {
         setFailure('task.requestTooLarge');
-        return false;
+        return { ok: false };
       }
       // A desktop turn can start and finish entirely between two phone polls.
       const latest = await refresh(true);
-      if (!latest) return false;
+      if (!latest) return { ok: false };
       if (latest.task.id !== id) throw Object.assign(new Error(), { status: 409 });
       if (
         !target ||
@@ -224,10 +375,10 @@ export function CodexTaskScreen({ id, back }: { id: string; back: () => void }) 
       ) {
         rememberTarget(latest);
         setFailure('task.reviewDraft');
-        return false;
+        return { ok: false };
       }
       await apiFetch<void>(url + '/messages', { method: 'POST', body });
-      return true;
+      return { ok: true };
     });
   }
 
@@ -258,6 +409,7 @@ export function CodexTaskScreen({ id, back }: { id: string; back: () => void }) 
       />
       <ConversationView
         provider="codex"
+        sessionId={id}
         messages={messages}
         hasMore={!!cursor}
         loadingOlder={loadingOlder}
@@ -287,6 +439,11 @@ export function CodexTaskScreen({ id, back }: { id: string; back: () => void }) 
                 {t(failure)}
               </p>
             )}
+            {commandNotice && !failure && (
+              <p role="status" className="px-1.5 text-xs font-medium text-mint">
+                {t(commandNotice)}
+              </p>
+            )}
             {data?.interruption ? (
               <p role="status" className="px-1.5 text-xs font-medium text-muted">
                 {t(data.interruption === 'interrupted' ? 'task.turnInterrupted' : 'task.stopRequested')}
@@ -297,6 +454,7 @@ export function CodexTaskScreen({ id, back }: { id: string; back: () => void }) 
                 <RunningBar
                   key={JSON.stringify([id, data.attachment, data.activeTurnId])}
                   busy={busy}
+                  messages={messages}
                   stopOptions={
                     stopTarget
                       ? [{ id: 'interrupt', label: t('task.confirmStop'), onSelect: () => interruptTurn(stopTarget) }]
@@ -320,16 +478,33 @@ export function CodexTaskScreen({ id, back }: { id: string; back: () => void }) 
               agentLabel="Codex"
               inputLabel={t('convo.placeholder', { agent: 'Codex' })}
               skills={currentCatalog?.skills ?? []}
+              commands={builtinCommands}
               skillsLoading={!currentCatalog}
               skillMode="structured"
               busy={busy}
               maxLength={16000}
               sendDisabled={disabled || (data?.task.status !== 'READY' && !data?.activeTurnId)}
+              commandSendDisabled={disabled}
               onDraftPresenceChange={(present) => {
                 if (!present) draftTarget.current = null;
                 else if (data && !error) rememberTarget(data);
               }}
               onSend={sendDraft}
+              onCommand={runBuiltinCommand}
+              modelOptions={
+                codexModelOptions.length > 0
+                  ? codexModelOptions
+                  : data?.task.model
+                    ? [{ id: data.task.model, label: data.task.model, shortLabel: data.task.model }]
+                    : undefined
+              }
+              modelsLoading={!currentModelCatalog && Boolean(attachment)}
+              selectedModel={effectiveModel}
+              selectedEffort={effectiveEffort}
+              modelDisabled={Boolean(data?.activeTurnId)}
+              onSelectModel={(nextModel, nextEffort) => {
+                setModelOverride({ model: nextModel, ...(nextEffort ? { effort: nextEffort } : {}) });
+              }}
             />
           </>
         }
@@ -345,7 +520,7 @@ export function CodexTaskScreen({ id, back }: { id: string; back: () => void }) 
                   method: 'POST',
                   body: JSON.stringify({ attachment: data.attachment, answer }),
                 });
-                return true;
+                return { ok: true };
               })
             }
           />

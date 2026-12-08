@@ -29,6 +29,7 @@ import type {
 import { pairCodeFromSearch, parseRoute, routeUrl, urlWithoutPairCode, type AppRoute, type SessionView } from './utils/appRoute';
 import { clearAllComposerDrafts } from './utils/composerDraftStore';
 import { discoveryNoticeFor, INITIAL_DISCOVERY_HEALTH, nextDiscoveryHealth } from './utils/discoveryHealth';
+import { resolveApiError } from './utils/apiError';
 import { apiFetch } from './utils/dodoApi';
 import { disablePush, enablePush, isPushActive } from './utils/pushSubscription';
 import { sessionIdFromPath } from './utils/sessionLink';
@@ -58,7 +59,7 @@ async function pushRegistration(): Promise<ServiceWorkerRegistration | undefined
 }
 
 export const App: React.FC = () => {
-  const { t } = useI18n();
+  const { t, syncServerLocale } = useI18n();
   useAppViewport();
   // Callbacks read the latest translator without being recreated on a language change.
   const tRef = useRef(t);
@@ -158,11 +159,16 @@ export const App: React.FC = () => {
     try {
       const status = await apiFetch<AuthStatusResponse>('/api/auth/status');
       setAuthStatus(status);
+      syncServerLocale({
+        authenticated: status.isAuthenticated,
+        locale: status.locale,
+        configured: status.localeConfigured,
+      });
       setBootError(null);
     } catch (err) {
-      setBootError(err instanceof Error ? err.message : tRef.current('boot.unreachable'));
+      setBootError(resolveApiError(err, tRef.current, 'boot.unreachable'));
     }
-  }, []);
+  }, [syncServerLocale]);
 
   const handleAuthenticated = useCallback(async () => {
     const { pathname, search, hash } = window.location;
@@ -254,7 +260,7 @@ export const App: React.FC = () => {
       setOlderHasMore(page.hasMore);
     } catch (err) {
       if (activeSessionIdRef.current !== requestedId) return;
-      setActionError(err instanceof Error ? err.message : tRef.current('convo.err.older'));
+      setActionError(resolveApiError(err, tRef.current, 'convo.err.older'));
     } finally {
       if (activeSessionIdRef.current === requestedId) setLoadingOlder(false);
     }
@@ -502,10 +508,42 @@ export const App: React.FC = () => {
       return true;
     } catch (err) {
       if (activeSessionIdRef.current === actionTarget.id) {
-        setActionError(err instanceof Error ? err.message : tRef.current('convo.err.send'));
+        setActionError(resolveApiError(err, tRef.current, 'convo.err.send'));
       }
       await loadSessionsAndDetail();
       return false;
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleSwitchClaudeModel = async (modelId: string): Promise<void> => {
+    if (!actionTarget) return;
+    setBusyAction(true);
+    setActionError(null);
+    try {
+      const res = await apiFetch<{ ok?: boolean; model?: string; cliOutput?: string }>(
+        `/api/dodo/sessions/${encodeURIComponent(actionTarget.id)}/model`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            model: modelId,
+            tmux: actionTarget.tmux,
+            generation: actionTarget.generation,
+          }),
+        },
+      );
+      if (activeSessionIdRef.current === actionTarget.id) {
+        if (typeof res.cliOutput === 'string') setCliOutput(res.cliOutput);
+        setForegroundPushNotice(tRef.current('convo.model.switched', { model: modelId }));
+        window.setTimeout(() => setForegroundPushNotice(null), 3_000);
+      }
+      await loadSessionsAndDetail();
+    } catch (err) {
+      if (activeSessionIdRef.current === actionTarget.id) {
+        setActionError(resolveApiError(err, tRef.current, 'convo.model.errSwitch'));
+      }
+      await loadSessionsAndDetail();
     } finally {
       setBusyAction(false);
     }
@@ -533,7 +571,7 @@ export const App: React.FC = () => {
       return res;
     } catch (err) {
       if (activeSessionIdRef.current === actionTarget.id) {
-        setActionError(err instanceof Error ? err.message : tRef.current('prompt.err.changed'));
+        setActionError(resolveApiError(err, tRef.current, 'prompt.err.changed'));
       }
       return null;
     } finally {
@@ -563,7 +601,7 @@ export const App: React.FC = () => {
       });
     } catch (err) {
       if (activeSessionIdRef.current === actionTarget.id) {
-        setActionError(err instanceof Error ? err.message : tRef.current('terminal.err.input'));
+        setActionError(resolveApiError(err, tRef.current, 'terminal.err.input'));
       }
       await loadSessionsAndDetail();
     } finally {
@@ -607,7 +645,7 @@ export const App: React.FC = () => {
       await loadSessionsAndDetail();
       return res;
     } catch (err) {
-      setAliasError(err instanceof Error ? err.message : tRef.current('alias.err'));
+      setAliasError(resolveApiError(err, tRef.current, 'alias.err'));
       await loadSessionsAndDetail();
       return null;
     } finally {
@@ -656,7 +694,7 @@ export const App: React.FC = () => {
         setCloseError(null);
         return false;
       }
-      setCloseError(err instanceof Error ? err.message : tRef.current('close.err'));
+      setCloseError(resolveApiError(err, tRef.current, 'close.err'));
       await loadSessionsAndDetail();
       return false;
     } finally {
@@ -712,7 +750,7 @@ export const App: React.FC = () => {
       }
       void refreshWatchStatus();
     } catch (err) {
-      setPushError(err instanceof Error ? err.message : tRef.current('settings.err.change'));
+      setPushError(resolveApiError(err, tRef.current, 'settings.err.change'));
       // Show whatever state the browser ended up in.
       const registration = await pushRegistration().catch(() => undefined);
       setPushEnabled(registration ? await isPushActive(registration, Notification.permission).catch(() => false) : false);
@@ -736,7 +774,7 @@ export const App: React.FC = () => {
       await refreshWatchStatus();
       return true;
     } catch (err) {
-      setPushError(err instanceof Error ? err.message : tRef.current('settings.err.change'));
+      setPushError(resolveApiError(err, tRef.current, 'settings.err.change'));
       return false;
     } finally {
       pushBusyRef.current = false;
@@ -832,7 +870,14 @@ export const App: React.FC = () => {
         />
       )}
 
-      {route.name === 'codex-task' && <CodexTaskScreen key={route.id} id={route.id} back={() => returnToList('codex')} />}
+      {route.name === 'codex-task' && (
+        <CodexTaskScreen
+          key={route.id}
+          id={route.id}
+          back={() => returnToList('codex')}
+          onOpenTask={(nextId) => navigate({ name: 'codex-task', id: nextId })}
+        />
+      )}
 
       {route.name === 'session' && (
         <SessionScreen
@@ -866,6 +911,7 @@ export const App: React.FC = () => {
           skills={sessionSkills}
           skillsLoading={skillsLoading}
           onSendTurn={handleSendTurn}
+          onSwitchModel={handleSwitchClaudeModel}
           customInputActive={customInputActive}
           onAnswerPrompt={handleAnswerPrompt}
           onSubmitCustomAnswer={handleSubmitCustomAnswer}

@@ -4,7 +4,25 @@ import {
   completionNotificationOutboxDb,
 } from '@/modules/database/index.js';
 
+import type { CompletionNotificationPayload } from '../../../../shared/completion-notifications.js';
+import type { Locale } from '../../../../shared/i18n/locale.js';
+import { renderCompletionBody } from '../../../../shared/i18n/push-messages.js';
+
 type ClaimedCompletionDelivery = ReturnType<typeof completionNotificationOutboxDb.claimDue>[number];
+
+export function localizeCompletionPayload(
+  payload: CompletionNotificationPayload,
+  locale: Locale | null | undefined,
+): Omit<CompletionNotificationPayload, 'template'> {
+  const { template, ...rest } = payload;
+  if (template?.code === 'reply_ready' && typeof template.provider === 'string') {
+    return {
+      ...rest,
+      body: renderCompletionBody(template, locale),
+    };
+  }
+  return rest;
+}
 type CompletionOutboxStore = Pick<typeof completionNotificationOutboxDb,
   'claimDue' | 'prepareSend' | 'acknowledge' | 'sentUnacknowledged' | 'endpointGone' | 'permanentFailure' | 'retry'>;
 type PushSender = (subscription: { endpoint: string; keys: { p256dh: string; auth: string } }, payload: string) => Promise<void>;
@@ -70,7 +88,7 @@ export function createCompletionOutboxDispatcher({
       await sendNotification({
         endpoint: delivery.endpoint,
         keys: { p256dh: delivery.p256dh, auth: delivery.auth },
-      }, JSON.stringify(delivery.payload));
+      }, JSON.stringify(localizeCompletionPayload(delivery.payload, delivery.locale)));
     } catch (error) {
       const status = errorStatus(error);
       const errorClass = status === undefined ? 'transport_error' : `http_${status}`;

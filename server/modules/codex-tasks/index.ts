@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { rm } from 'node:fs/promises';
+import { rm, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 
 import { defaultDodoUploadRoot, listWorkspaceFiles, persistValidatedImages, validateIncomingImages, type ValidatedUploadImage } from '@/modules/dodo/index.js';
 import { AppError } from '@/shared/utils.js';
@@ -9,6 +9,10 @@ import { AppError } from '@/shared/utils.js';
 import {
   isCodexThreadId,
   MAX_TASK_SKILLS,
+  type CodexBuiltinCommandId,
+  type TaskCommandRequest,
+  type TaskCommandResponse,
+  type TaskModelOption,
   type TaskSendRequest,
   type CodexTask,
   type CodexCatalogPage,
@@ -18,15 +22,44 @@ import {
   type TaskMessage,
 } from '../../../shared/codex-tasks.js';
 
-import { CodexConnection, offline, stale, type Packet } from './connection.js';
+import {
+  CodexConnection,
+  isMissingRolloutError,
+  isUnmaterializedHistoryError,
+  offline,
+  stale,
+  type Packet,
+} from './connection.js';
+import { decodeCodexItemImage } from './images.js';
 import { taskMessage, taskPrompt, taskResponse, taskSummary } from './presentation.js';
 import { listSkillEntries, resolveSkills, skillText } from './skills.js';
 
-type MessageInput = { text: string; skillIds: string[]; images: ValidatedUploadImage[] };
+type MessageInput = {
+  text: string;
+  skillIds: string[];
+  images: ValidatedUploadImage[];
+  model?: string;
+  effort?: string;
+};
+type CommandInput = {
+  command: CodexBuiltinCommandId;
+  lastStoredTurnId?: unknown;
+  instructions?: string;
+  model?: string;
+};
 type Fields = Record<string, unknown>;
 type Entry = { turnId: string; item: Fields; startedAtMs?: number };
 type Pending = { id: number | string; prompt: TaskPrompt; finish?: (err?: Error) => void };
 const badInput = () => new AppError('Invalid task input.', { statusCode: 400, code: 'INVALID_TASK_INPUT' });
+
+function parseOptionalModelToken(value: unknown, maxLength: number): string {
+  if (typeof value !== 'string') throw badInput();
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > maxLength || !/^[a-zA-Z0-9_.:/-]+$/.test(trimmed)) {
+    throw badInput();
+  }
+  return trimmed;
+}
 
 /** Pages the daemon's loaded threads; ids are the daemon's own, in its order. */
 async function loadedThreadIds(connection: CodexConnection) {
@@ -79,57 +112,91 @@ async function projectNames(connection: CodexConnection) {
   return names;
 }
 
+type StartThreadFn = (cwd: string, model?: string) => Promise<string>;
+
+const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
 class Attachment {
   token = randomUUID();
   readonly connection: CodexConnection;
   readonly ready: Promise<void>;
   private pending = new Map<Packet['id'], Pending>();
   private live = new Map<string, TaskMessage>();
+  private liveItems = new Map<string, Fields>();
   private completed = new Set<string>();
+  private turnStartedListeners = new Set<() => void>();
   private legacyHistory = false;
   private stored = false;
-  private mutation?: Promise<void>;
+  private unmaterialized = false;
+  private sawUnmaterialized = false;
+  private unsubscribed = false;
+  private mutation?: Promise<unknown>;
   private interruptRequestedFor?: string;
   private interruptRevision = 0;
   private timer: NodeJS.Timeout | undefined;
 
   constructor(
-    socket: string,
+    socketOrConnection: string | CodexConnection,
     readonly id: string,
     private readonly uploadRoot: string,
+    private readonly startThread: StartThreadFn,
     onClose: () => void,
+    startedOptions?: { legacyHistory: boolean },
   ) {
-    this.connection = new CodexConnection(
-      socket,
-      (packet) => this.receive(packet),
-      () => {
-        clearTimeout(this.timer);
-        for (const request of this.pending.values()) request.finish?.(offline());
-        this.pending.clear();
-        onClose();
-      },
-    );
-    this.ready = this.connection.ready
-      .then(async () => {
-        if ((await loadedThreadIds(this.connection)).includes(id)) {
-          const task = await readTask(this.connection, id);
-          if (!task || task.unloaded) throw stale();
-          await this.subscribe();
-        } else {
-          const { task, legacy } = await storedThread(this.connection, id);
-          if (!task.unloaded) throw stale();
-          this.stored = true;
-          this.legacyHistory = legacy;
-        }
-      })
-      .catch((error) => {
-        this.connection.close();
-        throw error;
-      });
+    const handleClose = () => {
+      clearTimeout(this.timer);
+      for (const notify of this.turnStartedListeners) notify();
+      this.turnStartedListeners.clear();
+      for (const request of this.pending.values()) request.finish?.(offline());
+      this.pending.clear();
+      onClose();
+    };
+    if (typeof socketOrConnection === 'string') {
+      this.connection = new CodexConnection(
+        socketOrConnection,
+        (packet) => this.receive(packet),
+        handleClose,
+      );
+      this.ready = this.connection.ready
+        .then(async () => {
+          if ((await loadedThreadIds(this.connection)).includes(id)) {
+            const task = await readTask(this.connection, id);
+            if (!task || task.unloaded) throw stale();
+            await this.subscribeLoaded();
+          } else {
+            const { task, legacy } = await storedThread(this.connection, id);
+            if (!task.unloaded) throw stale();
+            this.stored = true;
+            this.legacyHistory = legacy;
+          }
+        })
+        .catch((error) => {
+          this.connection.close();
+          throw error;
+        });
+    } else {
+      this.connection = socketOrConnection;
+      this.legacyHistory = Boolean(startedOptions?.legacyHistory);
+      this.unmaterialized = true;
+      this.sawUnmaterialized = true;
+      this.connection.setHandlers((packet) => this.receive(packet), handleClose);
+      this.ready = Promise.resolve();
+    }
     this.touch();
   }
 
-  private async subscribe() {
+  static fromStarted(
+    connection: CodexConnection,
+    id: string,
+    uploadRoot: string,
+    legacyHistory: boolean,
+    startThread: StartThreadFn,
+    onClose: () => void,
+  ): Attachment {
+    return new Attachment(connection, id, uploadRoot, startThread, onClose, { legacyHistory });
+  }
+
+  private async subscribe(rotateToken = true) {
     const { thread } = await this.connection.call<{ thread: Fields }>('thread/resume', {
       threadId: this.id, excludeTurns: true,
     });
@@ -138,8 +205,58 @@ class Attachment {
       throw stale();
     }
     this.stored = false;
+    this.unsubscribed = false;
+    this.unmaterialized = false;
     this.legacyHistory = thread.historyMode === 'legacy';
-    this.token = randomUUID();
+    if (rotateToken) this.token = randomUUID();
+  }
+
+  private async subscribeLoaded() {
+    try {
+      await this.subscribe(true);
+    } catch (error) {
+      if (!isMissingRolloutError(error)) throw error;
+      // Newly created threads have no rollout on disk until their first turn.
+      const stillLoaded = (await loadedThreadIds(this.connection)).includes(this.id)
+        ? await readTask(this.connection, this.id)
+        : null;
+      if (!stillLoaded || stillLoaded.unloaded) throw stale();
+      this.stored = false;
+      this.unmaterialized = true;
+      this.sawUnmaterialized = true;
+      this.unsubscribed = true;
+    }
+  }
+
+  private waitForTurnStarted(timeoutMs: number) {
+    let cleanup = () => {};
+    const promise = new Promise<void>((resolve) => {
+      const done = () => {
+        cleanup();
+        resolve();
+      };
+      const timer = setTimeout(done, timeoutMs);
+      timer.unref();
+      this.turnStartedListeners.add(done);
+      cleanup = () => {
+        clearTimeout(timer);
+        this.turnStartedListeners.delete(done);
+      };
+    });
+    return { promise, cancel: () => cleanup() };
+  }
+
+  private async subscribeAfterFirstTurn() {
+    for (const waitMs of [0, 15, 30, 60, 120]) {
+      if (waitMs > 0) await delay(waitMs);
+      try {
+        await this.subscribe(false);
+        return;
+      } catch (error) {
+        if (isMissingRolloutError(error) || isUnmaterializedHistoryError(error)) continue;
+        throw error;
+      }
+    }
   }
 
   private async currentTask() {
@@ -163,6 +280,53 @@ class Attachment {
     return { skills: entries.map(e => e.choice) };
   }
 
+  async models(): Promise<{ models: TaskModelOption[] }> {
+    const token = this.token;
+    await this.currentTask();
+    const models: TaskModelOption[] = [];
+    let cursor: string | null = null;
+    do {
+      const page: { data?: Fields[]; nextCursor?: string | null } = await this.connection.call('model/list', {
+        includeHidden: false,
+        cursor,
+      });
+      for (const raw of Array.isArray(page?.data) ? page.data : []) {
+        if (!raw || typeof raw !== 'object' || raw.hidden === true) continue;
+        const id = typeof raw.id === 'string' && raw.id.trim()
+          ? raw.id.trim()
+          : typeof raw.model === 'string'
+            ? raw.model.trim()
+            : '';
+        const model = typeof raw.model === 'string' && raw.model.trim() ? raw.model.trim() : id;
+        if (!id || !model) continue;
+        const supportedReasoningEfforts = Array.isArray(raw.supportedReasoningEfforts)
+          ? raw.supportedReasoningEfforts.flatMap((entry) => {
+              if (!entry || typeof entry !== 'object') return [];
+              const record = entry as Fields;
+              const reasoningEffort = typeof record.reasoningEffort === 'string' ? record.reasoningEffort.trim() : '';
+              if (!reasoningEffort) return [];
+              return [{
+                reasoningEffort,
+                description: typeof record.description === 'string' ? record.description : '',
+              }];
+            })
+          : [];
+        models.push({
+          id,
+          model,
+          displayName: typeof raw.displayName === 'string' && raw.displayName.trim() ? raw.displayName.trim() : model,
+          description: typeof raw.description === 'string' ? raw.description : '',
+          isDefault: raw.isDefault === true,
+          defaultReasoningEffort: typeof raw.defaultReasoningEffort === 'string' ? raw.defaultReasoningEffort : '',
+          supportedReasoningEfforts,
+        });
+      }
+      cursor = typeof page?.nextCursor === 'string' && page.nextCursor ? page.nextCursor : null;
+    } while (cursor && models.length < 100);
+    if (token !== this.token) throw stale();
+    return { models };
+  }
+
   async files(expectedRoot: unknown, directory: unknown, page: unknown) {
     const token = this.token;
     const task = await this.currentTask();
@@ -175,12 +339,17 @@ class Attachment {
     return this.mutate(() => this.sendMessage(input, expectedTurnId, expectedLastTurnId));
   }
 
-  private mutate(action: () => Promise<void>) {
+  command(input: CommandInput): Promise<TaskCommandResponse> {
+    return this.mutate(() => this.runCommand(input));
+  }
+
+  private mutate<T>(action: () => Promise<T>): Promise<T> {
     if (this.mutation) throw stale();
-    this.mutation = action().finally(() => {
+    const running = action().finally(() => {
       this.mutation = undefined;
     });
-    return this.mutation;
+    this.mutation = running;
+    return running;
   }
 
   interrupt(expectedTurnId: unknown) {
@@ -199,10 +368,20 @@ class Attachment {
   }
 
   private async latestTurn() {
-    const turns = await this.connection.call<{ data: { id: string; status: string }[] }>('thread/turns/list', {
-      threadId: this.id, limit: 1, sortDirection: 'desc', itemsView: 'notLoaded',
-    });
-    return turns.data[0];
+    try {
+      const turns = await this.connection.call<{ data: { id: string; status: string }[] }>('thread/turns/list', {
+        threadId: this.id, limit: 1, sortDirection: 'desc', itemsView: 'notLoaded',
+      });
+      this.unmaterialized = false;
+      return turns.data[0];
+    } catch (error) {
+      if (isMissingRolloutError(error) || (this.unmaterialized && isUnmaterializedHistoryError(error))) {
+        this.unmaterialized = true;
+        this.sawUnmaterialized = true;
+        return undefined;
+      }
+      throw error;
+    }
   }
 
   private async checkTarget(task: CodexTask, expectedTurnId: unknown, lastStored: unknown) {
@@ -250,9 +429,27 @@ class Attachment {
         ...skills,
       ];
       const params = { threadId: this.id, input };
+      const wasUnmaterialized = this.unmaterialized;
+      const turnStarted = wasUnmaterialized && !this.unsubscribed ? this.waitForTurnStarted(150) : null;
       dispatched = true;
-      if (expectedTurnId === null) await this.connection.call('turn/start', params);
-      else await this.connection.call('turn/steer', { ...params, expectedTurnId });
+      try {
+        if (expectedTurnId === null) {
+          await this.connection.call('turn/start', {
+            ...params,
+            ...(message.model ? { model: message.model } : {}),
+            ...(message.effort ? { effort: message.effort } : {}),
+          });
+          if (this.unsubscribed) {
+            await this.subscribeAfterFirstTurn();
+          } else if (turnStarted && (await this.latestTurn()) === undefined) {
+            await turnStarted.promise;
+          }
+        } else {
+          await this.connection.call('turn/steer', { ...params, expectedTurnId });
+        }
+      } finally {
+        turnStarted?.cancel();
+      }
     } catch (error) {
       // A disconnect after dispatch may hide a successful submission. Leave those files to TTL cleanup.
       if (!dispatched || (error instanceof AppError && ['CODEX_STALE', 'CODEX_UNSUPPORTED'].includes(error.code))) {
@@ -260,6 +457,48 @@ class Attachment {
       }
       throw error;
     }
+  }
+
+  private async runCommand(input: CommandInput): Promise<TaskCommandResponse> {
+    const task = await this.currentTask();
+    if (input.command === 'clear') {
+      if (!isAbsolute(task.cwd) || !(await stat(task.cwd).catch(() => null))?.isDirectory()) {
+        throw new AppError('The task directory is unavailable.', { statusCode: 422, code: 'SKILL_DIRECTORY_UNAVAILABLE' });
+      }
+      const newThreadId = await this.startThread(task.cwd, input.model);
+      return { ok: true, newThreadId };
+    }
+
+    await this.checkTarget(task, null, input.lastStoredTurnId);
+    if (this.stored) {
+      await this.subscribe();
+      const resumed = await this.currentTask();
+      if (resumed.cwd !== task.cwd) throw stale();
+      await this.checkTarget(resumed, null, input.lastStoredTurnId);
+    }
+
+    if (input.command === 'compact') {
+      await this.connection.call('thread/compact/start', { threadId: this.id });
+      return { ok: true };
+    }
+
+    const instructions = input.instructions?.trim() ?? '';
+    const target = instructions
+      ? { type: 'custom', instructions }
+      : { type: 'uncommittedChanges' };
+    const wasUnmaterialized = this.unmaterialized;
+    const turnStarted = wasUnmaterialized && !this.unsubscribed ? this.waitForTurnStarted(150) : null;
+    try {
+      await this.connection.call('review/start', { threadId: this.id, target });
+      if (this.unsubscribed) {
+        await this.subscribeAfterFirstTurn();
+      } else if (turnStarted && (await this.latestTurn()) === undefined) {
+        await turnStarted.promise;
+      }
+    } finally {
+      turnStarted?.cancel();
+    }
+    return { ok: true };
   }
 
   touch() {
@@ -276,6 +515,10 @@ class Attachment {
     } else if (packet.method === 'thread/status/changed' || packet.method === 'turn/started' ||
                packet.method === 'turn/completed') {
       this.interruptRevision++;
+      if (packet.method === 'turn/started') {
+        for (const notify of this.turnStartedListeners) notify();
+        this.turnStartedListeners.clear();
+      }
     } else if (packet.method === 'serverRequest/resolved') {
       const id = p.requestId as number | string;
       this.pending.get(id)?.finish?.();
@@ -288,6 +531,13 @@ class Attachment {
       const message = taskMessage(String(p.turnId), item);
       if (message) {
         this.live.set(message.id, message);
+        if (message.imageCount || message.userImages?.length || message.toolImages?.length) {
+          this.liveItems.set(message.id, item);
+          if (this.liveItems.size > 40) {
+            const oldest = this.liveItems.keys().next().value!;
+            this.liveItems.delete(oldest);
+          }
+        }
         if (packet.method === 'item/completed') this.completed.add(message.id);
       }
     } else if (packet.method === 'item/agentMessage/delta' && typeof p.delta === 'string') {
@@ -299,34 +549,50 @@ class Attachment {
     if (this.live.size > 100) {
       const first = this.live.keys().next().value!;
       this.live.delete(first);
+      this.liveItems.delete(first);
       this.completed.delete(first);
     }
   }
 
   private async history(cursor: string | null) {
-    const params = { threadId: this.id, sortDirection: 'desc', cursor };
-    if (this.legacyHistory) {
-      // A legacy rollout can page by turn. Items within each turn are chronological.
-      type Turn = { id: string; startedAt: number | null; items: Fields[] };
-      const page = await this.connection.call<{ data: Turn[]; nextCursor: string | null }>('thread/turns/list', {
-        ...params,
-        limit: 5,
-        itemsView: 'full',
-      });
-      const entries = page.data.reverse().flatMap((turn) =>
-        turn.items.map((item) => ({
-          turnId: turn.id,
-          item,
-          startedAtMs: turn.startedAt ? turn.startedAt * 1000 : undefined,
-        })),
-      );
-      return { entries, nextCursor: page.nextCursor };
+    if (!cursor && this.unmaterialized) {
+      return { entries: [], nextCursor: null };
     }
-    const page = await this.connection.call<{ data: Entry[]; nextCursor: string | null }>('thread/items/list', {
-      ...params,
-      limit: 40,
-    });
-    return { entries: page.data.reverse(), nextCursor: page.nextCursor };
+    const params = { threadId: this.id, sortDirection: 'desc', cursor };
+    try {
+      if (this.legacyHistory) {
+        // A legacy rollout can page by turn. Items within each turn are chronological.
+        type Turn = { id: string; startedAt: number | null; items: Fields[] };
+        const page = await this.connection.call<{ data: Turn[]; nextCursor: string | null }>('thread/turns/list', {
+          ...params,
+          limit: 5,
+          itemsView: 'full',
+        });
+        const entries = page.data.reverse().flatMap((turn) =>
+          turn.items.map((item) => ({
+            turnId: turn.id,
+            item,
+            startedAtMs: turn.startedAt ? turn.startedAt * 1000 : undefined,
+          })),
+        );
+        return { entries, nextCursor: page.nextCursor };
+      }
+      const page = await this.connection.call<{ data: Entry[]; nextCursor: string | null }>('thread/items/list', {
+        ...params,
+        limit: 40,
+      });
+      this.sawUnmaterialized = false;
+      return { entries: page.data.reverse(), nextCursor: page.nextCursor };
+    } catch (error) {
+      if (
+        !cursor &&
+        isUnmaterializedHistoryError(error) &&
+        (this.sawUnmaterialized || ((await this.latestTurn()) === undefined && this.unmaterialized))
+      ) {
+        return { entries: [], nextCursor: null };
+      }
+      throw error;
+    }
   }
 
   async page(cursor: string | null): Promise<TaskPage> {
@@ -343,6 +609,7 @@ class Attachment {
         const saved = tail.get(id);
         if (saved?.toolResult && !message.toolResult) {
           this.live.delete(id);
+          this.liveItems.delete(id);
           this.completed.delete(id);
         } else if (
           saved &&
@@ -351,8 +618,10 @@ class Attachment {
           saved.toolResult?.isError === message.toolResult?.isError &&
           saved.toolResult?.content === message.toolResult?.content
         ) {
-          if (this.completed.delete(id)) this.live.delete(id);
-          else this.live.set(id, saved);
+          if (this.completed.delete(id)) {
+            this.live.delete(id);
+            this.liveItems.delete(id);
+          } else this.live.set(id, saved);
         } else tail.set(id, message);
       }
       return { messages: Array.from(tail.values()), nextCursor: page.nextCursor };
@@ -365,14 +634,65 @@ class Attachment {
     return this.page(cursor);
   }
 
+  private async readRawItem(itemRef: string): Promise<Fields | null> {
+    const slash = itemRef.indexOf('/');
+    if (slash <= 0 || slash >= itemRef.length - 1) return null;
+    const cached = this.liveItems.get(itemRef);
+    if (cached) return cached;
+
+    const turnId = itemRef.slice(0, slash);
+    const itemId = itemRef.slice(slash + 1);
+
+    if (!this.legacyHistory) {
+      try {
+        const res = await this.connection.call<{ data: Entry[] }>('thread/items/read', {
+          threadId: this.id,
+          turnId,
+          itemIds: [itemId],
+        });
+        const matched = res.data.find((entry) => entry.turnId === turnId && String(entry.item?.id) === itemId);
+        if (matched?.item) return matched.item;
+      } catch (err) {
+        if (!(err instanceof AppError && err.code === 'CODEX_UNSUPPORTED')) throw err;
+      }
+    }
+
+    let cursor: string | null = null;
+    for (let pageIdx = 0; pageIdx < 8; pageIdx += 1) {
+      const page = await this.history(cursor);
+      const found = page.entries.find((entry) => entry.turnId === turnId && String(entry.item?.id) === itemId);
+      if (found) return found.item;
+      if (!page.nextCursor) break;
+      cursor = page.nextCursor;
+    }
+    return null;
+  }
+
+  async itemImage(kind: 'user' | 'tool', itemRef: string, index: number) {
+    const task = await this.currentTask();
+    const item = await this.readRawItem(itemRef);
+    if (!item) return null;
+    return decodeCodexItemImage(item, kind, index, { cwd: task.cwd, uploadRoot: this.uploadRoot });
+  }
+
   async detail(): Promise<TaskDetail> {
     await this.mutation?.catch(() => {});
     const token = this.token;
     const task = await this.currentTask();
-    const [page, latest] = await Promise.all([
-      this.page(null),
-      this.latestTurn(),
-    ]);
+    let page: TaskPage;
+    let latest: { id: string; status: string } | undefined;
+    if (this.unmaterialized) {
+      latest = await this.latestTurn();
+      if (this.unsubscribed && !this.unmaterialized) {
+        await this.subscribeAfterFirstTurn();
+      }
+      page = await this.page(null);
+    } else {
+      [page, latest] = await Promise.all([
+        this.page(null),
+        this.latestTurn(),
+      ]);
+    }
     if (token !== this.token) throw stale();
     return {
       ...page,
@@ -475,10 +795,40 @@ export class CodexTasks {
     }
   }
 
+  private startFreshThread: StartThreadFn = async (cwd, model) => {
+    const connection = new CodexConnection(this.socket, () => {}, () => {});
+    try {
+      await connection.ready;
+      const created = await connection.call<{ thread?: Fields }>('thread/start', {
+        cwd,
+        ...(model ? { model } : {}),
+      });
+      const newThreadId = typeof created?.thread?.id === 'string' ? created.thread.id : '';
+      if (!isCodexThreadId(newThreadId)) throw stale();
+      const previous = this.attachments.get(newThreadId);
+      const view = Attachment.fromStarted(
+        connection,
+        newThreadId,
+        this.uploadRoot,
+        created?.thread?.historyMode === 'legacy',
+        this.startFreshThread,
+        () => {
+          if (this.attachments.get(newThreadId) === view) this.attachments.delete(newThreadId);
+        },
+      );
+      this.attachments.set(newThreadId, view);
+      previous?.connection.close();
+      return newThreadId;
+    } catch (error) {
+      connection.close();
+      throw error;
+    }
+  };
+
   private async open(id: string) {
     let view = this.attachments.get(id);
     if (!view) {
-      view = new Attachment(this.socket, id, this.uploadRoot, () => {
+      view = new Attachment(this.socket, id, this.uploadRoot, this.startFreshThread, () => {
         if (this.attachments.get(id) === view) this.attachments.delete(id);
       });
       this.attachments.set(id, view);
@@ -490,6 +840,10 @@ export class CodexTasks {
 
   async detail(id: string) {
     return (await this.open(id)).detail();
+  }
+
+  async itemImage(id: string, kind: 'user' | 'tool', itemRef: string, index: number) {
+    return (await this.open(id)).itemImage(kind, itemRef, index);
   }
   private selected(id: string, token: unknown) {
     const view = this.attachments.get(id);
@@ -512,17 +866,43 @@ export class CodexTasks {
     return this.selected(id, token).skills();
   }
 
+  models(id: string, token: unknown) {
+    return this.selected(id, token).models();
+  }
+
   files(id: string, token: unknown, expectedRoot: unknown, directory: unknown, page: unknown) {
     return this.selected(id, token).files(expectedRoot, directory, page);
   }
 
+  async command(id: string, body: TaskCommandRequest): Promise<TaskCommandResponse> {
+    const { attachment, command, expectedTurnId, lastStoredTurnId, instructions, model } = body ?? {};
+    if (command !== 'clear' && command !== 'compact' && command !== 'review') throw badInput();
+    if (expectedTurnId !== undefined && expectedTurnId !== null) throw badInput();
+    if (instructions !== undefined && (typeof instructions !== 'string' || instructions.length > 16000)) throw badInput();
+    const cleanModel = model === undefined ? undefined : parseOptionalModelToken(model, 128);
+    return this.selected(id, attachment).command({
+      command,
+      lastStoredTurnId,
+      ...(instructions ? { instructions } : {}),
+      ...(cleanModel ? { model: cleanModel } : {}),
+    });
+  }
+
   async send(id: string, body: TaskSendRequest) {
-    const { attachment, expectedTurnId, lastStoredTurnId, text = '', skillIds = [] } = body ?? {};
+    const { attachment, expectedTurnId, lastStoredTurnId, text = '', skillIds = [], model, effort } = body ?? {};
     if (typeof text !== 'string' || text.length > 16000 || !Array.isArray(skillIds) ||
         skillIds.length > MAX_TASK_SKILLS || skillIds.some(id => typeof id !== 'string' || !id || id.length > 128)) throw badInput();
+    const cleanModel = model === undefined ? undefined : parseOptionalModelToken(model, 128);
+    const cleanEffort = effort === undefined ? undefined : parseOptionalModelToken(effort, 32);
     const images = validateIncomingImages(body?.images);
     if (!text.trim() && !images.length && !skillIds.length) throw badInput();
-    const message = { text, images, skillIds: [...new Set(skillIds)] };
+    const message: MessageInput = {
+      text,
+      images,
+      skillIds: [...new Set(skillIds)],
+      ...(cleanModel ? { model: cleanModel } : {}),
+      ...(cleanEffort ? { effort: cleanEffort } : {}),
+    };
     await this.selected(id, attachment).send(message, expectedTurnId, lastStoredTurnId);
   }
 

@@ -102,8 +102,8 @@ test('a Codex pane is a terminal: no transcript, no structured action, raw input
   assert.equal(session.transcript, 'unavailable');
   assert.equal(session.transcriptAvailable, false);
   assert.equal(activityLookups, 0);
-  const body = { tmux: paneA, generation, message: 'hello', promptId: 'screen-prompt', choices: [1] };
-  for (const endpoint of ['send', 'prompt', 'prompt/custom', 'files']) {
+  const body = { tmux: paneA, generation, message: 'hello', model: 'opus', promptId: 'screen-prompt', choices: [1] };
+  for (const endpoint of ['send', 'model', 'prompt', 'prompt/custom', 'files']) {
     const refused = await request(`/sessions/${idA}/${endpoint}`, body);
     assert.equal(refused.status, 409, endpoint);
     assert.equal(refused.body.code, 'PANE_IS_TERMINAL_ONLY', endpoint);
@@ -523,4 +523,106 @@ test('alias endpoint enforces target verification and session list applies alias
   const updatedSessions = afterClear.body.sessions as Array<{ title: string; alias: string | null }>;
   assert.equal(updatedSessions[0]?.title, 'work-1');
   assert.equal(updatedSessions[0]?.alias, null);
+});
+
+test('Claude model switching validates allowlist, enforces idle verified pane state, and surfaces active model', async (t) => {
+  let activePrompt: {
+    id: string;
+    kind: 'approval';
+    title: string;
+    question: string;
+    body: null;
+    options: Array<{ label: string }>;
+    multiSelect: false;
+    customOptionNumber: null;
+  } | null = null;
+
+  const { calls, request } = await fixture(t, {
+    discover: async () => ({
+      ok: true,
+      sessions: [{ ...discovered(paneA), providerSessionId: 'native-1', binding: 'observed' as const }],
+    }),
+    resolveActivity: (async () => ({
+      status: 'resolved',
+      activity: 'idle',
+      terminalOutcome: null,
+      appSession: { session_id: 'app-sess-1' },
+    })) as never,
+    readPrompt: (async () => activePrompt) as never,
+    fetchHistoryPage: (async () => ({
+      messages: [
+        {
+          id: 'm1',
+          sessionId: 'app-sess-1',
+          timestamp: '2026-07-03T10:00:00.000Z',
+          provider: 'claude',
+          kind: 'text',
+          role: 'assistant',
+          content: 'Ready.',
+          model: 'claude-sonnet-4-6',
+        },
+      ],
+      hasMore: false,
+      total: 1,
+      cursorLost: false,
+    })) as never,
+  });
+
+  // Initial detail detects transcript assistant model.
+  const initialDetail = await request(`/sessions/${idA}/detail?limit=20`);
+  assert.equal(initialDetail.status, 200);
+  assert.equal((initialDetail.body.session as { model?: string }).model, 'claude-sonnet-4-6');
+
+  // Unallowlisted model strings are rejected with 400 before sending anything to tmux.
+  const badModel = await request(`/sessions/${idA}/model`, {
+    model: 'opus; rm -rf /',
+    tmux: paneA,
+    generation,
+  });
+  assert.equal(badModel.status, 400);
+  assert.equal(badModel.body.code, 'INVALID_MODEL');
+  assert.deepEqual(calls.sent, []);
+
+  // Stale generation or mismatched pane is rejected with 409.
+  const wrongPane = await request(`/sessions/${idB}/model`, {
+    model: 'opus',
+    tmux: paneA,
+    generation,
+  });
+  assert.equal(wrongPane.status, 409);
+  assert.deepEqual(calls.sent, []);
+
+  // While an interactive approval prompt is open, switching model is refused with 409.
+  activePrompt = {
+    id: 'p1',
+    kind: 'approval',
+    title: 'Allow command',
+    question: 'Run?',
+    body: null,
+    options: [{ label: 'Yes' }],
+    multiSelect: false,
+    customOptionNumber: null,
+  };
+  const blockedByPrompt = await request(`/sessions/${idA}/model`, {
+    model: 'opus',
+    tmux: paneA,
+    generation,
+  });
+  assert.equal(blockedByPrompt.status, 409);
+  assert.equal(blockedByPrompt.body.code, 'MODEL_SWITCH_BUSY');
+  assert.deepEqual(calls.sent, []);
+
+  // Once idle, switching sends `/model opus` to the verified pane and updates detail.
+  activePrompt = null;
+  const switched = await request(`/sessions/${idA}/model`, {
+    model: 'opus',
+    tmux: paneA,
+    generation,
+  });
+  assert.equal(switched.status, 200);
+  assert.equal(switched.body.model, 'opus');
+  assert.deepEqual(calls.sent, ['%1:text:/model opus']);
+
+  const updatedDetail = await request(`/sessions/${idA}/detail?limit=20`);
+  assert.equal((updatedDetail.body.session as { model?: string }).model, 'opus');
 });

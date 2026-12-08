@@ -101,12 +101,20 @@ const OFFLINE_HTML = `<!doctype html>
   </main>
   <script>
     (function () {
-      var zh = /^zh/i.test(navigator.language || '');
+      var stored = null;
+      try {
+        stored = window.localStorage.getItem('dodomux_locale');
+      } catch (_) {
+        stored = null;
+      }
+      var zh = stored === 'zh';
+      document.documentElement.lang = zh ? 'zh-CN' : 'en';
       var titleEl = document.getElementById('t-title');
       var bodyEl = document.getElementById('t-body');
       var statusEl = document.getElementById('t-status');
       var btn = document.getElementById('retry-btn');
       if (zh) {
+        document.title = 'DodoMux 离线';
         titleEl.textContent = 'DodoMux 连接暂时离线';
         bodyEl.textContent = '正在等待 HTTPS / WSS 隧道恢复。你机器上后台运行的 tmux 会话不受任何影响。';
         btn.textContent = '立即重试';

@@ -10,6 +10,7 @@ nothing here discovers, binds or controls a pane. Pane sessions stay in
 | `connection.ts` | One JSON-RPC WebSocket over the daemon's control socket; maps failures to `CODEX_OFFLINE` (503), `CODEX_UNSUPPORTED` (502), `CODEX_FAILED` (502) and `CODEX_STALE` (409) |
 | `index.ts` | `CodexTasks`: the live list, saved catalog, and one connection per open task |
 | `presentation.ts` | Thread → task summary, item → message, server request → prompt, answer → response |
+| `images.ts` | Inline & workspace/upload-contained raster image extraction and magic-byte verification |
 | `../../routes/codex-tasks.ts` | `/api/dodo/codex-tasks` |
 
 ## Rules
@@ -46,7 +47,14 @@ nothing here discovers, binds or controls a pane. Pane sessions stay in
 
 图片沿用 Claude 的栅格图片校验及 24 小时暂存清理，暂存目录权限为 0700，文件为 0600。
 发送边界会再次核对目标。明确未提交的暂存图片会删除；请求发出后连接中断时，保留至常规清理。
-手机历史显示图片数量和技能名称。
+`GET /api/dodo/codex-tasks/:id/item-image` 按需返回经魔数校验的内联栅格图片或位于暂存目录、当前任务工作目录真实路径内的图片文件。
+
+### 模型与内置指令
+
+`GET /api/dodo/codex-tasks/:id/models?attachment=…` 列出当前账号可见的非隐藏模型及支持的推理强度；
+空闲任务发送新轮次（`turn/start`）时可通过 `model` 与 `effort` 覆盖本轮及后续轮次设置。
+`POST /api/dodo/codex-tasks/:id/commands` 支持三项内置动作：`clear`（在独立任务连接上调用 `thread/start` 于同工作目录新建并直接订阅空白会话，在首条消息落盘前按空历史返回详情并允许首发 `turn/start`）、
+`compact`（空闲态调用 `thread/compact/start`）与 `review`（空闲态调用 `review/start`）。
 
 ### 停止当前轮次
 
