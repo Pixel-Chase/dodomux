@@ -90,6 +90,15 @@ test('a keyboard resizing both viewports retains its pre-focus reference', () =>
   assert.equal(nextKeyboardState(start, { ...short, height: 477, visualHeight: 477, editing: true }).open, true);
 });
 
+test('a focused field stays within the visible window even without a pre-keyboard baseline', () => {
+  const initial = { ...short, height: 477, visualHeight: 477, editing: true };
+  assert.equal(nextKeyboardState(null, initial).open, false);
+  assert.deepEqual(viewportFrame(initial, false, 0, 874, () => true), { height: 477, top: 0 });
+  const accessory = { ...short, visualHeight: 798, editing: true };
+  assert.deepEqual(viewportFrame(accessory, false, 6, 874, () => true), { height: 798, top: 6 });
+  assert.deepEqual(viewportFrame({ ...initial, scale: 2 }, false, 0, 874, () => true), { height: null, top: 0 });
+});
+
 test('a keyboard frame follows the visible top as well as its height', () => {
   const open = { ...short, editing: true, visualHeight: 477 };
   assert.deepEqual(viewportFrame(open, true, 0, full.height, () => assert.fail('unexpected hit test')), { height: 477, top: 0 });

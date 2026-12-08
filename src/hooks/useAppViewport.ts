@@ -45,6 +45,7 @@ export function useAppViewport(): void {
     let stable: StableSize | null = null;
     let keyboardState: KeyboardState | null = null;
     let raf = 0;
+    let focusTimers: number[] = [];
 
     const update = () => {
       raf = 0;
@@ -81,17 +82,31 @@ export function useAppViewport(): void {
     };
 
     const schedule = () => { if (!raf) raf = requestAnimationFrame(update); };
+    // iOS can finish moving the visual viewport after the focus event and its
+    // first animation frame. Also cover a tap reopening an already focused input.
+    const sampleFocusTransition = (event: Event) => {
+      const textField = event.target instanceof HTMLElement && isTextEntry(event.target as HTMLInputElement);
+      if (event.type === 'pointerup' && !textField) return;
+      schedule();
+      if (!textField && !keyboardState?.open) return;
+      focusTimers.forEach(id => window.clearTimeout(id));
+      focusTimers = [120, 350, 700].map(delay => window.setTimeout(schedule, delay));
+    };
+    const fieldEvents = ['focusin', 'focusout', 'pointerup'];
+    for (const event of fieldEvents) document.addEventListener(event, sampleFocusTransition, true);
     update();
     // Both a restored PWA and a newly attached status bar can change the
     // available space without a focus transition.
     const events: [EventTarget, string][] = [
       [window, 'resize'], [window, 'scroll'], [window, 'pageshow'],
-      [document, 'visibilitychange'], [document, 'focusin'], [document, 'focusout'],
+      [document, 'visibilitychange'],
     ];
     if (vv) events.push([vv, 'resize'], [vv, 'scroll']);
     for (const [target, event] of events) target.addEventListener(event, schedule, { passive: true });
     return () => {
       for (const [target, event] of events) target.removeEventListener(event, schedule);
+      for (const event of fieldEvents) document.removeEventListener(event, sampleFocusTransition, true);
+      focusTimers.forEach(id => window.clearTimeout(id));
       cancelAnimationFrame(raf);
       for (const name of ['--app-visible-height', '--app-visible-top', '--app-safe-bottom']) {
         html.style.removeProperty(name);
