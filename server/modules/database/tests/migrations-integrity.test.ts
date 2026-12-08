@@ -116,3 +116,17 @@ test('migration 16 adds the decision-key-leading outbox index to existing databa
     db.close();
   }
 });
+
+test('migration 24 adds users.locale even when version 23 was already recorded without it', () => {
+  const db = createLegacyDatabase();
+  try {
+    seedJournalThrough(db, 23);
+    assert.equal(columnNames(db, 'users').includes('locale'), false);
+
+    runMigrations(db);
+    assert.equal(columnNames(db, 'users').includes('locale'), true);
+    assert.equal(migrationVersions(db).includes(24), true);
+  } finally {
+    db.close();
+  }
+});

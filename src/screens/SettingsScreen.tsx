@@ -12,6 +12,8 @@ import { setViewportDiagnostics, useViewportDiagnosticsEnabled } from '../compon
 import type { SocketConnectionState } from '../hooks/useDodoSocket';
 import { LOCALES, LOCALE_NATIVE_NAMES } from '../i18n/locale';
 import { useI18n } from '../i18n/useI18n';
+import { THEME_PREFERENCES } from '../theme/theme';
+import { useTheme } from '../theme/useTheme';
 import type { PasskeyDeviceItem } from '../types/dodo';
 import { resolveApiError } from '../utils/apiError';
 import { apiFetch } from '../utils/dodoApi';
@@ -308,6 +310,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   onNavigate,
 }) => {
   const { t, locale, setLocale } = useI18n();
+  const { preference: themePreference, setPreference: setThemePreference } = useTheme();
   const viewportDiagnostics = useViewportDiagnosticsEnabled();
   const [deviceCount, setDeviceCount] = useState<number | null>(null);
   const [eventPrefs, setEventPrefs] = useState<NotificationEventPrefs>({
@@ -596,6 +599,38 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         <section className="space-y-2.5">
           <h2 className="px-1 text-xs font-semibold tracking-wide text-muted uppercase">{t('settings.quota')}</h2>
           <ClaudeQuotaSetting />
+        </section>
+
+        <section className="space-y-2.5">
+          <h2 className="px-1 text-xs font-semibold tracking-wide text-muted uppercase">{t('settings.appearance')}</h2>
+          <div className="flex items-center justify-between gap-4 rounded-2xl bg-surface px-4 py-3">
+            <span className="text-[15px] font-medium text-ink">{t('settings.appearance.title')}</span>
+            <div
+              role="radiogroup"
+              aria-label={t('settings.appearance.title')}
+              className="inline-flex rounded-xl bg-canvas p-1"
+            >
+              {THEME_PREFERENCES.map((candidate) => {
+                const selected = candidate === themePreference;
+                return (
+                  <button
+                    key={candidate}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    onClick={() => setThemePreference(candidate)}
+                    className={`rounded-lg px-3 py-1 text-xs transition-all ${
+                      selected
+                        ? 'bg-soft font-semibold text-mint'
+                        : 'font-medium text-muted hover:text-ink'
+                    }`}
+                  >
+                    {t(`settings.appearance.${candidate}`)}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </section>
 
         <section className="space-y-2.5">

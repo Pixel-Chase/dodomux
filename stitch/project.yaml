@@ -6,3 +6,8 @@ projects:
   web:
     projectId: "854927689579049053"
     designSystemId: "assets/canvas_node_node_assets_4ad68c46f91d4906b46893f8b018e6ce"
+  # 浅色主题参考稿(Design System: Medical Fresh)。DESIGN_V2 项目无法追加
+  # Design System,所以放在独立项目里;只取配色,字体与圆角沿用 Neo Mint。
+  app-light:
+    projectId: "1364707709487668307"
+    designSystemId: "assets/7aabb77adf7645ddb32683997d3b31b9"

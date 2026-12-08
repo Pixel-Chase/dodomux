@@ -71,7 +71,7 @@ const CodeBlock: React.FC<{ children?: React.ReactNode }> = ({ children }) => {
 };
 
 const MarkdownBody: React.FC<{ text: string }> = ({ text }) => (
-  <div className="prose prose-sm max-w-none text-[15px] leading-relaxed wrap-break-word prose-invert prose-headings:font-display prose-headings:text-ink prose-p:text-body prose-a:text-mint prose-strong:text-ink prose-code:rounded-md prose-code:bg-surface prose-code:px-1.5 prose-code:py-0.5 prose-code:font-mono prose-code:text-caption prose-code:text-mint prose-code:before:content-none prose-code:after:content-none">
+  <div className="prose-dodo prose prose-sm max-w-none text-[15px] leading-relaxed wrap-break-word prose-headings:font-display prose-headings:text-ink prose-p:text-body prose-a:text-mint prose-strong:text-ink prose-code:rounded-md prose-code:bg-surface prose-code:px-1.5 prose-code:py-0.5 prose-code:font-mono prose-code:text-caption prose-code:text-mint prose-code:before:content-none prose-code:after:content-none">
     <ReactMarkdown
       remarkPlugins={[remarkGfm]}
       components={{

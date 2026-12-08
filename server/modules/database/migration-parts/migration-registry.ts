@@ -206,5 +206,13 @@ export const MIGRATIONS: Migration[] = [
       addColumnToTableIfNotExists(db, 'users', columns, 'locale', 'TEXT');
     },
   },
+  {
+    version: 24,
+    migrate: (db) => {
+      if (!tableExists(db, 'users')) return;
+      const columns = getTableInfo(db, 'users').map((column) => column.name);
+      addColumnToTableIfNotExists(db, 'users', columns, 'locale', 'TEXT');
+    },
+  },
 ];
 

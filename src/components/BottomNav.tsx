@@ -32,8 +32,8 @@ export const BottomNav: React.FC<{ active: NavTarget; onNavigate: (target: NavTa
               onClick={() => onNavigate(target)}
               className={`flex min-h-11 flex-col items-center justify-center rounded-xl px-3 py-1.5 transition-all duration-150 ease-out active:scale-95 ${
                 isActive
-                  ? 'bg-mint-on text-mint-strong'
-                  : 'text-[#94a3b8] hover:bg-[#334155] hover:text-[#f8fafc]'
+                  ? 'bg-mint-tint text-mint-strong'
+                  : 'text-panel-muted hover:bg-panel-line hover:text-panel-ink'
               }`}
             >
               <MaterialIcon name={icon} size={22} filled={isActive} />

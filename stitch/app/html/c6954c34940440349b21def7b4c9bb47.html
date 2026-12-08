@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport"/>
+<title>DodoMux - 会话列表</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "on-secondary": "#ffffff",
+            "surface-soft": "#F0FDFA",
+            "ink": "#1A2E35",
+            "primary-dark": "#155E75",
+            "body": "#4B6A72",
+            "surface-container-lowest": "#ffffff",
+            "on-tertiary-container": "#ffe8d6",
+            "on-tertiary-fixed-variant": "#693c00",
+            "review": "#0E7490",
+            "on-tertiary-fixed": "#2c1600",
+            "surface-dim": "#d7dadd",
+            "on-primary-fixed-variant": "#004d62",
+            "tertiary": "#794602",
+            "on-secondary-container": "#006f64",
+            "surface": "#FFFFFF",
+            "secondary-container": "#6df5e1",
+            "secondary": "#006b5f",
+            "primary": "#005a71",
+            "inverse-primary": "#81d1f0",
+            "inverse-surface": "#2d3133",
+            "outline": "#6f787d",
+            "tertiary-fixed": "#ffdcbd",
+            "primary-fixed-dim": "#81d1f0",
+            "surface-container-high": "#e6e8eb",
+            "surface-tint": "#006781",
+            "border": "#D5E8E6",
+            "on-secondary-fixed-variant": "#005048",
+            "on-surface": "#181c1e",
+            "error": "#DC2626",
+            "surface-container": "#ebeef0",
+            "primary-fixed": "#b9eaff",
+            "surface-container-highest": "#e0e3e5",
+            "on-secondary-fixed": "#00201c",
+            "on-tertiary": "#ffffff",
+            "on-primary": "#ffffff",
+            "tertiary-fixed-dim": "#ffb86f",
+            "secondary-fixed": "#71f8e4",
+            "on-primary-fixed": "#001f29",
+            "inverse-on-surface": "#eef1f3",
+            "surface-container-low": "#f1f4f6",
+            "pending": "#F59E0B",
+            "primary-container": "#0e7490",
+            "primary-soft": "#CFFAFE",
+            "on-error": "#ffffff",
+            "on-error-container": "#93000a",
+            "on-primary-container": "#d3f1ff",
+            "canvas": "#F8FDFD",
+            "outline-variant": "#bec8cd",
+            "surface-bright": "#f7fafc",
+            "tertiary-container": "#965e1c",
+            "on-background": "#181c1e",
+            "background": "#f7fafc",
+            "error-container": "#ffdad6",
+            "surface-variant": "#e0e3e5",
+            "success": "#047857",
+            "on-surface-variant": "#3f484c",
+            "muted": "#8FAAB3",
+            "secondary-fixed-dim": "#4fdbc8"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "space-lg": "24px",
+            "space-md": "16px",
+            "space-xs": "8px",
+            "space-xl": "32px",
+            "margin": "32px",
+            "space-sm": "12px",
+            "gutter": "24px"
+          },
+          "fontFamily": {
+            "body-md": ["\"Inter, sans-serif\""],
+            "caption-uppercase": ["\"Inter, sans-serif\""],
+            "display-xl": ["\"Inter, sans-serif\""],
+            "title-lg": ["\"Inter, sans-serif\""],
+            "title-md": ["\"Inter, sans-serif\""],
+            "button": ["\"Inter, sans-serif\""],
+            "display-lg": ["\"Inter, sans-serif\""],
+            "display-md": ["\"Inter, sans-serif\""],
+            "nav-link": ["\"Inter, sans-serif\""],
+            "body-sm": ["\"Inter, sans-serif\""],
+            "caption": ["\"Inter, sans-serif\""],
+            "mono": ["\"JetBrains Mono\"", "monospace"]
+          },
+          "fontSize": {
+            "body-md": ["16px", { "lineHeight": "1.55", "letterSpacing": "0", "fontWeight": "400" }],
+            "caption-uppercase": ["12px", { "lineHeight": "1.3", "letterSpacing": "1.2px", "fontWeight": "700" }],
+            "display-xl": ["64px", { "lineHeight": "1.05", "letterSpacing": "-0.8px", "fontWeight": "600" }],
+            "title-lg": ["22px", { "lineHeight": "1.3", "letterSpacing": "0", "fontWeight": "600" }],
+            "title-md": ["18px", { "lineHeight": "1.4", "letterSpacing": "0", "fontWeight": "650" }],
+            "button": ["14px", { "lineHeight": "1", "letterSpacing": "0", "fontWeight": "700" }],
+            "display-lg": ["46px", { "lineHeight": "1.1", "letterSpacing": "-0.4px", "fontWeight": "600" }],
+            "display-md": ["32px", { "lineHeight": "1.16", "letterSpacing": "-0.1px", "fontWeight": "600" }],
+            "nav-link": ["14px", { "lineHeight": "1.4", "letterSpacing": "0", "fontWeight": "600" }],
+            "body-sm": ["14px", { "lineHeight": "1.5", "letterSpacing": "0", "fontWeight": "400" }],
+            "caption": ["13px", { "lineHeight": "1.35", "letterSpacing": "0.2px", "fontWeight": "600" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 500, 'GRAD' 0, 'opsz' 24;
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-canvas text-ink font-body-md antialiased min-h-screen pb-24 selection:bg-primary-soft selection:text-primary">
+<!-- TopAppBar -->
+<header class="sticky top-0 z-40 bg-surface shadow-sm">
+<div class="flex justify-between items-center w-full px-4 py-3">
+<div class="flex items-center gap-3">
+<div class="w-9 h-9 rounded-xl bg-primary-soft flex items-center justify-center text-primary">
+<span class="material-symbols-outlined text-[22px]" data-icon="terminal">terminal</span>
+</div>
+<div class="flex flex-col">
+<div class="flex items-center gap-2">
+<h1 class="text-title-lg font-title-lg font-bold tracking-tight text-primary">DodoMux</h1>
+<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-surface-soft border border-border">
+<span class="w-2 h-2 rounded-full bg-success animate-pulse"></span>
+<span class="font-caption text-caption text-success">MacBook-Pro · 已连接</span>
+</span>
+</div>
+</div>
+</div>
+<button aria-label="新建会话" class="w-10 h-10 rounded-full flex items-center justify-center text-primary hover:bg-surface-container active:scale-95 transition-all duration-200" type="button">
+<span class="material-symbols-outlined text-[26px]" data-icon="add_circle">add_circle</span>
+</button>
+</div>
+</header>
+<main class="max-w-md mx-auto px-4 pt-4 space-y-5">
+<!-- Filter Chips -->
+<section aria-label="会话筛选">
+<div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1" id="filter-chips">
+<button class="filter-chip shrink-0 px-3.5 py-1.5 rounded-full font-button text-button bg-primary text-on-primary shadow-sm transition-all duration-200" data-filter="all">
+          全部 (3)
+        </button>
+<button class="filter-chip shrink-0 px-3.5 py-1.5 rounded-full font-caption text-caption bg-surface border border-border text-body hover:bg-surface-soft transition-all duration-200" data-filter="pending">
+          待我处理 (1)
+        </button>
+<button class="filter-chip shrink-0 px-3.5 py-1.5 rounded-full font-caption text-caption bg-surface border border-border text-body hover:bg-surface-soft transition-all duration-200" data-filter="Claude">
+          Claude
+        </button>
+<button class="filter-chip shrink-0 px-3.5 py-1.5 rounded-full font-caption text-caption bg-surface border border-border text-body hover:bg-surface-soft transition-all duration-200" data-filter="Codex">
+          Codex
+        </button>
+</div>
+</section>
+<!-- Priority Section: 待我处理 -->
+<section class="space-y-2.5" id="priority-section">
+<div class="flex items-center justify-between px-0.5">
+<h2 class="font-caption-uppercase text-caption-uppercase text-primary flex items-center gap-1.5">
+<span class="w-2 h-2 rounded-full bg-pending"></span>
+          待我处理
+        </h2>
+<span class="font-caption text-caption text-muted">需要立即确认</span>
+</div>
+<!-- Priority Card: dodomux-ui -->
+<article class="session-card bg-surface rounded-xl border-2 border-pending/50 shadow-sm overflow-hidden transition-all duration-200 active:scale-[0.99]" data-agent="Claude" data-status="pending">
+<div class="p-4 space-y-3 bg-gradient-to-br from-tertiary-fixed/25 via-surface to-surface">
+<!-- Header Row -->
+<div class="flex items-start justify-between gap-2">
+<div class="flex items-center gap-2 flex-wrap">
+<h3 class="font-title-md text-title-md font-bold text-ink">dodomux-ui</h3>
+<span class="px-2 py-0.5 rounded-md bg-primary-soft text-primary font-caption text-caption">Claude</span>
+</div>
+<span class="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-pending/15 text-tertiary font-caption text-caption">
+<span class="w-1.5 h-1.5 rounded-full bg-pending animate-ping"></span>
+              等待审批
+            </span>
+</div>
+<!-- Working Directory -->
+<div class="flex items-center gap-1.5 text-body">
+<span class="material-symbols-outlined text-[16px] text-muted" data-icon="folder">folder</span>
+<code class="font-mono text-[13px] text-primary-dark bg-surface-soft px-2 py-0.5 rounded border border-border">~/playground/dodomux</code>
+</div>
+<!-- Latest Message Summary -->
+<div class="p-3 rounded-lg bg-surface-soft border border-border">
+<p class="font-body-sm text-body-sm text-ink font-medium">等待审批：要运行 <code class="font-mono text-[13px] text-primary">npm run verify</code> 吗？</p>
+</div>
+<!-- Footer & CTA -->
+<div class="flex items-center justify-between pt-1">
+<span class="font-caption text-caption text-muted">2 分钟前</span>
+<span class="inline-flex items-center gap-1 font-button text-button text-primary">
+              点击查看详情 / 立即审批
+              <span class="material-symbols-outlined text-[18px]" data-icon="arrow_forward">arrow_forward</span>
+</span>
+</div>
+</div>
+</article>
+</section>
+<!-- All Sessions List -->
+<section class="space-y-2.5" id="all-sessions-section">
+<div class="flex items-center justify-between px-0.5">
+<h2 class="font-caption-uppercase text-caption-uppercase text-body">全部会话</h2>
+<span class="font-caption text-caption text-muted">按最近活动排序</span>
+</div>
+<div class="space-y-3">
+<!-- Session 2: api-refactor -->
+<article class="session-card bg-surface rounded-xl border border-border p-4 space-y-3 shadow-sm transition-all duration-200 active:scale-[0.99]" data-agent="Codex" data-status="running">
+<div class="flex items-start justify-between gap-2">
+<div class="flex items-center gap-2 flex-wrap">
+<h3 class="font-title-md text-title-md font-bold text-ink">api-refactor</h3>
+<span class="px-2 py-0.5 rounded-md bg-secondary-container/40 text-on-secondary-container font-caption text-caption">Codex</span>
+</div>
+<span class="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-soft border border-border text-success font-caption text-caption">
+<span class="w-2 h-2 rounded-full bg-success animate-pulse"></span>
+              运行中
+            </span>
+</div>
+<div class="flex items-center gap-1.5 text-body">
+<span class="material-symbols-outlined text-[16px] text-muted" data-icon="folder">folder</span>
+<code class="font-mono text-[13px] text-body bg-surface-container-low px-2 py-0.5 rounded">~/work/api</code>
+</div>
+<p class="font-body-sm text-body-sm text-body">正在修改 <code class="font-mono text-[13px] text-ink">server/routes/auth.js</code></p>
+<div class="flex items-center justify-between pt-1 border-t border-border/60">
+<span class="font-caption text-caption text-muted">刚刚</span>
+<span class="font-caption text-caption text-muted flex items-center gap-1">
+<span class="material-symbols-outlined text-[14px]" data-icon="swipe_left">swipe_left</span>
+              左滑可重命名或关闭会话
+            </span>
+</div>
+</article>
+<!-- Session 3: docs-sync -->
+<article class="session-card bg-surface rounded-xl border border-border p-4 space-y-3 shadow-sm transition-all duration-200 active:scale-[0.99]" data-agent="Claude" data-status="idle">
+<div class="flex items-start justify-between gap-2">
+<div class="flex items-center gap-2 flex-wrap">
+<h3 class="font-title-md text-title-md font-bold text-ink">docs-sync</h3>
+<span class="px-2 py-0.5 rounded-md bg-primary-soft text-primary font-caption text-caption">Claude</span>
+</div>
+<span class="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container-low text-on-surface-variant font-caption text-caption">
+<span class="w-2 h-2 rounded-full bg-muted"></span>
+              空闲
+            </span>
+</div>
+<div class="flex items-center gap-1.5 text-body">
+<span class="material-symbols-outlined text-[16px] text-muted" data-icon="folder">folder</span>
+<code class="font-mono text-[13px] text-body bg-surface-container-low px-2 py-0.5 rounded">~/notes</code>
+</div>
+<p class="font-body-sm text-body-sm text-muted">暂无新消息</p>
+<div class="flex items-center justify-between pt-1 border-t border-border/60">
+<span class="font-caption text-caption text-muted">1 小时前</span>
+<span class="material-symbols-outlined text-[18px] text-muted" data-icon="chevron_right">chevron_right</span>
+</div>
+</article>
+</div>
+</section>
+</main>
+<!-- BottomNavBar -->
+<nav aria-label="主导航" class="fixed bottom-0 left-0 w-full z-50 flex justify-around items-center px-2 py-2 bg-surface shadow-[0_-2px_10px_rgba(0,90,113,0.06)]">
+<a class="flex flex-col items-center justify-center bg-primary-soft dark:bg-primary-container text-primary dark:text-on-primary-container rounded-xl px-4 py-1.5 transition-all duration-200 active:scale-95" href="#">
+<span class="material-symbols-outlined text-[22px]" data-icon="chat_bubble" style="font-variation-settings: 'FILL' 1;">chat_bubble</span>
+<span class="text-nav-link font-nav-link mt-0.5">会话</span>
+</a>
+<a class="flex flex-col items-center justify-center text-on-surface-variant dark:text-surface-variant px-4 py-1.5 rounded-xl hover:bg-surface-container hover:text-on-surface transition-all duration-200 active:scale-95" href="#">
+<span class="material-symbols-outlined text-[22px]" data-icon="code">code</span>
+<span class="text-nav-link font-nav-link mt-0.5">Codex</span>
+</a>
+<a class="flex flex-col items-center justify-center text-on-surface-variant dark:text-surface-variant px-4 py-1.5 rounded-xl hover:bg-surface-container hover:text-on-surface transition-all duration-200 active:scale-95" href="#">
+<span class="material-symbols-outlined text-[22px]" data-icon="monitoring">monitoring</span>
+<span class="text-nav-link font-nav-link mt-0.5">状态</span>
+</a>
+<a class="flex flex-col items-center justify-center text-on-surface-variant dark:text-surface-variant px-4 py-1.5 rounded-xl hover:bg-surface-container hover:text-on-surface transition-all duration-200 active:scale-95" href="#">
+<span class="material-symbols-outlined text-[22px]" data-icon="settings">settings</span>
+<span class="text-nav-link font-nav-link mt-0.5">设置</span>
+</a>
+</nav>
+<script>
+    const chips = document.querySelectorAll('.filter-chip');
+    const cards = document.querySelectorAll('.session-card');
+    const prioritySection = document.getElementById('priority-section');
+    const allSessionsSection = document.getElementById('all-sessions-section');
+
+    chips.forEach(chip => {
+      chip.addEventListener('click', () => {
+        const filter = chip.dataset.filter;
+
+        chips.forEach(c => {
+          c.classList.remove('bg-primary', 'text-on-primary', 'shadow-sm', 'font-button', 'text-button');
+          c.classList.add('bg-surface', 'border', 'border-border', 'text-body', 'font-caption', 'text-caption');
+        });
+        chip.classList.remove('bg-surface', 'border', 'border-border', 'text-body', 'font-caption', 'text-caption');
+        chip.classList.add('bg-primary', 'text-on-primary', 'shadow-sm', 'font-button', 'text-button');
+
+        let visiblePriority = 0;
+        let visibleRegular = 0;
+
+        cards.forEach(card => {
+          const agent = card.dataset.agent;
+          const status = card.dataset.status;
+          const matches =
+            filter === 'all' ||
+            (filter === 'pending' && status === 'pending') ||
+            agent === filter;
+
+          card.style.display = matches ? 'block' : 'none';
+          if (matches) {
+            if (status === 'pending') visiblePriority++;
+            else visibleRegular++;
+          }
+        });
+
+        prioritySection.style.display = visiblePriority > 0 ? 'block' : 'none';
+        allSessionsSection.style.display = visibleRegular > 0 ? 'block' : 'none';
+      });
+    });
+  </script>
+</body></html>

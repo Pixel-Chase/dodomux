@@ -27,8 +27,32 @@ const OFFLINE_HTML = `<!doctype html>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
   <title>DodoMux Offline</title>
+  <script>
+    (function () {
+      var stored = null;
+      try { stored = window.localStorage.getItem('dodomux.theme'); } catch (_) {}
+      var theme = stored === 'light' || stored === 'dark' ? stored : null;
+      if (!theme) {
+        theme = window.matchMedia && !window.matchMedia('(prefers-color-scheme: dark)').matches ? 'light' : 'dark';
+      }
+      document.documentElement.dataset.theme = theme;
+    })();
+  </script>
   <style>
-    :root { color-scheme: dark; }
+    :root {
+      color-scheme: dark;
+      --canvas: #0b1220; --surface: #111c2e; --line: rgba(39, 64, 95, 0.55);
+      --ink: #e6fffb; --body: #b9d7e3; --muted: #7da6b8; --mint: #57f1db;
+      --pending: #fbbf24; --pending-glow: rgba(251, 191, 36, 0.6);
+      --button: #2dd4bf; --button-text: #003731;
+    }
+    :root[data-theme='light'] {
+      color-scheme: light;
+      --canvas: #f6fafb; --surface: #ffffff; --line: #d5e3e6;
+      --ink: #1a2e35; --body: #3f5a63; --muted: #66818a; --mint: #0c6a84;
+      --pending: #f59e0b; --pending-glow: rgba(245, 158, 11, 0.45);
+      --button: #0e7490; --button-text: #ffffff;
+    }
     * { box-sizing: border-box; }
     body {
       margin: 0;
@@ -37,42 +61,42 @@ const OFFLINE_HTML = `<!doctype html>
       align-items: center;
       justify-content: center;
       padding: 24px;
-      background: #0b1220;
-      color: #b9d7e3;
+      background: var(--canvas);
+      color: var(--body);
       font-family: system-ui, -apple-system, 'PingFang SC', 'Noto Sans SC', sans-serif;
     }
     .card {
       width: 100%;
       max-width: 400px;
-      background: #111c2e;
+      background: var(--surface);
       border-radius: 20px;
       padding: 28px 24px;
       text-align: center;
-      border: 1px solid rgba(39, 64, 95, 0.55);
+      border: 1px solid var(--line);
     }
     .dot {
       display: inline-block;
       width: 10px;
       height: 10px;
       border-radius: 999px;
-      background: #fbbf24;
+      background: var(--pending);
       margin-bottom: 12px;
-      box-shadow: 0 0 12px rgba(251, 191, 36, 0.6);
+      box-shadow: 0 0 12px var(--pending-glow);
     }
     h1 {
       margin: 0 0 10px;
       font-size: 20px;
-      color: #e6fffb;
+      color: var(--ink);
     }
     p {
       margin: 0 0 18px;
       font-size: 14px;
       line-height: 1.6;
-      color: #7da6b8;
+      color: var(--muted);
     }
     .status {
       font-size: 12px;
-      color: #57f1db;
+      color: var(--mint);
       margin-bottom: 18px;
       min-height: 18px;
     }
@@ -81,8 +105,8 @@ const OFFLINE_HTML = `<!doctype html>
       height: 46px;
       border: 0;
       border-radius: 14px;
-      background: #2dd4bf;
-      color: #003731;
+      background: var(--button);
+      color: var(--button-text);
       font-size: 14px;
       font-weight: 600;
       cursor: pointer;

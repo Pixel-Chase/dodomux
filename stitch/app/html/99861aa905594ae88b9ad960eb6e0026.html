@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport"/>
+<title>DodoMux - 设置</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "outline": "#6f787d",
+            "on-secondary": "#ffffff",
+            "canvas": "#F8FDFD",
+            "on-primary": "#ffffff",
+            "secondary-fixed": "#71f8e4",
+            "on-error-container": "#93000a",
+            "surface-container-low": "#f1f4f6",
+            "secondary-container": "#6df5e1",
+            "surface-tint": "#006781",
+            "review": "#0E7490",
+            "secondary-fixed-dim": "#4fdbc8",
+            "on-primary-container": "#d3f1ff",
+            "primary-container": "#0e7490",
+            "ink": "#1A2E35",
+            "on-tertiary": "#ffffff",
+            "surface-container-highest": "#e0e3e5",
+            "on-secondary-container": "#006f64",
+            "error": "#DC2626",
+            "secondary": "#006b5f",
+            "border": "#D5E8E6",
+            "inverse-primary": "#81d1f0",
+            "error-container": "#ffdad6",
+            "tertiary-container": "#965e1c",
+            "on-primary-fixed-variant": "#004d62",
+            "body": "#4B6A72",
+            "background": "#f7fafc",
+            "on-surface": "#181c1e",
+            "on-tertiary-fixed": "#2c1600",
+            "primary-soft": "#CFFAFE",
+            "on-background": "#181c1e",
+            "primary-fixed-dim": "#81d1f0",
+            "on-secondary-fixed-variant": "#005048",
+            "surface-container-high": "#e6e8eb",
+            "on-primary-fixed": "#001f29",
+            "inverse-surface": "#2d3133",
+            "muted": "#8FAAB3",
+            "surface-soft": "#F0FDFA",
+            "pending": "#F59E0B",
+            "surface-dim": "#d7dadd",
+            "on-tertiary-fixed-variant": "#693c00",
+            "primary-fixed": "#b9eaff",
+            "surface-bright": "#f7fafc",
+            "inverse-on-surface": "#eef1f3",
+            "on-error": "#ffffff",
+            "primary-dark": "#155E75",
+            "tertiary": "#794602",
+            "surface": "#FFFFFF",
+            "tertiary-fixed-dim": "#ffb86f",
+            "surface-container": "#ebeef0",
+            "on-tertiary-container": "#ffe8d6",
+            "outline-variant": "#bec8cd",
+            "surface-variant": "#e0e3e5",
+            "on-surface-variant": "#3f484c",
+            "primary": "#005a71",
+            "surface-container-lowest": "#ffffff",
+            "on-secondary-fixed": "#00201c",
+            "tertiary-fixed": "#ffdcbd",
+            "success": "#047857"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "space-md": "16px",
+            "margin": "32px",
+            "space-xs": "8px",
+            "space-lg": "24px",
+            "space-xl": "32px",
+            "gutter": "24px",
+            "space-sm": "12px"
+          },
+          "fontFamily": {
+            "body-md": ["\"Inter, sans-serif\""],
+            "display-xl": ["\"Inter, sans-serif\""],
+            "button": ["\"Inter, sans-serif\""],
+            "body-sm": ["\"Inter, sans-serif\""],
+            "nav-link": ["\"Inter, sans-serif\""],
+            "display-md": ["\"Inter, sans-serif\""],
+            "title-md": ["\"Inter, sans-serif\""],
+            "caption-uppercase": ["\"Inter, sans-serif\""],
+            "display-lg": ["\"Inter, sans-serif\""],
+            "caption": ["\"Inter, sans-serif\""],
+            "title-lg": ["\"Inter, sans-serif\""]
+          },
+          "fontSize": {
+            "body-md": ["16px", { "lineHeight": "1.55", "letterSpacing": "0", "fontWeight": "400" }],
+            "display-xl": ["64px", { "lineHeight": "1.05", "letterSpacing": "-0.8px", "fontWeight": "600" }],
+            "button": ["14px", { "lineHeight": "1", "letterSpacing": "0", "fontWeight": "700" }],
+            "body-sm": ["14px", { "lineHeight": "1.5", "letterSpacing": "0", "fontWeight": "400" }],
+            "nav-link": ["14px", { "lineHeight": "1.4", "letterSpacing": "0", "fontWeight": "600" }],
+            "display-md": ["32px", { "lineHeight": "1.16", "letterSpacing": "-0.1px", "fontWeight": "600" }],
+            "title-md": ["18px", { "lineHeight": "1.4", "letterSpacing": "0", "fontWeight": "650" }],
+            "caption-uppercase": ["12px", { "lineHeight": "1.3", "letterSpacing": "1.2px", "fontWeight": "700" }],
+            "display-lg": ["46px", { "lineHeight": "1.1", "letterSpacing": "-0.4px", "fontWeight": "600" }],
+            "caption": ["13px", { "lineHeight": "1.35", "letterSpacing": "0.2px", "fontWeight": "600" }],
+            "title-lg": ["22px", { "lineHeight": "1.3", "letterSpacing": "0", "fontWeight": "600" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-canvas text-ink font-body-md antialiased min-h-screen flex flex-col pb-24">
+<!-- TopAppBar -->
+<header class="sticky top-0 z-40 w-full bg-surface dark:bg-inverse-surface shadow-sm">
+<div class="flex justify-between items-center w-full px-4 py-3">
+<div class="flex items-center gap-2.5">
+<button aria-label="Terminal" class="flex items-center justify-center w-9 h-9 rounded-lg text-primary dark:text-inverse-primary hover:bg-surface-container dark:hover:bg-surface-variant active:scale-95 transition-all duration-200" type="button">
+<span class="material-symbols-outlined" data-icon="terminal">terminal</span>
+</button>
+<h1 class="text-title-lg font-title-lg font-bold tracking-tight text-primary dark:text-inverse-primary">DodoMux</h1>
+</div>
+<button aria-label="新建" class="flex items-center justify-center w-9 h-9 rounded-lg text-primary dark:text-inverse-primary hover:bg-surface-container dark:hover:bg-surface-variant active:scale-95 transition-all duration-200" type="button">
+<span class="material-symbols-outlined" data-icon="add_circle">add_circle</span>
+</button>
+</div>
+</header>
+<!-- Main Content -->
+<main class="flex-1 w-full max-w-md mx-auto px-4 pt-5 pb-6 space-y-5">
+<!-- Page Title -->
+<div class="px-1">
+<h2 class="text-display-md font-display-md text-ink">设置</h2>
+</div>
+<!-- 1. 外观与语言 -->
+<section class="bg-surface rounded-xl border border-border p-4 space-y-4">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-primary text-xl" data-icon="palette">palette</span>
+<h3 class="text-title-md font-title-md text-ink">外观与语言</h3>
+</div>
+<!-- 外观 -->
+<div class="space-y-2">
+<label class="block text-body-sm font-body-sm font-semibold text-body">外观</label>
+<div aria-label="外观选择" class="grid grid-cols-3 gap-1 bg-surface-container-low p-1 rounded-lg border border-border" role="group">
+<button class="segment-btn py-2 px-2 rounded-md text-caption font-caption bg-surface text-primary shadow-sm transition-all duration-200" data-segment="theme" data-value="system" type="button">
+            跟随系统
+          </button>
+<button class="segment-btn py-2 px-2 rounded-md text-caption font-caption text-on-surface-variant hover:text-ink transition-all duration-200" data-segment="theme" data-value="light" type="button">
+            浅色
+          </button>
+<button class="segment-btn py-2 px-2 rounded-md text-caption font-caption text-on-surface-variant hover:text-ink transition-all duration-200" data-segment="theme" data-value="dark" type="button">
+            深色
+          </button>
+</div>
+</div>
+<!-- 语言 -->
+<div class="space-y-2 pt-1">
+<label class="block text-body-sm font-body-sm font-semibold text-body">语言</label>
+<div aria-label="语言选择" class="grid grid-cols-3 gap-1 bg-surface-container-low p-1 rounded-lg border border-border" role="group">
+<button class="segment-btn py-2 px-2 rounded-md text-caption font-caption text-on-surface-variant hover:text-ink transition-all duration-200" data-segment="lang" data-value="system" type="button">
+            跟随系统
+          </button>
+<button class="segment-btn py-2 px-2 rounded-md text-caption font-caption bg-surface text-primary shadow-sm transition-all duration-200" data-segment="lang" data-value="zh-CN" type="button">
+            简体中文
+          </button>
+<button class="segment-btn py-2 px-2 rounded-md text-caption font-caption text-on-surface-variant hover:text-ink transition-all duration-200" data-segment="lang" data-value="en" type="button">
+            English
+          </button>
+</div>
+</div>
+</section>
+<!-- 2. 推送通知 -->
+<section class="bg-surface rounded-xl border border-border p-4 space-y-4">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-primary text-xl" data-icon="notifications">notifications</span>
+<h3 class="text-title-md font-title-md text-ink">推送通知</h3>
+</div>
+<!-- Disabled Switch -->
+<button aria-checked="false" aria-label="推送通知开关（已禁用）" class="relative inline-flex h-6 w-11 shrink-0 cursor-not-allowed rounded-full border-2 border-transparent bg-surface-container-highest opacity-60 transition-colors duration-200" disabled="" role="switch" type="button">
+<span class="pointer-events-none inline-block h-5 w-5 translate-x-0 transform rounded-full bg-surface shadow-sm transition duration-200"></span>
+</button>
+</div>
+<!-- Unsupported Notice -->
+<div class="flex items-start gap-2.5 bg-surface-soft border border-border rounded-lg p-3">
+<span class="material-symbols-outlined text-review text-lg shrink-0 mt-0.5" data-icon="info">info</span>
+<p class="text-body-sm font-body-sm text-body">
+          当前浏览器不支持 Web Push 推送通知，请在支持的浏览器中开启
+        </p>
+</div>
+<!-- Secondary Button -->
+<button class="w-full h-[42px] flex items-center justify-center gap-2 rounded-lg border border-border bg-surface-container-low text-ink text-button font-button hover:bg-surface-container active:scale-[0.98] transition-all duration-200" id="test-push-btn" type="button">
+<span class="material-symbols-outlined text-lg" data-icon="send">send</span>
+<span>发送测试通知</span>
+</button>
+</section>
+<!-- 3. 通行密钥设备（已配对设备） -->
+<section class="bg-surface rounded-xl border border-border p-4 space-y-3">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-primary text-xl" data-icon="passkey">passkey</span>
+<h3 class="text-title-md font-title-md text-ink">通行密钥设备</h3>
+</div>
+<span class="text-caption font-caption text-muted bg-surface-container-low px-2.5 py-0.5 rounded-full">已配对设备</span>
+</div>
+<div class="divide-y divide-border" id="device-list">
+<!-- Device 1 -->
+<div class="device-item flex items-center justify-between py-3 first:pt-1 last:pb-1" data-device="iPhone 15">
+<div class="flex items-center gap-3 min-w-0">
+<div class="w-9 h-9 rounded-lg bg-surface-soft border border-border flex items-center justify-center shrink-0 text-primary">
+<span class="material-symbols-outlined text-xl" data-icon="smartphone">smartphone</span>
+</div>
+<div class="min-w-0">
+<p class="text-body-md font-body-md font-semibold text-ink truncate">iPhone 15</p>
+<p class="text-caption font-caption text-muted truncate">最近使用 3 分钟前</p>
+</div>
+</div>
+<button class="shrink-0 ml-3 px-3 py-1.5 rounded-lg text-caption font-caption text-error bg-error-container/50 hover:bg-error-container active:scale-95 transition-all duration-200" onclick="openRemoveModal('iPhone 15', this)" type="button">
+            移除
+          </button>
+</div>
+<!-- Device 2 -->
+<div class="device-item flex items-center justify-between py-3 first:pt-1 last:pb-1" data-device="MacBook Pro">
+<div class="flex items-center gap-3 min-w-0">
+<div class="w-9 h-9 rounded-lg bg-surface-soft border border-border flex items-center justify-center shrink-0 text-primary">
+<span class="material-symbols-outlined text-xl" data-icon="laptop_mac">laptop_mac</span>
+</div>
+<div class="min-w-0">
+<p class="text-body-md font-body-md font-semibold text-ink truncate">MacBook Pro</p>
+<p class="text-caption font-caption text-muted truncate">最近使用 2 天前</p>
+</div>
+</div>
+<button class="shrink-0 ml-3 px-3 py-1.5 rounded-lg text-caption font-caption text-error bg-error-container/50 hover:bg-error-container active:scale-95 transition-all duration-200" onclick="openRemoveModal('MacBook Pro', this)" type="button">
+            移除
+          </button>
+</div>
+</div>
+<p class="text-caption font-caption text-muted pt-1">
+        * 移除已配对设备需进行二次确认
+      </p>
+</section>
+<!-- 4. 账户与版本 -->
+<section class="pt-1 space-y-4">
+<button class="w-full h-[42px] flex items-center justify-center gap-2 rounded-xl bg-error text-on-error text-button font-button hover:opacity-90 active:scale-[0.98] transition-all duration-200" id="logout-btn" type="button">
+<span class="material-symbols-outlined text-lg" data-icon="logout">logout</span>
+<span>退出登录</span>
+</button>
+<div class="text-center pt-1 pb-2">
+<p class="text-caption font-caption text-muted">版本 2.3.3</p>
+</div>
+</section>
+</main>
+<!-- BottomNavBar -->
+<nav class="fixed bottom-0 left-0 w-full z-50 flex justify-around items-center px-2 py-2 bg-surface dark:bg-inverse-surface shadow-[0_-2px_10px_rgba(0,90,113,0.06)]">
+<a class="flex flex-col items-center justify-center text-on-surface-variant dark:text-surface-variant px-4 py-1.5 hover:bg-surface-container dark:hover:bg-surface-variant hover:text-on-surface dark:hover:text-inverse-on-surface active:scale-95 transition-all duration-200 rounded-xl" href="#sessions">
+<span class="material-symbols-outlined text-xl" data-icon="chat_bubble">chat_bubble</span>
+<span class="text-nav-link font-nav-link mt-0.5">会话</span>
+</a>
+<a class="flex flex-col items-center justify-center text-on-surface-variant dark:text-surface-variant px-4 py-1.5 hover:bg-surface-container dark:hover:bg-surface-variant hover:text-on-surface dark:hover:text-inverse-on-surface active:scale-95 transition-all duration-200 rounded-xl" href="#codex">
+<span class="material-symbols-outlined text-xl" data-icon="code">code</span>
+<span class="text-nav-link font-nav-link mt-0.5">Codex</span>
+</a>
+<a class="flex flex-col items-center justify-center text-on-surface-variant dark:text-surface-variant px-4 py-1.5 hover:bg-surface-container dark:hover:bg-surface-variant hover:text-on-surface dark:hover:text-inverse-on-surface active:scale-95 transition-all duration-200 rounded-xl" href="#status">
+<span class="material-symbols-outlined text-xl" data-icon="monitoring">monitoring</span>
+<span class="text-nav-link font-nav-link mt-0.5">状态</span>
+</a>
+<a aria-current="page" class="flex flex-col items-center justify-center bg-primary-soft dark:bg-primary-container text-primary dark:text-on-primary-container rounded-xl px-4 py-1.5 active:scale-95 transition-all duration-200" href="#settings">
+<span class="material-symbols-outlined text-xl" data-icon="settings" data-weight="fill" style="font-variation-settings: 'FILL' 1;">settings</span>
+<span class="text-nav-link font-nav-link mt-0.5">设置</span>
+</a>
+</nav>
+<!-- Remove Device Confirmation Modal -->
+<div class="fixed inset-0 z-50 hidden items-center justify-center bg-ink/40 backdrop-blur-[2px] px-4" id="remove-modal">
+<div class="bg-surface border border-border rounded-xl w-full max-w-xs p-5 space-y-4 shadow-lg">
+<div class="flex items-center gap-2.5 text-error">
+<span class="material-symbols-outlined text-2xl" data-icon="warning">warning</span>
+<h4 class="text-title-md font-title-md text-ink">确认移除设备</h4>
+</div>
+<p class="text-body-sm font-body-sm text-body">
+        确定要移除「<span class="font-semibold text-ink" id="modal-device-name"></span>」的通行密钥吗？移除后该设备将无法直接免密登录。
+      </p>
+<div class="flex items-center gap-2.5 pt-1">
+<button class="flex-1 h-[42px] rounded-lg border border-border bg-surface-container-low text-ink text-button font-button hover:bg-surface-container transition-all" onclick="closeRemoveModal()" type="button">
+          取消
+        </button>
+<button class="flex-1 h-[42px] rounded-lg bg-error text-on-error text-button font-button hover:opacity-90 transition-all" id="confirm-remove-btn" type="button">
+          确认移除
+        </button>
+</div>
+</div>
+</div>
+<!-- Toast Notification -->
+<div class="fixed top-16 left-1/2 -translate-x-1/2 z-50 hidden items-center gap-2 bg-ink text-on-primary px-4 py-2.5 rounded-xl shadow-md text-body-sm font-body-sm whitespace-nowrap" id="toast">
+<span class="material-symbols-outlined text-lg text-primary-fixed" data-icon="info">info</span>
+<span id="toast-msg"></span>
+</div>
+<script>
+    // Segmented controls
+    document.querySelectorAll('.segment-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const group = btn.dataset.segment;
+        document.querySelectorAll(`.segment-btn[data-segment="${group}"]`).forEach(sibling => {
+          sibling.classList.remove('bg-surface', 'text-primary', 'shadow-sm');
+          sibling.classList.add('text-on-surface-variant');
+        });
+        btn.classList.add('bg-surface', 'text-primary', 'shadow-sm');
+        btn.classList.remove('text-on-surface-variant');
+      });
+    });
+
+    // Toast helper
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      document.getElementById('toast-msg').textContent = msg;
+      toast.classList.remove('hidden');
+      toast.classList.add('flex');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => {
+        toast.classList.add('hidden');
+        toast.classList.remove('flex');
+      }, 2600);
+    }
+
+    // Test push button
+    document.getElementById('test-push-btn').addEventListener('click', () => {
+      showToast('当前浏览器不支持 Web Push 推送通知');
+    });
+
+    // Logout button
+    document.getElementById('logout-btn').addEventListener('click', () => {
+      showToast('已退出登录');
+    });
+
+    // Remove device modal
+    let targetDeviceRow = null;
+    function openRemoveModal(deviceName, btnEl) {
+      targetDeviceRow = btnEl.closest('.device-item');
+      document.getElementById('modal-device-name').textContent = deviceName;
+      const modal = document.getElementById('remove-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeRemoveModal() {
+      const modal = document.getElementById('remove-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+      targetDeviceRow = null;
+    }
+
+    document.getElementById('confirm-remove-btn').addEventListener('click', () => {
+      if (targetDeviceRow) {
+        const name = targetDeviceRow.dataset.device;
+        targetDeviceRow.remove();
+        showToast(`已移除设备 ${name}`);
+      }
+      closeRemoveModal();
+    });
+  </script>
+</body></html>
