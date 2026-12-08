@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport"/>
+<title>会话详情 - DodoMux</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "inverse-on-surface": "#eef1f3",
+            "on-background": "#181c1e",
+            "pending": "#F59E0B",
+            "secondary-fixed-dim": "#4fdbc8",
+            "on-tertiary-fixed-variant": "#693c00",
+            "on-tertiary-fixed": "#2c1600",
+            "on-secondary": "#ffffff",
+            "primary-fixed": "#b9eaff",
+            "secondary-container": "#6df5e1",
+            "surface-tint": "#006781",
+            "secondary-fixed": "#71f8e4",
+            "error-container": "#ffdad6",
+            "primary-container": "#0e7490",
+            "surface-container-low": "#f1f4f6",
+            "error": "#DC2626",
+            "on-secondary-fixed": "#00201c",
+            "secondary": "#006b5f",
+            "success": "#047857",
+            "on-tertiary": "#ffffff",
+            "surface-container-lowest": "#ffffff",
+            "on-surface-variant": "#3f484c",
+            "primary": "#005a71",
+            "surface": "#FFFFFF",
+            "on-secondary-container": "#006f64",
+            "tertiary-fixed-dim": "#ffb86f",
+            "inverse-primary": "#81d1f0",
+            "surface-container-highest": "#e0e3e5",
+            "ink": "#1A2E35",
+            "on-surface": "#181c1e",
+            "background": "#f7fafc",
+            "review": "#0E7490",
+            "on-error": "#ffffff",
+            "on-primary-fixed": "#001f29",
+            "primary-soft": "#CFFAFE",
+            "tertiary-fixed": "#ffdcbd",
+            "on-tertiary-container": "#ffe8d6",
+            "outline": "#6f787d",
+            "body": "#4B6A72",
+            "surface-container": "#ebeef0",
+            "on-error-container": "#93000a",
+            "canvas": "#F8FDFD",
+            "on-primary-container": "#d3f1ff",
+            "surface-soft": "#F0FDFA",
+            "inverse-surface": "#2d3133",
+            "tertiary-container": "#965e1c",
+            "surface-dim": "#d7dadd",
+            "on-primary-fixed-variant": "#004d62",
+            "on-secondary-fixed-variant": "#005048",
+            "primary-dark": "#155E75",
+            "surface-container-high": "#e6e8eb",
+            "surface-variant": "#e0e3e5",
+            "outline-variant": "#bec8cd",
+            "on-primary": "#ffffff",
+            "primary-fixed-dim": "#81d1f0",
+            "tertiary": "#794602",
+            "muted": "#8FAAB3",
+            "surface-bright": "#f7fafc",
+            "border": "#D5E8E6"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "space-xs": "8px",
+            "gutter": "24px",
+            "space-md": "16px",
+            "space-sm": "12px",
+            "space-xl": "32px",
+            "space-lg": "24px",
+            "margin": "32px"
+          },
+          "fontFamily": {
+            "caption": ["\"Inter, sans-serif\""],
+            "display-xl": ["\"Inter, sans-serif\""],
+            "nav-link": ["\"Inter, sans-serif\""],
+            "title-md": ["\"Inter, sans-serif\""],
+            "title-lg": ["\"Inter, sans-serif\""],
+            "display-md": ["\"Inter, sans-serif\""],
+            "body-sm": ["\"Inter, sans-serif\""],
+            "caption-uppercase": ["\"Inter, sans-serif\""],
+            "display-lg": ["\"Inter, sans-serif\""],
+            "body-md": ["\"Inter, sans-serif\""],
+            "button": ["\"Inter, sans-serif\""]
+          },
+          "fontSize": {
+            "caption": ["13px", { "lineHeight": "1.35", "letterSpacing": "0.2px", "fontWeight": "600" }],
+            "display-xl": ["64px", { "lineHeight": "1.05", "letterSpacing": "-0.8px", "fontWeight": "600" }],
+            "nav-link": ["14px", { "lineHeight": "1.4", "letterSpacing": "0", "fontWeight": "600" }],
+            "title-md": ["18px", { "lineHeight": "1.4", "letterSpacing": "0", "fontWeight": "650" }],
+            "title-lg": ["22px", { "lineHeight": "1.3", "letterSpacing": "0", "fontWeight": "600" }],
+            "display-md": ["32px", { "lineHeight": "1.16", "letterSpacing": "-0.1px", "fontWeight": "600" }],
+            "body-sm": ["14px", { "lineHeight": "1.5", "letterSpacing": "0", "fontWeight": "400" }],
+            "caption-uppercase": ["12px", { "lineHeight": "1.3", "letterSpacing": "1.2px", "fontWeight": "700" }],
+            "display-lg": ["46px", { "lineHeight": "1.1", "letterSpacing": "-0.4px", "fontWeight": "600" }],
+            "body-md": ["16px", { "lineHeight": "1.55", "letterSpacing": "0", "fontWeight": "400" }],
+            "button": ["14px", { "lineHeight": "1", "letterSpacing": "0", "fontWeight": "700" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .font-mono-code {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-canvas text-ink antialiased flex flex-col h-screen overflow-hidden">
+<!-- Top Navigation Bar (Custom Detail Header) -->
+<header class="bg-surface shrink-0 z-40 px-3 py-2.5 shadow-sm">
+<div class="flex items-center justify-between gap-2">
+<!-- Left: Back button + Title Area -->
+<div class="flex items-center gap-2 min-w-0 flex-1">
+<button aria-label="返回会话列表" class="w-9 h-9 rounded-full flex items-center justify-center text-on-surface-variant hover:bg-surface-container active:scale-95 transition-all shrink-0" onclick="showToast('返回会话列表')" type="button">
+<span class="material-symbols-outlined text-[22px]">arrow_back</span>
+</button>
+<div class="min-w-0 flex-1">
+<div class="flex items-center gap-1.5 flex-wrap">
+<h1 class="font-title-md text-title-md font-bold text-ink truncate">dodomux-ui</h1>
+<span class="inline-flex items-center px-2 py-0.5 rounded-full bg-primary-soft text-primary font-caption text-caption">Claude</span>
+<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed-variant font-caption text-caption" id="header-status-badge">
+<span class="w-1.5 h-1.5 rounded-full bg-pending"></span>
+              等待审批
+            </span>
+</div>
+<div class="flex items-center gap-1.5 mt-0.5">
+<span class="w-2 h-2 rounded-full bg-success shrink-0"></span>
+<span class="font-caption text-caption text-body truncate">MacBook-Pro · 已连接</span>
+</div>
+</div>
+</div>
+<!-- Right: Terminal Toggle Pill -->
+<button class="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-soft border border-border text-primary hover:bg-primary-soft active:scale-95 transition-all font-button text-button" onclick="showToast('已切换至终端视图')" type="button">
+<span class="material-symbols-outlined text-[18px]">terminal</span>
+<span>终端</span>
+</button>
+</div>
+</header>
+<!-- Scrollable Conversation Thread -->
+<main class="flex-1 overflow-y-auto px-4 py-4 space-y-4 no-scrollbar" id="chat-thread">
+<!-- User Message Bubble (Right-aligned) -->
+<div class="flex justify-end">
+<div class="max-w-[85%] bg-primary text-on-primary rounded-xl rounded-tr-sm px-4 py-3 shadow-sm">
+<p class="font-body-md text-body-md">给设置页加一个外观选项，支持跟随系统</p>
+</div>
+</div>
+<!-- Claude Message Block 1 -->
+<div class="flex items-start gap-2.5">
+<div class="w-7 h-7 rounded-full bg-primary-soft text-primary flex items-center justify-center shrink-0 mt-0.5 border border-border">
+<span class="material-symbols-outlined text-[16px]">smart_toy</span>
+</div>
+<div class="flex-1 min-w-0 space-y-2.5">
+<p class="font-body-md text-body-md text-ink">我先看一下现有的主题实现。</p>
+<!-- Tool Call Card -->
+<div class="bg-surface border border-border rounded-xl p-3 space-y-1.5">
+<div class="flex items-center justify-between gap-2">
+<div class="flex items-center gap-2 min-w-0">
+<span class="material-symbols-outlined text-[18px] text-primary shrink-0">description</span>
+<span class="font-caption text-caption text-ink shrink-0">读取文件</span>
+<code class="font-mono-code text-[12px] text-primary bg-surface-soft px-1.5 py-0.5 rounded truncate">src/index.css</code>
+</div>
+<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-soft text-success font-caption text-caption shrink-0">
+<span class="material-symbols-outlined text-[13px]">check_circle</span>
+              已完成
+            </span>
+</div>
+<p class="font-body-sm text-body-sm text-body">已读取 142 行，包含 :root 与 .dark 主题变量定义</p>
+</div>
+</div>
+</div>
+<!-- Claude Message Block 2 (Analysis + Code Snippet) -->
+<div class="flex items-start gap-2.5">
+<div class="w-7 h-7 rounded-full bg-primary-soft text-primary flex items-center justify-center shrink-0 mt-0.5 border border-border">
+<span class="material-symbols-outlined text-[16px]">smart_toy</span>
+</div>
+<div class="flex-1 min-w-0 space-y-2.5">
+<p class="font-body-md text-body-md text-ink">
+          已完成主题变量与 <code class="font-mono-code text-[13px] bg-surface-container-low px-1.5 py-0.5 rounded text-primary">ThemeProvider</code> 的适配，新增了 <code class="font-mono-code text-[13px] bg-surface-container-low px-1.5 py-0.5 rounded text-primary">system</code> 选项：
+        </p>
+<!-- Concise Code Snippet Card -->
+<div class="bg-surface border border-border rounded-xl overflow-hidden">
+<div class="bg-surface-container-low px-3 py-1.5 border-b border-border flex items-center justify-between">
+<span class="font-mono-code text-[12px] text-body">src/types/theme.ts</span>
+<span class="font-caption text-caption text-muted">TypeScript</span>
+</div>
+<pre class="p-3 font-mono-code text-[12px] leading-relaxed text-ink overflow-x-auto"><code>export type ThemeMode = 'light' | 'dark' | 'system';
+
+const resolvedTheme = mode === 'system'
+  ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+  : mode;</code></pre>
+</div>
+</div>
+</div>
+<!-- Prominent Pending Approval Request Card -->
+<div class="bg-tertiary-fixed/30 border-2 border-pending rounded-xl p-4 space-y-3" id="approval-card">
+<div class="flex items-center justify-between gap-2">
+<div class="flex items-center gap-2">
+<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-pending text-on-primary font-caption text-caption">
+<span class="material-symbols-outlined text-[14px]">warning</span>
+            等待审批
+          </span>
+<span class="font-title-md text-title-md font-bold text-ink">需要授权执行命令</span>
+</div>
+</div>
+<p class="font-body-md text-body-md text-ink">需要运行命令 <span class="font-mono-code font-semibold text-primary">npm run verify</span>，是否允许？</p>
+<!-- Monospace Command Block -->
+<div class="bg-surface border border-border rounded-lg px-3 py-2.5 flex items-center justify-between gap-2">
+<code class="font-mono-code text-[13px] font-medium text-ink">$ npm run verify</code>
+<span class="material-symbols-outlined text-[18px] text-muted">terminal</span>
+</div>
+<!-- Three Action Buttons -->
+<div class="flex flex-col gap-2 pt-1" id="approval-actions">
+<button class="w-full h-[42px] rounded-lg bg-primary text-on-primary font-button text-button flex items-center justify-center gap-1.5 hover:bg-primary-dark active:scale-[0.98] transition-all" onclick="handleApproval('允许一次')" type="button">
+<span class="material-symbols-outlined text-[18px]">check</span>
+          允许一次
+        </button>
+<div class="grid grid-cols-2 gap-2">
+<button class="h-[42px] rounded-lg bg-primary-soft text-primary font-button text-button flex items-center justify-center px-3 hover:bg-primary-fixed active:scale-[0.98] transition-all" onclick="handleApproval('本会话始终允许')" type="button">
+            本会话始终允许
+          </button>
+<button class="h-[42px] rounded-lg bg-surface border border-error/40 text-error font-button text-button flex items-center justify-center px-3 hover:bg-error-container/40 active:scale-[0.98] transition-all" onclick="handleApproval('已拒绝')" type="button">
+            拒绝
+          </button>
+</div>
+</div>
+</div>
+<!-- Bottom spacer for comfortable scrolling -->
+<div class="h-2"></div>
+</main>
+<!-- Bottom Composer / Input Bar -->
+<footer class="bg-surface border-t border-border shrink-0 px-3 pt-2.5 pb-3 space-y-2 z-40">
+<!-- Subtle Running / Interaction Status Hint -->
+<div class="hidden items-center justify-between bg-surface-soft border border-border rounded-lg px-3 py-1.5" id="running-hint">
+<div class="flex items-center gap-2">
+<span class="w-2 h-2 rounded-full bg-primary animate-pulse"></span>
+<span class="font-caption text-caption text-primary">Claude 正在处理中...</span>
+</div>
+<button class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-error-container/60 text-error font-caption text-caption hover:bg-error-container active:scale-95 transition-all" onclick="interruptRun()" type="button">
+<span class="material-symbols-outlined text-[14px]">stop_circle</span>
+        中断
+      </button>
+</div>
+<!-- Quick Toolbar Row -->
+<div class="flex items-center gap-2 overflow-x-auto no-scrollbar">
+<button class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container-low border border-border text-body hover:bg-surface-soft hover:text-primary active:scale-95 transition-all font-caption text-caption shrink-0" onclick="insertQuickToken('图片')" type="button">
+<span class="material-symbols-outlined text-[15px]">image</span>
+        图片
+      </button>
+<button class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container-low border border-border text-body hover:bg-surface-soft hover:text-primary active:scale-95 transition-all font-caption text-caption shrink-0" onclick="insertQuickToken('@')" type="button">
+<span class="material-symbols-outlined text-[15px]">alternate_email</span>
+        @ 文件
+      </button>
+<button class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container-low border border-border text-body hover:bg-surface-soft hover:text-primary active:scale-95 transition-all font-caption text-caption shrink-0" onclick="insertQuickToken('/')" type="button">
+<span class="material-symbols-outlined text-[15px]">emoji_emotions</span>
+        / 命令
+      </button>
+</div>
+<!-- Input Field & Send Button -->
+<div class="flex items-end gap-2">
+<div class="flex-1 bg-surface-container-low border border-border rounded-xl px-3 py-2 focus-within:border-primary focus-within:bg-surface transition-colors">
+<textarea class="w-full bg-transparent border-0 p-0 focus:ring-0 font-body-md text-body-md text-ink placeholder:text-muted resize-none max-h-24" id="composer-input" placeholder="给 Claude 发送消息..." rows="1"></textarea>
+</div>
+<button aria-label="发送消息" class="w-[42px] h-[42px] rounded-xl bg-primary text-on-primary flex items-center justify-center shrink-0 hover:bg-primary-dark active:scale-95 transition-all" onclick="sendMessage()" type="button">
+<span class="material-symbols-outlined text-[20px]">send</span>
+</button>
+</div>
+</footer>
+<!-- Lightweight Toast Notification -->
+<div class="fixed top-16 left-1/2 -translate-x-1/2 bg-ink text-on-primary px-4 py-2 rounded-full font-caption text-caption shadow-md opacity-0 pointer-events-none transition-opacity duration-200 z-50" id="toast"></div>
+<script>
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      toast.textContent = msg;
+      toast.classList.remove('opacity-0');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => {
+        toast.classList.add('opacity-0');
+      }, 2000);
+    }
+
+    function handleApproval(choice) {
+      const card = document.getElementById('approval-card');
+      const actions = document.getElementById('approval-actions');
+      const badge = document.getElementById('header-status-badge');
+
+      if (choice === '已拒绝') {
+        card.className = 'bg-error-container/30 border border-error/40 rounded-xl p-4 space-y-2';
+        actions.innerHTML = '<div class="flex items-center gap-1.5 text-error font-button text-button"><span class="material-symbols-outlined text-[18px]">cancel</span>已拒绝执行命令</div>';
+        badge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-container-low text-body font-caption text-caption';
+        badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-muted"></span>已暂停';
+        showToast('已拒绝该命令');
+      } else {
+        card.className = 'bg-surface-soft border border-success/40 rounded-xl p-4 space-y-2';
+        actions.innerHTML = '<div class="flex items-center gap-1.5 text-success font-button text-button"><span class="material-symbols-outlined text-[18px]">check_circle</span>' + choice + '</div>';
+        badge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary-soft text-primary font-caption text-caption';
+        badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-primary animate-pulse"></span>运行中';
+        document.getElementById('running-hint').classList.remove('hidden');
+        document.getElementById('running-hint').classList.add('flex');
+        showToast('已授权：' + choice);
+      }
+    }
+
+    function interruptRun() {
+      const hint = document.getElementById('running-hint');
+      const badge = document.getElementById('header-status-badge');
+      hint.classList.add('hidden');
+      hint.classList.remove('flex');
+      badge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-container-low text-body font-caption text-caption';
+      badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-muted"></span>已中断';
+      showToast('已中断当前执行');
+    }
+
+    function insertQuickToken(token) {
+      const input = document.getElementById('composer-input');
+      if (token === '图片') {
+        showToast('选择本地图片或截图');
+        return;
+      }
+      input.value = (input.value ? input.value + ' ' : '') + token;
+      input.focus();
+    }
+
+    function sendMessage() {
+      const input = document.getElementById('composer-input');
+      const text = input.value.trim();
+      if (!text) return;
+
+      const thread = document.getElementById('chat-thread');
+      const bubble = document.createElement('div');
+      bubble.className = 'flex justify-end';
+      bubble.innerHTML = '<div class="max-w-[85%] bg-primary text-on-primary rounded-xl rounded-tr-sm px-4 py-3 shadow-sm"><p class="font-body-md text-body-md"></p></div>';
+      bubble.querySelector('p').textContent = text;
+      thread.appendChild(bubble);
+
+      input.value = '';
+      thread.scrollTop = thread.scrollHeight;
+
+      const hint = document.getElementById('running-hint');
+      hint.classList.remove('hidden');
+      hint.classList.add('flex');
+    }
+  </script>
+</body></html>

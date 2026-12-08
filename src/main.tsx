@@ -6,6 +6,7 @@ import { I18nProvider } from './i18n/I18nProvider';
 import './index.css';
 import './styles/jetbrains-mono-font.css';
 import './styles/material-symbols-font.css';
+import { ThemeProvider } from './theme/ThemeProvider';
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
@@ -17,8 +18,10 @@ if ('serviceWorker' in navigator) {
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <I18nProvider>
-      <App />
-    </I18nProvider>
+    <ThemeProvider>
+      <I18nProvider>
+        <App />
+      </I18nProvider>
+    </ThemeProvider>
   </React.StrictMode>,
 );

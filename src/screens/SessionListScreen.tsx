@@ -273,36 +273,36 @@ const CodexTaskCard: React.FC<{ task: CodexTask; onOpen: () => void }> = ({ task
 
   const cardBorder =
     task.status === 'WAIT'
-      ? 'border-amber-500/40 hover:bg-[#1e293b]/90'
+      ? 'border-pending/40 hover:bg-panel/90'
       : task.status === 'RUN'
-        ? 'border-[#334155] hover:border-mint-strong/40'
+        ? 'border-panel-line hover:border-mint-strong/40'
         : task.status === 'ERROR'
-          ? 'border-rose-500/40 hover:bg-[#1e293b]/90'
-          : 'border-[#334155] hover:border-[#64748b]';
+          ? 'border-danger/40 hover:bg-panel/90'
+          : 'border-panel-line hover:border-panel-faint';
 
   const iconBox =
     task.status === 'WAIT'
-      ? 'bg-amber-500/15 text-amber-400'
+      ? 'bg-pending/15 text-pending'
       : task.status === 'RUN'
-        ? 'bg-mint-on text-mint-strong'
+        ? 'bg-mint-tint text-mint-strong'
         : task.status === 'ERROR'
-          ? 'bg-rose-500/15 text-rose-400'
-          : 'bg-[#334155]/60 text-[#94a3b8]';
+          ? 'bg-danger/15 text-danger'
+          : 'bg-panel-line/60 text-panel-muted';
 
   const statusPill =
     task.status === 'WAIT'
-      ? 'border border-amber-500/30 bg-amber-500/20 font-semibold text-amber-300'
+      ? 'border border-pending/30 bg-pending/20 font-semibold text-pending'
       : task.status === 'RUN'
-        ? 'border border-mint-strong/30 bg-mint-on font-semibold text-mint-strong'
+        ? 'border border-mint-strong/30 bg-mint-tint font-semibold text-mint-strong'
         : task.status === 'ERROR'
-          ? 'border border-rose-500/30 bg-rose-500/20 font-semibold text-rose-300'
-          : 'bg-[#334155]/70 font-medium text-[#94a3b8]';
+          ? 'border border-danger/30 bg-danger/20 font-semibold text-danger'
+          : 'bg-panel-line/70 font-medium text-panel-muted';
 
   return (
     <button
       type="button"
       onClick={onOpen}
-      className={`group relative block w-full cursor-pointer rounded-xl border bg-[#1e293b] p-4 text-left shadow-sm transition-all duration-150 active:scale-98 ${cardBorder}`}
+      className={`group relative block w-full cursor-pointer rounded-xl border bg-panel p-4 text-left shadow-sm transition-all duration-150 active:scale-98 ${cardBorder}`}
     >
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-3">
@@ -310,10 +310,10 @@ const CodexTaskCard: React.FC<{ task: CodexTask; onOpen: () => void }> = ({ task
             <MaterialIcon name="code_blocks" size={20} />
           </div>
           <div className="min-w-0">
-            <h2 className="line-clamp-2 text-[15px] leading-snug font-semibold text-[#f8fafc] transition-colors group-hover:text-mint-strong">
+            <h2 className="line-clamp-2 text-[15px] leading-snug font-semibold text-panel-ink transition-colors group-hover:text-mint-strong">
               {task.title || t('task.title')}
             </h2>
-            <p className="mt-1 truncate font-mono text-xs text-[#94a3b8]">{task.cwd}</p>
+            <p className="mt-1 truncate font-mono text-xs text-panel-muted">{task.cwd}</p>
           </div>
         </div>
         <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] ${statusPill}`}>
@@ -321,19 +321,19 @@ const CodexTaskCard: React.FC<{ task: CodexTask; onOpen: () => void }> = ({ task
           <span>{task.unloaded ? t('task.saved') : t(`status.${task.status}`)}</span>
         </span>
       </div>
-      <div className="mt-3.5 flex items-center justify-between border-t border-[#334155]/60 pt-3 text-xs text-[#94a3b8]">
+      <div className="mt-3.5 flex items-center justify-between border-t border-panel-line/60 pt-3 text-xs text-panel-muted">
         <div className="flex items-center gap-1.5">
-          <MaterialIcon name="schedule" size={14} className="text-[#64748b]" />
+          <MaterialIcon name="schedule" size={14} className="text-panel-faint" />
           <span>{time}</span>
         </div>
         <div className="flex items-center gap-2">
-          <span className="rounded bg-[#0f172a] px-2 py-0.5 font-mono text-[11px] text-[#64748b]">
+          <span className="rounded bg-panel-canvas px-2 py-0.5 font-mono text-[11px] text-panel-faint">
             {task.id.slice(-8)}
           </span>
           <MaterialIcon
             name="chevron_right"
             size={16}
-            className="text-[#64748b] transition-colors group-hover:text-mint-strong"
+            className="text-panel-faint transition-colors group-hover:text-mint-strong"
           />
         </div>
       </div>
@@ -506,17 +506,17 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
   if (isCodex) {
     const connBadge =
       taskConnection === 'connected'
-        ? { pill: 'bg-mint-on text-mint-strong', dot: 'bg-mint-strong animate-pulse', label: t('conn.connected') }
+        ? { pill: 'bg-mint-tint text-mint-strong', dot: 'bg-mint-strong animate-pulse', label: t('conn.connected') }
         : taskConnection === 'reconnecting'
-          ? { pill: 'bg-amber-500/20 text-amber-300', dot: 'bg-amber-400 animate-pulse', label: t('conn.reconnecting') }
-          : { pill: 'bg-rose-500/20 text-rose-300', dot: 'bg-rose-400', label: t('conn.offline') };
+          ? { pill: 'bg-pending/20 text-pending', dot: 'bg-pending animate-pulse', label: t('conn.reconnecting') }
+          : { pill: 'bg-danger/20 text-danger', dot: 'bg-danger', label: t('conn.offline') };
 
     return (
-      <TabScreen active={section} onNavigate={onNavigate} scrollRef={scrollRef} className="bg-[#0f172a] text-[#f8fafc]">
-        <header className="pt-safe sticky top-0 z-40 w-full bg-[#1e293b]/95 shadow-sm backdrop-blur-md">
+      <TabScreen active={section} onNavigate={onNavigate} scrollRef={scrollRef} className="bg-panel-canvas text-panel-ink">
+        <header className="pt-safe sticky top-0 z-40 w-full bg-panel/95 shadow-sm backdrop-blur-md">
           <div className="mx-auto flex w-full max-w-md items-center justify-between px-4 py-3 md:max-w-2xl">
             <div className="flex min-w-0 items-center gap-3">
-              <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-mint-on text-mint-strong">
+              <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-mint-tint text-mint-strong">
                 <MaterialIcon name="terminal" size={20} />
               </div>
               <div className="flex min-w-0 flex-col">
@@ -529,7 +529,7 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
                     <span>{connBadge.label}</span>
                   </span>
                 </div>
-                <span className="mt-0.5 truncate text-[11px] text-[#94a3b8]">{t('task.subtitle')}</span>
+                <span className="mt-0.5 truncate text-[11px] text-panel-muted">{t('task.subtitle')}</span>
               </div>
             </div>
             <button
@@ -537,7 +537,7 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
               aria-label={t('status.refresh')}
               title={t('conn.refreshTitle')}
               onClick={() => void handleManualRefreshClick()}
-              className="flex size-9 shrink-0 items-center justify-center rounded-xl text-[#94a3b8] transition-all duration-150 ease-out hover:bg-[#334155] hover:text-mint-strong active:scale-95"
+              className="flex size-9 shrink-0 items-center justify-center rounded-xl text-panel-muted transition-all duration-150 ease-out hover:bg-panel-line hover:text-mint-strong active:scale-95"
             >
               <MaterialIcon name="refresh" size={22} className={refreshing || loading ? 'animate-spin' : ''} />
             </button>
@@ -557,7 +557,7 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
           {(pullPx > 12 || refreshing) && (
             <div
               role="status"
-              className="flex items-center justify-center gap-2 rounded-full bg-[#1e293b]/90 py-1.5 text-xs font-medium text-mint-strong"
+              className="flex items-center justify-center gap-2 rounded-full bg-panel/90 py-1.5 text-xs font-medium text-mint-strong"
             >
               <MaterialIcon name="refresh" size={15} className={refreshing ? 'animate-spin' : ''} />
               <span>
@@ -571,13 +571,13 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
           )}
 
           {flash && (
-            <div role="status" className="flex items-start justify-between gap-3 rounded-xl border-l-4 border-mint-strong bg-[#1e293b] px-4 py-3 text-sm text-mint-strong">
+            <div role="status" className="flex items-start justify-between gap-3 rounded-xl border-l-4 border-mint-strong bg-panel px-4 py-3 text-sm text-mint-strong">
               <p>{flash}</p>
               <button
                 type="button"
                 onClick={onDismissFlash}
                 aria-label={t('list.dismiss')}
-                className="-m-1 flex size-8 shrink-0 items-center justify-center rounded-full text-mint-strong hover:bg-[#334155]"
+                className="-m-1 flex size-8 shrink-0 items-center justify-center rounded-full text-mint-strong hover:bg-panel-line"
               >
                 <MaterialIcon name="close" size={16} />
               </button>
@@ -590,7 +590,7 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
               <MaterialIcon
                 name="search"
                 size={20}
-                className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-[#64748b]"
+                className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-panel-faint"
               />
               <input
                 id="dodo-session-search"
@@ -599,7 +599,7 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder={searchLabel}
                 autoComplete="off"
-                className="w-full rounded-xl border border-[#334155] bg-[#1e293b] py-2.5 pr-4 pl-10 text-sm text-[#f8fafc] placeholder-[#64748b] transition-all duration-150 outline-none focus:border-mint-strong focus:ring-1 focus:ring-mint-strong/40"
+                className="w-full rounded-xl border border-panel-line bg-panel py-2.5 pr-4 pl-10 text-sm text-panel-ink placeholder-panel-faint transition-all duration-150 outline-none focus:border-mint-strong focus:ring-1 focus:ring-mint-strong/40"
               />
             </div>
 
@@ -614,8 +614,8 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
                     onClick={() => setFilter(value)}
                     className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-medium whitespace-nowrap transition-all duration-150 active:scale-95 ${
                       selected
-                        ? 'bg-mint-strong text-black'
-                        : 'border border-[#334155] bg-[#1e293b] text-[#94a3b8] hover:text-[#f8fafc]'
+                        ? 'bg-mint-strong text-mint-on'
+                        : 'border border-panel-line bg-panel text-panel-muted hover:text-panel-ink'
                     }`}
                   >
                     {t(`list.filter.${value}`, { count: counts[value] })}
@@ -649,8 +649,8 @@ export const SessionListScreen: React.FC<SessionListScreenProps> = ({
             ))
           ) : (
             <div className="space-y-2 py-12 text-center" role="status">
-              <MaterialIcon name="inbox" size={36} className="text-[#64748b]" />
-              <p className="text-sm text-[#94a3b8]">{offline ? t('task.offline') : loading ? t('common.loading') : emptyText}</p>
+              <MaterialIcon name="inbox" size={36} className="text-panel-faint" />
+              <p className="text-sm text-panel-muted">{offline ? t('task.offline') : loading ? t('common.loading') : emptyText}</p>
               {!loading && !tasks?.length && (
                 <button
                   type="button"

@@ -502,7 +502,7 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
         onTouchMove={handleTouchMove}
         onTouchEnd={clearPinch}
         onTouchCancel={clearPinch}
-        className="flex min-h-0 flex-1 flex-col overflow-hidden"
+        className="terminal-scheme flex min-h-0 flex-1 flex-col overflow-hidden"
       >
         {showInteractive ? (
           <Suspense
@@ -597,7 +597,7 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
               onClick={() => setStickyCtrl((v) => !v)}
               className={`inline-flex h-8 shrink-0 items-center gap-1 rounded-xl px-2.5 font-mono text-xs font-semibold transition-all active:scale-95 disabled:opacity-40 ${
                 stickyCtrl
-                  ? 'border border-mint bg-mint-dark/20 text-mint shadow-[0_0_8px_rgba(45,212,191,0.25)]'
+                  ? 'border border-mint bg-mint-dark/20 text-mint shadow-[0_0_8px_color-mix(in_oklab,var(--dodo-mint-strong)_25%,transparent)]'
                   : 'bg-surface text-ink hover:bg-soft hover:text-mint'
               }`}
             >

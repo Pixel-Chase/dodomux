@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -25,10 +25,29 @@
     <!-- iOS Safari Icons (opaque PNG) -->
     <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon-180x180.png" />
 
-    <!-- Theme Color -->
+    <!-- Theme Color (updated with the active theme) -->
     <meta name="theme-color" content="#0B1220" />
     <meta name="msapplication-TileColor" content="#0B1220" />
     <meta name="format-detection" content="telephone=no" />
+
+    <!-- Apply the appearance before first paint; mirrors src/theme/theme.ts. -->
+    <script>
+      (function () {
+        var stored = null;
+        try {
+          stored = localStorage.getItem('dodomux.theme');
+        } catch (e) {}
+        var preference = stored === 'light' || stored === 'dark' ? stored : 'system';
+        var theme = preference;
+        if (preference === 'system') {
+          var query = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+          theme = query && !query.matches ? 'light' : 'dark';
+        }
+        document.documentElement.dataset.theme = theme;
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute('content', theme === 'light' ? '#f6fafb' : '#0b1220');
+      })();
+    </script>
   </head>
   <body class="text-body antialiased selection:bg-mint-strong selection:text-mint-on">
     <div id="root"></div>

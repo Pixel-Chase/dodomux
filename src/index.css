@@ -2,7 +2,134 @@
 
 @plugin '@tailwindcss/typography';
 
-@custom-variant dark (&:is(.dark *));
+/*
+  Themes. Every color utility reads a --dodo-* variable, so a theme is one set
+  of variable values and components need no per-theme classes. `inline` makes
+  each utility read the variable on its own element, which lets a subtree
+  (.terminal-scheme) keep the dark values inside a light page.
+
+  Dark is the default (`:root`); <html data-theme="light"> switches to light.
+  The terminal stays dark in every theme: agent TUIs pick their colors for a
+  dark background, so terminal surfaces carry .terminal-scheme.
+*/
+:root,
+.terminal-scheme {
+  color-scheme: dark;
+
+  --dodo-canvas: #0b1220;
+  --dodo-surface: #111c2e;
+  --dodo-surface-deep: #09101c;
+  --dodo-soft: #1b2a41;
+  --dodo-line: #27405f;
+  --dodo-code: #09101c;
+  --dodo-ink: #e6fffb;
+  --dodo-body: #b9d7e3;
+  --dodo-muted: #7da6b8;
+
+  --dodo-mint: #57f1db;
+  --dodo-mint-strong: #2dd4bf;
+  --dodo-mint-dark: #14b8a6;
+  --dodo-mint-on: #003731;
+  --dodo-mint-tint: #003731;
+  --dodo-cyan-signal: #54d8e8;
+
+  --dodo-pending: #fbbf24;
+  --dodo-success: #34d399;
+  --dodo-danger: #fb7185;
+  --dodo-danger-strong: #93000a;
+
+  /* Codex task list and bottom navigation. */
+  --dodo-panel-canvas: #0f172a;
+  --dodo-panel: #1e293b;
+  --dodo-panel-line: #334155;
+  --dodo-panel-faint: #64748b;
+  --dodo-panel-muted: #94a3b8;
+  --dodo-panel-ink: #f8fafc;
+
+  --dodo-claude: #d97757;
+  --dodo-claude-text: #f29b7b;
+  --dodo-codex: #38bdf8;
+  --dodo-codex-text: #7dd3fc;
+}
+
+/* Light theme: Stitch Medical Fresh palette (stitch/project.yaml app-light). */
+:root[data-theme='light'] {
+  color-scheme: light;
+
+  --dodo-canvas: #f6fafb;
+  --dodo-surface: #ffffff;
+  --dodo-surface-deep: #eef3f5;
+  --dodo-soft: #e7f0f2;
+  --dodo-line: #d5e3e6;
+  --dodo-code: #f1f5f7;
+  --dodo-ink: #1a2e35;
+  --dodo-body: #3f5a63;
+  --dodo-muted: #66818a;
+
+  --dodo-mint: #0c6a84;
+  --dodo-mint-strong: #0e7490;
+  --dodo-mint-dark: #155e75;
+  --dodo-mint-on: #ffffff;
+  --dodo-mint-tint: #d5f5fa;
+  --dodo-cyan-signal: #0891b2;
+
+  --dodo-pending: #b45309;
+  --dodo-success: #047857;
+  --dodo-danger: #dc2626;
+  --dodo-danger-strong: #b91c1c;
+
+  --dodo-panel-canvas: #f6fafb;
+  --dodo-panel: #ffffff;
+  --dodo-panel-line: #d5e3e6;
+  --dodo-panel-faint: #7b949c;
+  --dodo-panel-muted: #56717a;
+  --dodo-panel-ink: #1a2e35;
+
+  --dodo-claude: #c2410c;
+  --dodo-claude-text: #b4532f;
+  --dodo-codex: #0284c7;
+  --dodo-codex-text: #0369a1;
+}
+
+@theme inline {
+  --color-canvas: var(--dodo-canvas);
+  --color-surface: var(--dodo-surface);
+  --color-surface-deep: var(--dodo-surface-deep);
+  --color-soft: var(--dodo-soft);
+  --color-line: var(--dodo-line);
+  --color-code: var(--dodo-code);
+  --color-ink: var(--dodo-ink);
+  --color-body: var(--dodo-body);
+  --color-muted: var(--dodo-muted);
+
+  --color-mint: var(--dodo-mint);
+  --color-mint-strong: var(--dodo-mint-strong);
+  --color-mint-dark: var(--dodo-mint-dark);
+  --color-mint-on: var(--dodo-mint-on);
+  /* Tinted background behind mint text (selected chips, active nav). */
+  --color-mint-tint: var(--dodo-mint-tint);
+  --color-cyan-signal: var(--dodo-cyan-signal);
+
+  --color-pending: var(--dodo-pending);
+  --color-success: var(--dodo-success);
+  --color-danger: var(--dodo-danger);
+  --color-danger-strong: var(--dodo-danger-strong);
+
+  --color-panel-canvas: var(--dodo-panel-canvas);
+  --color-panel: var(--dodo-panel);
+  --color-panel-line: var(--dodo-panel-line);
+  --color-panel-faint: var(--dodo-panel-faint);
+  --color-panel-muted: var(--dodo-panel-muted);
+  --color-panel-ink: var(--dodo-panel-ink);
+
+  --color-claude: var(--dodo-claude);
+  --color-claude-text: var(--dodo-claude-text);
+  --color-codex: var(--dodo-codex);
+  --color-codex-text: var(--dodo-codex-text);
+
+  /* Fixed in every theme. */
+  --color-terminal-deep: #070d17;
+}
 
 @theme {
   --font-sans:
@@ -29,30 +156,6 @@
   --text-display-md: 32px;
   --text-display-md--line-height: 1.16;
   --text-display-md--letter-spacing: -0.1px;
-
-  --color-canvas: #0b1220;
-  --color-surface: #111c2e;
-  --color-surface-deep: #09101c;
-  --color-terminal-deep: #070d17;
-  --color-soft: #1b2a41;
-  --color-line: #27405f;
-  --color-code: #09101c;
-  --color-ink: #e6fffb;
-  --color-body: #b9d7e3;
-  --color-muted: #7da6b8;
-
-  --color-mint: #57f1db;
-  --color-mint-strong: #2dd4bf;
-  --color-mint-dark: #14b8a6;
-  --color-mint-on: #003731;
-
-  --color-cyan-signal: #54d8e8;
-
-  --color-pending: #fbbf24;
-  --color-success: #34d399;
-
-  --color-danger: #fb7185;
-  --color-danger-strong: #93000a;
 }
 
 /*
@@ -76,15 +179,14 @@
 @layer base {
   html {
     font-family: Inter, system-ui, -apple-system, 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
-    --bottom-nav-background: #1e293b;
-    color-scheme: dark;
+    --bottom-nav-background: var(--dodo-panel);
     background-color: var(--page-bottom-color, transparent);
     -webkit-tap-highlight-color: transparent;
     text-rendering: optimizeLegibility;
   }
 
   body {
-    background-color: var(--page-bottom-color, var(--color-canvas));
+    background-color: var(--page-bottom-color, var(--dodo-canvas));
     @apply text-body antialiased selection:bg-mint-strong selection:text-mint-on;
     overscroll-behavior-y: none;
   }
@@ -99,6 +201,27 @@
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Typography colors from the active theme (replaces prose-invert). */
+.prose-dodo {
+  --tw-prose-body: var(--dodo-body);
+  --tw-prose-headings: var(--dodo-ink);
+  --tw-prose-lead: var(--dodo-body);
+  --tw-prose-links: var(--dodo-mint);
+  --tw-prose-bold: var(--dodo-ink);
+  --tw-prose-counters: var(--dodo-muted);
+  --tw-prose-bullets: var(--dodo-muted);
+  --tw-prose-hr: var(--dodo-line);
+  --tw-prose-quotes: var(--dodo-body);
+  --tw-prose-quote-borders: var(--dodo-line);
+  --tw-prose-captions: var(--dodo-muted);
+  --tw-prose-kbd: var(--dodo-ink);
+  --tw-prose-code: var(--dodo-mint);
+  --tw-prose-pre-code: var(--dodo-body);
+  --tw-prose-pre-bg: var(--dodo-surface-deep);
+  --tw-prose-th-borders: var(--dodo-line);
+  --tw-prose-td-borders: var(--dodo-line);
 }
 
 /* One fixed frame for routes with internal scrollers. Native focus scrolling
@@ -120,17 +243,17 @@ html:has([data-bottom-surface="nav"]) {
 /* Match the widths at which the sheets cover the whole bottom edge. */
 @media (width <= 28rem) {
   html:has([data-bottom-surface="sheet"]) {
-    --page-bottom-color: var(--color-surface);
+    --page-bottom-color: var(--dodo-surface);
   }
 
   html:has([data-bottom-surface="close-actions"]) {
-    --page-bottom-color: var(--color-canvas);
+    --page-bottom-color: var(--dodo-canvas);
   }
 }
 
 @media (width <= 42rem) {
   html:has(dialog[open][data-bottom-surface="files"]) {
-    --page-bottom-color: var(--color-surface);
+    --page-bottom-color: var(--dodo-surface);
   }
 }
 
@@ -205,17 +328,17 @@ html:has([data-bottom-surface="nav"]) {
 .dodo-eq-bar {
   transform-origin: center;
   will-change: transform, opacity;
-  background-image: linear-gradient(180deg, var(--color-cyan-signal), var(--color-mint), var(--color-success));
+  background-image: linear-gradient(180deg, var(--dodo-cyan-signal), var(--dodo-mint), var(--dodo-success));
   animation: dodo-eq-wave 1.05s ease-in-out infinite;
 }
 
 .dodo-running-shimmer {
   background-image: linear-gradient(
     90deg,
-    var(--color-success) 0%,
-    var(--color-mint) 38%,
-    var(--color-cyan-signal) 68%,
-    var(--color-success) 100%
+    var(--dodo-success) 0%,
+    var(--dodo-mint) 38%,
+    var(--dodo-cyan-signal) 68%,
+    var(--dodo-success) 100%
   );
   background-size: 220% 100%;
   -webkit-background-clip: text;
@@ -234,7 +357,7 @@ html:has([data-bottom-surface="nav"]) {
   .dodo-running-shimmer {
     animation: none;
     background-image: none;
-    color: var(--color-mint);
+    color: var(--dodo-mint);
   }
 }
 

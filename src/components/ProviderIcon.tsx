@@ -11,11 +11,11 @@ type ProviderIconProps = {
   label?: string;
 };
 
-const CLAUDE_BADGE_CLASSES = 'bg-[#D97757]/16 text-[#F29B7B] ring-1 ring-[#D97757]/35';
-const CODEX_BADGE_CLASSES = 'bg-[#38BDF8]/16 text-[#7DD3FC] ring-1 ring-[#38BDF8]/35';
+const CLAUDE_BADGE_CLASSES = 'bg-claude/16 text-claude-text ring-1 ring-claude/35';
+const CODEX_BADGE_CLASSES = 'bg-codex/16 text-codex-text ring-1 ring-codex/35';
 
-const CLAUDE_ICON_CLASSES = 'text-[#F29B7B]';
-const CODEX_ICON_CLASSES = 'text-[#7DD3FC]';
+const CLAUDE_ICON_CLASSES = 'text-claude-text';
+const CODEX_ICON_CLASSES = 'text-codex-text';
 
 /** Distinct geometric starburst emblem for Claude Code (offline inline SVG). */
 const ClaudeGlyph: React.FC<{ size: number }> = ({ size }) => (
