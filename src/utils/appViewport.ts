@@ -60,7 +60,9 @@ export function viewportFrame(
   canReachBottom: (height: number) => boolean,
 ): { height: number | null; top: number } {
   if (Math.abs(reading.scale - 1) < 0.01) {
-    if (keyboard) {
+    // Focus can arrive after both viewports have already shrunk. The visible
+    // rectangle still bounds the input even if keyboard detection has no baseline.
+    if (reading.editing || keyboard) {
       return { height: Math.round(reading.visualHeight), top: Math.max(0, Math.round(offsetTop)) };
     }
     if (restingHeight > reading.height && canReachBottom(restingHeight)) {

@@ -78,13 +78,13 @@
     font-family: Inter, system-ui, -apple-system, 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
     --bottom-nav-background: #1e293b;
     color-scheme: dark;
-    background-color: var(--page-bottom-color, var(--color-canvas));
+    background-color: var(--page-bottom-color, transparent);
     -webkit-tap-highlight-color: transparent;
     text-rendering: optimizeLegibility;
   }
 
   body {
-    background-color: inherit;
+    background-color: var(--page-bottom-color, var(--color-canvas));
     @apply text-body antialiased selection:bg-mint-strong selection:text-mint-on;
     overscroll-behavior-y: none;
   }
@@ -155,7 +155,7 @@ html:has([data-bottom-surface="nav"]) {
 
 /* --app-safe-bottom is 0 while the software keyboard covers the home indicator. */
 .pb-safe {
-  padding-bottom: var(--app-safe-bottom, env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(var(--app-safe-bottom, env(safe-area-inset-bottom, 0px)) / 2);
 }
 
 .px-safe {
