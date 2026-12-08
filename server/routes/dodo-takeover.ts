@@ -21,9 +21,11 @@ import {
   type MobileTurn,
 } from '@/modules/dodo/index.js';
 import {
+  allowedClaudeModelValues,
   answerTmuxInteractivePrompt,
   assertFreshExternalTmuxTarget,
   captureTmuxPane,
+  claudeModelCatalogService,
   hasVerifiedTranscriptBinding,
   getExternalCliSessionsDetailedFresh,
   getTmuxInteractivePrompt,
@@ -41,11 +43,14 @@ import {
   sliceHistoryPage,
   stopAgentProcessInPane,
   submitTmuxInteractiveCustomResponse,
+  type ClaudeModelCatalogService,
   type TmuxRawKey,
 } from '@/modules/providers/index.js';
 import { decodeToolImage } from '@/shared/tool-result-images.js';
 import type { NormalizedMessage } from '@/shared/types.js';
 import { AppError } from '@/shared/utils.js';
+
+import { isClaudeModelValue } from '../../shared/claude-models.js';
 
 /**
  * Mobile takeover API for Claude Code and Codex panes running in tmux. A
@@ -141,8 +146,6 @@ export type DodoTakeoverSession = {
   summary: string;
   model?: string | null;
 };
-
-const CLAUDE_ALLOWED_MODELS = new Set(['default', 'sonnet', 'opus', 'haiku', 'opusplan']);
 
 function extractLatestClaudeModel(
   messages: readonly {
@@ -371,6 +374,7 @@ export type DodoTakeoverDeps = {
   killSession: typeof killTmuxSession;
   answerPrompt: typeof answerTmuxInteractivePrompt;
   submitCustomResponse: typeof submitTmuxInteractiveCustomResponse;
+  claudeModels: ClaudeModelCatalogService;
   uploadRootDir: string;
 };
 
@@ -396,6 +400,7 @@ const defaultDeps: DodoTakeoverDeps = {
   killSession: killTmuxSession,
   answerPrompt: answerTmuxInteractivePrompt,
   submitCustomResponse: submitTmuxInteractiveCustomResponse,
+  claudeModels: claudeModelCatalogService,
   uploadRootDir: defaultDodoUploadRoot(),
 };
 
@@ -615,6 +620,7 @@ export function createDodoTakeoverRouter(overrides: Partial<DodoTakeoverDeps> = 
           const history = await deps.fetchHistoryPage(item.appSessionId, { limit, before });
           if (!before) {
             detectedModel = extractLatestClaudeModel(history.messages);
+            if (detectedModel) deps.claudeModels.noteObservedModel(detectedModel.model);
           }
           page = { ...history, messages: toMobileTurns(history.messages) };
         } catch {
@@ -623,10 +629,19 @@ export function createDodoTakeoverRouter(overrides: Partial<DodoTakeoverDeps> = 
       }
 
       const cachedSwitch = switchedModels.get(generationModelKey(req.params.id, item.summary.generation));
-      const activeModel =
-        cachedSwitch && (!detectedModel || cachedSwitch.atMs >= detectedModel.timestampMs)
-          ? cachedSwitch.model
-          : (detectedModel?.model ?? null);
+      const detected = detectedModel;
+      let activeModel = detected?.model ?? null;
+      if (cachedSwitch) {
+        // The phone's last switch stands until the transcript shows a later
+        // model other than the one that switch runs (`opus` and `default` can
+        // run the same id; keep the one chosen).
+        const switchStands = !detected
+          || cachedSwitch.atMs >= detected.timestampMs
+          || (await deps.claudeModels.get()).models.some(
+            (entry) => entry.value === cachedSwitch.model && entry.resolvedModel === detected.model,
+          );
+        if (switchStands) activeModel = cachedSwitch.model;
+      }
       const sessionWithModel: DodoTakeoverSession =
         activeModel !== null ? { ...item.summary, model: activeModel } : item.summary;
 
@@ -771,13 +786,23 @@ export function createDodoTakeoverRouter(overrides: Partial<DodoTakeoverDeps> = 
     }
   });
 
-  // Switch the active Claude Code session's model via a strict allowlisted
-  // `/model <alias>` slash command when the verified pane is idle.
+  // The models Claude Code offers in its `/model` picker, read from the
+  // installed Claude Code and cached; the long-standing aliases when it cannot be asked.
+  router.get('/claude/models', async (_req, res) => {
+    try {
+      res.json(await deps.claudeModels.get());
+    } catch (error) {
+      sendError(res, error, 'MODELS_UNAVAILABLE', 'Failed to list Claude models.');
+    }
+  });
+
+  // Switch the active Claude Code session's model with `/model <value>` when
+  // the verified pane is idle. Only a value from the model list is typed.
   router.post('/sessions/:id/model', async (req, res) => {
     try {
-      const rawModel = typeof req.body?.model === 'string' ? req.body.model.trim().toLowerCase() : '';
-      if (!CLAUDE_ALLOWED_MODELS.has(rawModel)) {
-        return res.status(400).json({ error: 'Unsupported Claude model alias.', code: 'INVALID_MODEL' });
+      const rawModel = typeof req.body?.model === 'string' ? req.body.model.trim() : '';
+      if (!isClaudeModelValue(rawModel) || !allowedClaudeModelValues(await deps.claudeModels.get()).has(rawModel)) {
+        return res.status(400).json({ error: 'Unsupported Claude model.', code: 'INVALID_MODEL' });
       }
       const verifiedTarget = await verifyConversation(req);
       const hostResult = await scanHostSessions(deps, req.params.id);

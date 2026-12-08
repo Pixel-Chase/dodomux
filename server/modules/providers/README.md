@@ -17,6 +17,7 @@ one through `index.ts` only.
 | Prompts | `tmux-interactive-prompt` (approvals, plan confirmations, questions), `tmux-ask-selection` (free-text answer screens), `tmux-output-activity-monitor` + `tmux-input-occurrence` (screen-based "needs input" detection) |
 | Transcripts | `provider.registry` with `list/claude`, `sessions.service`, `sessions-watcher` + `session-indexing-scheduler`, `external-session-activity` (RUN/WAIT/READY from transcript activity), `transcript-change` |
 | Starting an agent | `provider.routes.ts` (`POST /sessions/external/spawn`, `GET /fs/dir-suggestions`), `external-cli-sessions/inference-and-spawn`, `tmux-spawn-scope`, `full-access-spawn-policy`, `tmux-session-name`, `home-dirs` |
+| Claude models | `claude-model-catalog` (the `/model` list read from the installed Claude Code, served at `GET /api/dodo/claude/models`) |
 
 ## Rules
 
@@ -51,6 +52,15 @@ one through `index.ts` only.
   The phone gets references and loads each image from
   `GET /api/dodo/sessions/:id/tool-images/:toolId/:index`, which serves only
   a verified transcript's images.
+- The Claude model list comes from Claude Code, not from DodoMux: the
+  catalog starts `claude -p` on the stream-json interface with no session file,
+  hooks or MCP servers, sends only the `initialize` control request, and keeps
+  the version and `models` of the answer (never the account). It is cached in
+  memory and read again after 24 hours, when the `claude` binary on PATH
+  changes, or when a transcript shows a full model id the list lacks (at most
+  every ten minutes, and only after the list was first asked for). On failure
+  the last good list stays; with none, the long-standing aliases are offered.
+  A pane switches only to a value of that list, typed as `/model <value>`.
 - Claude Code question parsers follow screens captured from Claude Code
   2.1.337. A form of several questions is answered one question at a time: a
   multi-select question moves on with its `Next` row, never `Right` (which

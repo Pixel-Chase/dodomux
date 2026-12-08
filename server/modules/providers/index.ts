@@ -42,6 +42,11 @@ export {
   type VerifiedTmuxActionTarget,
 } from './services/tmux-fresh-verifier.service.js';
 export {
+  allowedClaudeModelValues,
+  claudeModelCatalogService,
+  type ClaudeModelCatalogService,
+} from './services/claude-model-catalog.service.js';
+export {
   assertTmuxPaneIdentity,
   captureTmuxPane,
   killTmuxPane,
