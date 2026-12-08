@@ -4,7 +4,12 @@ import {
   notificationPreferencesDb,
   pushSubscriptionsDb,
   sessionsDb,
+  userDb,
 } from '@/modules/database/index.js';
+
+import {
+  renderNotificationBody,
+} from '../../../../shared/i18n/push-messages.js';
 
 const KIND_TO_PREF_KEY = {
   action_required: 'actionRequired',
@@ -14,12 +19,6 @@ const KIND_TO_PREF_KEY = {
   live_stop: 'liveStop',
   error: 'error',
   status_alert: 'statusAlerts'
-};
-
-const PROVIDER_LABELS = {
-  claude: 'Claude',
-  codex: 'Codex',
-  system: 'System'
 };
 
 const recentEventKeys = new Map();
@@ -175,33 +174,14 @@ function resolveSessionName(event) {
   return normalizeSessionName(sessionsDb.getSessionName(event.sessionId, event.provider));
 }
 
-function buildNotificationPayload(event) {
+function buildNotificationPayload(event, locale = 'en') {
   const normalizedEvent = normalizeNotificationSession(event);
-  const CODE_MAP = {
-    'permission.required': normalizedEvent.meta?.toolName
-      ? `Action Required: Tool "${normalizedEvent.meta.toolName}" needs approval`
-      : 'Action Required: A tool needs your approval',
-    'input.required': 'Input required — the tmux session is waiting for you',
-    'run.stopped': normalizedEvent.meta?.stopReason || 'Run Stopped: The run has stopped',
-    'run.failed': normalizedEvent.meta?.error ? `Run Failed: ${normalizedEvent.meta.error}` : 'Run Failed: The run encountered an error',
-    'live.turn_end': normalizedEvent.meta?.stopReason === 'error'
-      ? 'Turn ended with an error in the tmux session'
-      : 'Reply ready — the tmux session finished its turn',
-    'task.input_required': 'Input required — the task is waiting for you',
-    'task.turn_end': 'Reply ready — the task finished its turn',
-    'task.failed': 'The task ended with an error',
-    'agent.notification': normalizedEvent.meta?.message ? String(normalizedEvent.meta.message) : 'You have a new notification',
-    'status.alert': normalizedEvent.meta?.message ? String(normalizedEvent.meta.message) : 'The server status needs your attention',
-    'push.enabled': 'Push notifications are now enabled!'
-  };
-  const providerLabel = PROVIDER_LABELS[normalizedEvent.provider] || 'Assistant';
   const sessionName = resolveSessionName(normalizedEvent);
-  const message = CODE_MAP[normalizedEvent.code] || 'You have a new notification';
+  const body = renderNotificationBody(normalizedEvent, locale);
 
   return {
     title: sessionName || 'DodoMux',
-    // A status alert names its subject itself ("Codex weekly usage limit reached …").
-    body: normalizedEvent.kind === 'status_alert' ? message : `${providerLabel}: ${message}`,
+    body,
     // In-app link the service worker opens on click; without one it opens the session list.
     ...(typeof normalizedEvent.href === 'string' && normalizedEvent.href.startsWith('/')
       ? { navigation: { href: normalizedEvent.href, title: sessionName || 'DodoMux' } }
@@ -217,14 +197,27 @@ function buildNotificationPayload(event) {
     }
   };
 }
-function sendWebPushPayload(userId, payload) {
-  const subscriptions = pushSubscriptionsDb.getSubscriptions(userId);
-  if (!subscriptions.length) return Promise.resolve();
 
+function resolveUserLocale(userId) {
+  try {
+    return userDb.getLocale(userId);
+  } catch {
+    return 'en';
+  }
+}
+
+function sendWebPushPayload(
+  userId,
+  subscriptions,
+  payload,
+  { sendNotification = webPush.sendNotification } = {},
+) {
+  if (!subscriptions.length) return Promise.resolve({ sent: 0, failed: 0 });
   const serializedPayload = JSON.stringify(payload);
+
   return Promise.allSettled(
     subscriptions.map((sub) =>
-      webPush.sendNotification(
+      sendNotification(
         {
           endpoint: sub.endpoint,
           keys: {
@@ -236,17 +229,31 @@ function sendWebPushPayload(userId, payload) {
       )
     )
   ).then((results) => {
+    let sent = 0;
+    let failed = 0;
     results.forEach((result, index) => {
-      if (result.status === 'rejected') {
-        const statusCode = result.reason?.statusCode;
-        if (statusCode === 410 || statusCode === 404) {
-          pushSubscriptionsDb.removeSubscriptionForUser(userId, subscriptions[index].endpoint);
-        } else {
-          console.error('Web push send error:', result.reason);
-        }
+      if (result.status === 'fulfilled') {
+        sent += 1;
+        return;
+      }
+      failed += 1;
+      const statusCode = result.reason?.statusCode;
+      if (statusCode === 410 || statusCode === 404) {
+        pushSubscriptionsDb.removeSubscriptionForUser(userId, subscriptions[index].endpoint);
+      } else {
+        console.error('Web push send error:', result.reason);
       }
     });
+    return { sent, failed };
   });
+}
+
+function sendWebPushEvent(userId, normalizedEvent) {
+  const subscriptions = pushSubscriptionsDb.getSubscriptions(userId);
+  if (!subscriptions.length) return Promise.resolve();
+  const locale = resolveUserLocale(userId);
+  const payload = buildNotificationPayload(normalizedEvent, locale);
+  return sendWebPushPayload(userId, subscriptions, payload);
 }
 
 function notifyUserIfEnabled({ userId, event }) {
@@ -267,8 +274,7 @@ function notifyUserIfEnabled({ userId, event }) {
     return;
   }
 
-  const payload = buildNotificationPayload(normalizedEvent);
-  void sendWebPushPayload(userId, payload).catch((err) => {
+  void sendWebPushEvent(userId, normalizedEvent).catch((err) => {
     console.error('Web push send error:', err);
   });
 }
@@ -333,16 +339,21 @@ function notifyInputRequired({
  * `quota:codex:primary`); it becomes the notification tag, so a reset
  * replaces the "used up" notification of the same window on the phone.
  *
- * @param {{ userId: number, provider: 'claude' | 'codex' | 'system', key: string, message: string, occurrence: string }} args
+ * @param {{ userId: number, provider: 'claude' | 'codex' | 'system', key: string, message?: string, alert?: import('../../../../shared/i18n/push-messages.js').StatusAlertDescriptor, occurrence: string }} args
  */
-function notifyStatusAlert({ userId, provider, key, message, occurrence }) {
+function notifyStatusAlert({ userId, provider, key, message, alert, occurrence }) {
   notifyUserIfEnabled({
     userId,
     event: createNotificationEvent({
       provider,
       kind: 'status_alert',
       code: 'status.alert',
-      meta: { message, sessionName: 'DodoMux', tag: `dodomux-status:${key}` },
+      meta: {
+        ...(alert ? { statusAlert: alert } : {}),
+        ...(message ? { message } : {}),
+        sessionName: 'DodoMux',
+        tag: `dodomux-status:${key}`,
+      },
       severity: 'warning',
       dedupeKey: `status:${key}:${occurrence}`,
       href: '/#/status',
@@ -378,18 +389,21 @@ function notifyCodexTask({ userId, taskId, title, event, occurrence }) {
 /**
  * Sends a safe diagnostic test push directly to all subscriptions registered
  * for the authenticated user, bypassing the 20s event deduplication window.
+ * Localized using the user's persisted global locale (defaults to English).
  *
  * @param {number} userId
+ * @param {{ sendNotification?: typeof webPush.sendNotification }} [options]
  * @returns {Promise<{ subscriptionCount: number, sent: number, failed: number }>}
  */
-async function sendTestWebPush(userId) {
+async function sendTestWebPush(userId, options = {}) {
   const subscriptions = pushSubscriptionsDb.getSubscriptions(userId);
   if (!subscriptions.length) {
     return { subscriptionCount: 0, sent: 0, failed: 0 };
   }
+  const locale = resolveUserLocale(userId);
   const payload = {
     title: 'DodoMux',
-    body: 'Test notification — Web Push is working on this device.',
+    body: renderNotificationBody({ provider: 'system', kind: 'info', code: 'push.test' }, locale),
     navigation: { href: '/#/settings', title: 'DodoMux' },
     data: {
       code: 'push.test',
@@ -397,34 +411,7 @@ async function sendTestWebPush(userId) {
       tag: `dodomux-push-test:${Date.now()}`,
     },
   };
-  const serializedPayload = JSON.stringify(payload);
-  const results = await Promise.allSettled(
-    subscriptions.map((sub) =>
-      webPush.sendNotification(
-        {
-          endpoint: sub.endpoint,
-          keys: {
-            p256dh: sub.keys_p256dh,
-            auth: sub.keys_auth,
-          },
-        },
-        serializedPayload,
-      ),
-    ),
-  );
-  let sent = 0;
-  let failed = 0;
-  results.forEach((result, index) => {
-    if (result.status === 'fulfilled') {
-      sent += 1;
-      return;
-    }
-    failed += 1;
-    const statusCode = result.reason?.statusCode;
-    if (statusCode === 410 || statusCode === 404) {
-      pushSubscriptionsDb.removeSubscriptionForUser(userId, subscriptions[index].endpoint);
-    }
-  });
+  const { sent, failed } = await sendWebPushPayload(userId, subscriptions, payload, options);
   return { subscriptionCount: subscriptions.length, sent, failed };
 }
 

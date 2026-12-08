@@ -170,6 +170,8 @@ export type AuthStatusResponse = {
   deviceCount: number;
   isAuthenticated: boolean;
   user: { id: number; username: string } | null;
+  locale?: 'en' | 'zh' | null;
+  localeConfigured?: boolean;
 };
 
 export type PasskeyDeviceItem = {

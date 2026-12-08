@@ -9,6 +9,7 @@ import {
   completionNotificationTargetsDb,
   notificationPreferencesDb,
   pushSubscriptionsDb,
+  userDb,
 } from '../modules/database/index.js';
 import { getPublicKey } from '../services/vapid-keys.js';
 import { getExternalCliSessionsDetailed } from '../modules/providers/index.js';
@@ -17,6 +18,7 @@ import {
   sendTestWebPush,
   wakeCompletionOutboxDispatcher,
 } from '../modules/notifications/index.js';
+import { isLocale } from '../../shared/i18n/locale.js';
 
 const router = express.Router();
 const lastTestPushByUser = new Map();
@@ -84,6 +86,37 @@ router.get('/access', (req, res) => {
     owner: req.user?.username ?? 'owner',
     users: []
   });
+});
+
+// ===============================
+// User Interface & Push Locale
+// ===============================
+
+router.get('/locale', (req, res) => {
+  try {
+    const stored = userDb.getStoredLocale(req.user.id);
+    res.json({
+      locale: userDb.getLocale(req.user.id),
+      configured: stored !== null,
+    });
+  } catch (error) {
+    console.error('Error fetching user locale:', error);
+    res.status(500).json({ error: 'Failed to fetch user locale' });
+  }
+});
+
+router.put('/locale', (req, res) => {
+  try {
+    const { locale } = req.body || {};
+    if (!isLocale(locale)) {
+      return res.status(400).json({ error: 'Invalid locale', code: 'INVALID_LOCALE' });
+    }
+    userDb.updateLocale(req.user.id, locale);
+    res.json({ success: true, locale });
+  } catch (error) {
+    console.error('Error saving user locale:', error);
+    res.status(500).json({ error: 'Failed to save user locale' });
+  }
 });
 
 // ===============================
@@ -240,7 +273,7 @@ router.post('/push/subscribe', async (req, res) => {
     const { endpoint, keys } = req.body || {};
     if (!validPushEndpoint(endpoint) || !isRecord(keys)
       || !validBase64UrlKey(keys.p256dh) || !validBase64UrlKey(keys.auth)) {
-      return res.status(400).json({ error: 'Invalid push subscription' });
+      return res.status(400).json({ error: 'Invalid push subscription', code: 'INVALID_PUSH_SUBSCRIPTION' });
     }
     pushSubscriptionsDb.createPushSubscription(req.user.id, endpoint, keys.p256dh, keys.auth);
     const preferences = notificationPreferencesDb.getPreferences(req.user.id);
@@ -266,7 +299,7 @@ router.post('/push/register', async (req, res) => {
     const { endpoint, keys } = req.body || {};
     if (!validPushEndpoint(endpoint) || !isRecord(keys)
       || !validBase64UrlKey(keys.p256dh) || !validBase64UrlKey(keys.auth)) {
-      return res.status(400).json({ error: 'Invalid push subscription' });
+      return res.status(400).json({ error: 'Invalid push subscription', code: 'INVALID_PUSH_SUBSCRIPTION' });
     }
     pushSubscriptionsDb.createPushSubscription(req.user.id, endpoint, keys.p256dh, keys.auth);
     res.json({ success: true, device: deviceState(req.user.id, endpoint) });

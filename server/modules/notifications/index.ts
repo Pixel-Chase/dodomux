@@ -28,6 +28,7 @@ export {
 } from '@/modules/notifications/services/host-safe-external-turn-monitor.service.js';
 export { notifyTmuxInputRequiredIfWatched } from '@/modules/notifications/services/tmux-input-notification.service.js';
 export {
+  localizeCompletionPayload,
   startCompletionOutboxDispatcher,
   wakeCompletionOutboxDispatcher,
   type CompletionOutboxDispatcher,

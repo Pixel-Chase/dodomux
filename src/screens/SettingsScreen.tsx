@@ -13,6 +13,7 @@ import type { SocketConnectionState } from '../hooks/useDodoSocket';
 import { LOCALES, LOCALE_NATIVE_NAMES } from '../i18n/locale';
 import { useI18n } from '../i18n/useI18n';
 import type { PasskeyDeviceItem } from '../types/dodo';
+import { resolveApiError } from '../utils/apiError';
 import { apiFetch } from '../utils/dodoApi';
 import { formatRelativeTime } from '../utils/relativeTime';
 
@@ -106,7 +107,7 @@ const ClaudeQuotaSetting: React.FC = () => {
       setCapture(res.claude.capture ?? 'unknown');
       setConfirming(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('settings.quota.errChange'));
+      setError(resolveApiError(err, t, 'settings.quota.errChange'));
     } finally {
       setBusy(false);
     }
@@ -170,7 +171,7 @@ const DeviceList: React.FC<{
       onCountChange(devicesRes.devices.length);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('settings.devices.error'));
+      setError(resolveApiError(err, t, 'settings.devices.error'));
     }
   }, [onCountChange, t]);
 
@@ -191,7 +192,7 @@ const DeviceList: React.FC<{
       }
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('settings.devices.errRemove'));
+      setError(resolveApiError(err, t, 'settings.devices.errRemove'));
     }
   };
 
@@ -351,7 +352,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     } catch (err) {
       setTestPushNotice({
         tone: 'err',
-        text: err instanceof Error ? err.message : t('settings.push.testFailed'),
+        text: resolveApiError(err, t, 'settings.push.testFailed'),
       });
     } finally {
       setTestPushBusy(false);

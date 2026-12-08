@@ -1,3 +1,5 @@
+import type { CompletionPushTemplate } from './i18n/push-messages.js';
+
 export const COMPLETION_NOTIFICATION_MAPPING_STATES = [
   'none',
   'one_active',
@@ -139,4 +141,6 @@ export type CompletionNotificationPayload = {
   body: string;
   tag: string;
   navigation: CompletionNotificationNavigation;
+  /** Structured template used by the dispatcher to localize `body` per subscribed device. */
+  template?: CompletionPushTemplate;
 };

@@ -511,7 +511,7 @@ async function scanHostSessions(deps: DodoTakeoverDeps, onlyId?: string): Promis
       windowSize,
       updatedAt: new Date().toISOString(),
       latestSeq: 0,
-      summary: pendingPrompt ? pendingPrompt.title : summarizeScreenTail(rawScreen) || 'Active tmux pane',
+      summary: pendingPrompt ? pendingPrompt.title : summarizeScreenTail(rawScreen),
     };
 
     byId.set(id, { summary, rawScreen, appSessionId });
@@ -592,7 +592,7 @@ export function createDodoTakeoverRouter(overrides: Partial<DodoTakeoverDeps> = 
       });
     } catch (error) {
       console.error('Failed to list DodoMux sessions:', error);
-      res.status(500).json({ error: 'Failed to read tmux sessions.' });
+      res.status(500).json({ error: 'Failed to read tmux sessions.', code: 'TMUX_READ_FAILED' });
     }
   });
 
@@ -605,7 +605,7 @@ export function createDodoTakeoverRouter(overrides: Partial<DodoTakeoverDeps> = 
       if (!hostResult.ok) throw discoveryUnavailableError();
       const item = hostResult.byId.get(req.params.id);
       if (!item) {
-        return res.status(404).json({ error: 'tmux pane session not found.' });
+        return res.status(404).json({ error: 'tmux pane session not found.', code: 'SESSION_NOT_FOUND' });
       }
 
       let page: TranscriptPage = { messages: [], hasMore: false, total: 0, cursorLost: false };
@@ -695,7 +695,7 @@ export function createDodoTakeoverRouter(overrides: Partial<DodoTakeoverDeps> = 
       if (!hostResult.ok) throw discoveryUnavailableError();
       const item = hostResult.byId.get(req.params.id);
       if (!item) {
-        return res.status(404).json({ error: 'tmux pane session not found.' });
+        return res.status(404).json({ error: 'tmux pane session not found.', code: 'SESSION_NOT_FOUND' });
       }
       // The catalog feeds the conversation composer, which only Claude panes have.
       const skills: DodoSkillItem[] = item.summary.provider === 'claude'
@@ -751,7 +751,7 @@ export function createDodoTakeoverRouter(overrides: Partial<DodoTakeoverDeps> = 
       const text = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
       const validatedImages = validateIncomingImages(req.body?.images);
       if (!text && validatedImages.length === 0) {
-        return res.status(400).json({ error: 'Instruction message cannot be empty.' });
+        return res.status(400).json({ error: 'Instruction message cannot be empty.', code: 'EMPTY_MESSAGE' });
       }
       const verifiedTarget = await verifyConversation(req);
       if (validatedImages.length > 0) {
@@ -784,7 +784,7 @@ export function createDodoTakeoverRouter(overrides: Partial<DodoTakeoverDeps> = 
       if (!hostResult.ok) throw discoveryUnavailableError();
       const item = hostResult.byId.get(req.params.id);
       if (!item) {
-        return res.status(404).json({ error: 'tmux pane session not found.' });
+        return res.status(404).json({ error: 'tmux pane session not found.', code: 'SESSION_NOT_FOUND' });
       }
       if (item.summary.status !== 'READY' || item.summary.pendingPrompt || item.summary.attention) {
         return res.status(409).json({
@@ -816,7 +816,10 @@ export function createDodoTakeoverRouter(overrides: Partial<DodoTakeoverDeps> = 
       const promptId = typeof req.body?.promptId === 'string' ? req.body.promptId : '';
       const choices = parseChoices(req.body?.choices);
       if (!promptId || !choices) {
-        return res.status(400).json({ error: 'promptId and choices (option numbers, 0 = cancel) are required.' });
+        return res.status(400).json({
+          error: 'promptId and choices (option numbers, 0 = cancel) are required.',
+          code: 'INVALID_PROMPT_INPUT',
+        });
       }
       const verifiedTarget = await verifyConversation(req);
       const result = await deps.answerPrompt(verifiedTarget, promptId, choices);
@@ -834,7 +837,7 @@ export function createDodoTakeoverRouter(overrides: Partial<DodoTakeoverDeps> = 
       const promptId = typeof req.body?.promptId === 'string' ? req.body.promptId : '';
       const message = typeof req.body?.message === 'string' ? req.body.message : '';
       if (!promptId || !message.trim()) {
-        return res.status(400).json({ error: 'promptId and message are required.' });
+        return res.status(400).json({ error: 'promptId and message are required.', code: 'INVALID_PROMPT_INPUT' });
       }
       const verifiedTarget = await verifyConversation(req);
       await deps.submitCustomResponse(verifiedTarget, promptId, message);

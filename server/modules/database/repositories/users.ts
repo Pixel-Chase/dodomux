@@ -8,6 +8,8 @@
 
 import { getConnection } from '@/modules/database/connection.js';
 
+import { DEFAULT_LOCALE, isLocale, type Locale } from '../../../../shared/i18n/locale.js';
+
 type UserRow = {
   id: number;
   username: string;
@@ -18,6 +20,7 @@ type UserRow = {
   git_name: string | null;
   git_email: string | null;
   has_completed_onboarding: number;
+  locale: string | null;
 };
 
 type UserPublicRow = Pick<UserRow, 'id' | 'username' | 'created_at' | 'last_login'>;
@@ -144,5 +147,28 @@ export const userDb = {
       .prepare('SELECT has_completed_onboarding FROM users WHERE id = ?')
       .get(userId) as { has_completed_onboarding: number } | undefined;
     return row?.has_completed_onboarding === 1;
+  },
+
+  /** Returns the explicitly persisted locale for a user, or null when unset. */
+  getStoredLocale(userId: number): Locale | null {
+    const db = getConnection();
+    const row = db
+      .prepare('SELECT locale FROM users WHERE id = ?')
+      .get(userId) as { locale?: string | null } | undefined;
+    return isLocale(row?.locale) ? row.locale : null;
+  },
+
+  /** Returns the effective locale for a user (defaults to English). */
+  getLocale(userId: number): Locale {
+    return userDb.getStoredLocale(userId) ?? DEFAULT_LOCALE;
+  },
+
+  /** Persists the user's global UI and push notification locale. */
+  updateLocale(userId: number, locale: Locale): void {
+    if (!isLocale(locale)) {
+      throw new TypeError('Unsupported locale');
+    }
+    const db = getConnection();
+    db.prepare('UPDATE users SET locale = ? WHERE id = ?').run(locale, userId);
   },
 };

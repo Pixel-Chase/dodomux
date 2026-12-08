@@ -85,6 +85,12 @@ test('a used-up limit notifies once, and again when its reset time has passed', 
   assert.deepEqual(h.pushes, [{
     provider: 'codex',
     key: 'quota:codex:primary',
+    alert: {
+      kind: 'quota_reached',
+      provider: 'codex',
+      window: { id: 'primary', windowMinutes: 10080 },
+      resetsInMs: 128 * HOUR,
+    },
     message: 'Codex weekly usage limit reached · resets in 5d 8h',
     occurrence: `reached:${START + 128 * HOUR}`,
   }]);
@@ -96,6 +102,11 @@ test('a used-up limit notifies once, and again when its reset time has passed', 
   assert.deepEqual(h.pushes[1], {
     provider: 'codex',
     key: 'quota:codex:primary',
+    alert: {
+      kind: 'quota_reset',
+      provider: 'codex',
+      window: { id: 'primary', windowMinutes: 10080 },
+    },
     message: 'Codex weekly usage limit has reset — agents can continue',
     occurrence: `reset:${START + 128 * HOUR}`,
   });
@@ -160,16 +171,31 @@ test('warnings below the critical level never notify', async () => {
   assert.deepEqual(h.pushes, []);
 });
 
-test('a status alert push names its subject itself, opens the Status page and has its own tag', () => {
-  const payload = buildNotificationPayload(createNotificationEvent({
+test('a status alert push names its subject itself, opens the Status page and localizes per device', () => {
+  const event = createNotificationEvent({
     provider: 'codex',
     kind: 'status_alert',
     code: 'status.alert',
-    meta: { message: 'Codex weekly usage limit reached · resets in 5d 8h', sessionName: 'DodoMux', tag: 'dodomux-status:quota:codex:primary' },
+    meta: {
+      statusAlert: {
+        kind: 'quota_reached',
+        provider: 'codex',
+        window: { id: 'primary', windowMinutes: 10080 },
+        resetsInMs: 128 * HOUR,
+      },
+      message: 'Codex weekly usage limit reached · resets in 5d 8h',
+      sessionName: 'DodoMux',
+      tag: 'dodomux-status:quota:codex:primary',
+    },
     href: '/#/status',
-  }));
-  assert.equal(payload.title, 'DodoMux');
-  assert.equal(payload.body, 'Codex weekly usage limit reached · resets in 5d 8h');
-  assert.deepEqual(payload.navigation, { href: '/#/status', title: 'DodoMux' });
-  assert.equal(payload.data.tag, 'dodomux-status:quota:codex:primary');
+  });
+  const enPayload = buildNotificationPayload(event, 'en');
+  assert.equal(enPayload.title, 'DodoMux');
+  assert.equal(enPayload.body, 'Codex weekly usage limit reached · resets in 5d 8h');
+  assert.deepEqual(enPayload.navigation, { href: '/#/status', title: 'DodoMux' });
+  assert.equal(enPayload.data.tag, 'dodomux-status:quota:codex:primary');
+
+  const zhPayload = buildNotificationPayload(event, 'zh');
+  assert.equal(zhPayload.title, 'DodoMux');
+  assert.equal(zhPayload.body, 'Codex 每周额度已用尽 · 5 天 8 小时 后重置');
 });

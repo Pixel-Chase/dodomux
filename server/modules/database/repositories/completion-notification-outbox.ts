@@ -14,6 +14,7 @@ import type {
   CompletionNotificationEventCode,
   CompletionNotificationPayload,
 } from '../../../../shared/completion-notifications.js';
+import { isLocale, type Locale } from '../../../../shared/i18n/locale.js';
 
 export type TerminalCompletionDecision = {
   generationTargetId: number;
@@ -58,6 +59,7 @@ export type ClaimedCompletionDelivery = {
   endpoint: string;
   p256dh: string;
   auth: string;
+  locale: Locale | null;
   payload: CompletionNotificationPayload;
   attemptCount: number;
 };
@@ -271,9 +273,10 @@ export class CompletionNotificationOutboxRepository {
           WHERE outbox.id = completion_notification_deliveries.outbox_id
             AND policy.desired_web_push = 1 AND policy.enforcement_enabled = 1)`);
       const read = this.db.prepare(`SELECT delivery.id, delivery.outbox_id, delivery.claim_token, delivery.endpoint_snapshot,
-          delivery.attempt_count, outbox.payload_json, subscription.keys_p256dh, subscription.keys_auth
+          delivery.attempt_count, outbox.payload_json, subscription.keys_p256dh, subscription.keys_auth, owner.locale
         FROM completion_notification_deliveries delivery JOIN completion_notification_outbox outbox ON outbox.id = delivery.outbox_id
         JOIN push_subscriptions subscription ON subscription.id = delivery.subscription_id
+        JOIN users owner ON owner.id = outbox.user_id
         WHERE delivery.id = ? AND delivery.claim_token = ?`);
       const claimed: ClaimedCompletionDelivery[] = [];
       for (const row of due) {
@@ -281,10 +284,11 @@ export class CompletionNotificationOutboxRepository {
         if (claim.run(token, now + leaseMs, row.id, now, now).changes !== 1) continue;
         const delivery = read.get(row.id, token) as {
           id: number; outbox_id: number; claim_token: string; endpoint_snapshot: string; attempt_count: number;
-          payload_json: string; keys_p256dh: string; keys_auth: string;
+          payload_json: string; keys_p256dh: string; keys_auth: string; locale: string | null;
         };
         claimed.push({ id: delivery.id, outboxId: delivery.outbox_id, claimToken: delivery.claim_token,
           endpoint: delivery.endpoint_snapshot, p256dh: delivery.keys_p256dh, auth: delivery.keys_auth,
+          locale: isLocale(delivery.locale) ? delivery.locale : null,
           attemptCount: delivery.attempt_count, payload: JSON.parse(delivery.payload_json) as CompletionNotificationPayload });
       }
       this.db.exec('COMMIT');

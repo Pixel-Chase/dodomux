@@ -55,6 +55,7 @@ router.get('/status', (req, res) => {
       }
     }
 
+    const storedLocale = session ? userDb.getStoredLocale(session.user.id) : null;
     res.json({
       authMode: 'passkey',
       rpId: rp.rpID,
@@ -64,6 +65,8 @@ router.get('/status', (req, res) => {
       deviceCount: devices.length,
       isAuthenticated: Boolean(session),
       user: session ? { id: session.user.id, username: session.user.username } : null,
+      locale: session ? userDb.getLocale(session.user.id) : null,
+      localeConfigured: storedLocale !== null,
     });
   } catch (error) {
     console.error('Auth status error:', error);
@@ -95,7 +98,10 @@ router.post('/passkey/register/options', authRateLimiter.middleware, async (req,
     const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
     if (!code) {
       authRateLimiter.recordFailure(extractRealClientIp(req));
-      return res.status(403).json({ error: 'Public registration is disabled. Scan a `dodo pair` QR code first.' });
+      return res.status(403).json({
+        error: 'Public registration is disabled. Scan a `dodo pair` QR code first.',
+        code: 'REGISTRATION_DISABLED',
+      });
     }
     const owner = ensureSingleOwnerUser();
     const options = await createPasskeyRegistrationOptions({
@@ -216,7 +222,7 @@ router.delete('/devices/:id', authenticateToken, (req, res) => {
   try {
     const revoked = passkeyAuthDb.revokeCredential(String(req.params.id || ''));
     if (!revoked) {
-      return res.status(404).json({ error: 'Passkey credential not found.' });
+      return res.status(404).json({ error: 'Passkey credential not found.', code: 'PASSKEY_NOT_FOUND' });
     }
     const remaining = passkeyAuthDb.listPublicDevices();
     if (remaining.length === 0 || req.credentialId === revoked.id) {

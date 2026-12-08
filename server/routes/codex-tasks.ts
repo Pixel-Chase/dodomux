@@ -13,7 +13,7 @@ export function createCodexTaskRouter(tasks: CodexTasks) {
   const router = express.Router();
   router.param('id', (_req, res, next, id) => {
     if (!isCodexThreadId(id)) {
-      res.status(404).json({ error: 'Unknown task.' });
+      res.status(404).json({ error: 'Unknown task.', code: 'TASK_NOT_FOUND' });
       return;
     }
     next();

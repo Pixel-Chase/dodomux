@@ -7,6 +7,7 @@ import {
 
 import { useI18n } from '../i18n/useI18n';
 import type { AuthStatusResponse } from '../types/dodo';
+import { resolveApiError } from '../utils/apiError';
 import { apiFetch } from '../utils/dodoApi';
 
 import { AppHeader, BrandMark } from './AppHeader';
@@ -91,7 +92,7 @@ export const PasskeyGate: React.FC<PasskeyGateProps> = ({ status, initialPairCod
       });
       await onAuthenticated();
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : t('gate.err.login'));
+      setErrorMessage(resolveApiError(err, t, 'gate.err.login'));
     } finally {
       setBusy(false);
     }
@@ -124,7 +125,7 @@ export const PasskeyGate: React.FC<PasskeyGateProps> = ({ status, initialPairCod
       });
       await onAuthenticated();
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : t('gate.err.enroll'));
+      setErrorMessage(resolveApiError(err, t, 'gate.err.enroll'));
     } finally {
       setBusy(false);
     }
