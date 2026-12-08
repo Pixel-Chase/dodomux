@@ -1,7 +1,8 @@
 import React, { useMemo } from 'react';
 
 import { useI18n } from '../i18n/useI18n';
-import type { DodoSession, DodoSkillItem, RawTerminalKey, SendTurnInput, TranscriptTurn } from '../types/dodo';
+import type { DodoCommandItem, DodoSession, DodoSkillItem, RawTerminalKey, SendTurnInput, TranscriptTurn } from '../types/dodo';
+import { buildClaudeModelOptions } from '../utils/modelCatalog';
 import { promptOptionDetails } from '../utils/promptOptionDetails';
 
 import { ConversationComposer } from './ConversationComposer';
@@ -22,6 +23,7 @@ type ConversationPaneProps = {
   skillsLoading: boolean;
   onLoadOlder: () => Promise<void>;
   onSendTurn: (input: SendTurnInput) => Promise<boolean>;
+  onSwitchModel?: (modelId: string) => Promise<void>;
   customInputActive: boolean;
   onAnswerPrompt: (choices: number[]) => Promise<void>;
   onSubmitCustomAnswer: (message: string) => Promise<void>;
@@ -41,6 +43,7 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({
   skillsLoading,
   onLoadOlder,
   onSendTurn,
+  onSwitchModel,
   customInputActive,
   onAnswerPrompt,
   onSubmitCustomAnswer,
@@ -53,6 +56,28 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({
     () => (session.pendingPrompt ? promptOptionDetails(session.pendingPrompt, messages) : null),
     [session.pendingPrompt, messages],
   );
+
+  const customSkills = useMemo(
+    () => skills.filter((item) => item.scope !== 'builtin'),
+    [skills],
+  );
+  const builtinCommands = useMemo<DodoCommandItem[]>(
+    () =>
+      skills
+        .filter((item) => item.scope === 'builtin')
+        .map((item) => ({
+          id: item.name,
+          name: item.name,
+          description: item.description,
+          acceptsArgs: item.name !== 'clear',
+        })),
+    [skills],
+  );
+  const claudeModelOptions = useMemo(() => buildClaudeModelOptions(t), [t]);
+  const modelDisabled =
+    session.status !== 'READY'
+    || Boolean(session.pendingPrompt)
+    || Boolean(session.attention);
 
   const agentLabel = t(`agent.${session.provider}`);
   return (
@@ -92,6 +117,7 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({
             <RunningBar
               key={session.id}
               busy={busyAction}
+              messages={messages}
               stopOptions={
                 onInterruptRun && [
                   { id: 'Escape', label: t('convo.stopEsc'), onSelect: () => void onInterruptRun('Escape') },
@@ -127,9 +153,14 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({
               agentLabel={agentLabel}
               inputLabel={t('convo.inputLabel', { agent: agentLabel, pane: session.tmux.paneId })}
               busy={busyAction}
-              skills={skills}
+              skills={customSkills}
+              commands={builtinCommands}
               skillsLoading={skillsLoading}
               onSend={onSendTurn}
+              modelOptions={claudeModelOptions}
+              selectedModel={session.model ?? 'default'}
+              modelDisabled={modelDisabled}
+              onSelectModel={onSwitchModel ? (modelId) => onSwitchModel(modelId) : undefined}
             />
           )}
         </>

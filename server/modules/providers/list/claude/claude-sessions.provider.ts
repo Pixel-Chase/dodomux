@@ -891,6 +891,10 @@ export class ClaudeSessionsProvider implements IProviderSessions {
     }
 
     if (raw.message?.role === 'assistant' && raw.message?.content) {
+      const assistantModel =
+        typeof raw.message.model === 'string' && raw.message.model.trim() && !raw.message.model.trim().startsWith('<')
+          ? raw.message.model.trim()
+          : undefined;
       if (Array.isArray(raw.message.content)) {
         let partIndex = 0;
         for (const part of raw.message.content) {
@@ -903,6 +907,7 @@ export class ClaudeSessionsProvider implements IProviderSessions {
               kind: 'text',
               role: 'assistant',
               content: part.text,
+              ...(assistantModel ? { model: assistantModel } : {}),
             }));
           } else if (part.type === 'tool_use') {
             messages.push(createNormalizedMessage({
@@ -914,6 +919,7 @@ export class ClaudeSessionsProvider implements IProviderSessions {
               toolName: part.name,
               toolInput: part.input,
               toolId: part.id,
+              ...(assistantModel ? { model: assistantModel } : {}),
             }));
           } else if (part.type === 'thinking' && part.thinking) {
             messages.push(createNormalizedMessage({
@@ -923,6 +929,7 @@ export class ClaudeSessionsProvider implements IProviderSessions {
               provider: PROVIDER,
               kind: 'thinking',
               content: part.thinking,
+              ...(assistantModel ? { model: assistantModel } : {}),
             }));
           }
           partIndex++;
@@ -936,6 +943,7 @@ export class ClaudeSessionsProvider implements IProviderSessions {
           kind: 'text',
           role: 'assistant',
           content: raw.message.content,
+          ...(assistantModel ? { model: assistantModel } : {}),
         }));
       }
       return messages;

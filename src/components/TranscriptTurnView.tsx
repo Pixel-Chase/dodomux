@@ -116,7 +116,11 @@ const ThinkingTurn: React.FC<{ turn: TranscriptTurn }> = ({ turn }) => {
   );
 };
 
-const ToolTurn: React.FC<{ turn: TranscriptTurn; sessionId?: string }> = ({ turn, sessionId }) => {
+const ToolTurn: React.FC<{ turn: TranscriptTurn; provider: ProviderKind; sessionId?: string }> = ({
+  turn,
+  provider,
+  sessionId,
+}) => {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const result = turn.toolResult ?? null;
@@ -148,9 +152,9 @@ const ToolTurn: React.FC<{ turn: TranscriptTurn; sessionId?: string }> = ({ turn
           className={`shrink-0 text-muted transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
         />
       </button>
-      {!sessionId && !!turn.imageCount && <ImageCount count={turn.imageCount} />}
+      {(!sessionId || !turn.toolImages?.length) && !!turn.imageCount && <ImageCount count={turn.imageCount} />}
       {sessionId && turn.toolId && turn.toolImages && turn.toolImages.length > 0 && (
-        <ToolImages sessionId={sessionId} toolId={turn.toolId} images={turn.toolImages} />
+        <ToolImages provider={provider} sessionId={sessionId} toolId={turn.toolId} images={turn.toolImages} />
       )}
       {open && (
         <div className="space-y-2 px-4 pt-1 pb-3.5 font-mono text-xs text-muted">
@@ -191,7 +195,7 @@ export const TranscriptTurnView: React.FC<{
 }> = ({ turn, provider, sessionId }) => {
   const { locale } = useI18n();
   if (turn.kind === 'thinking') return <ThinkingTurn turn={turn} />;
-  if (turn.kind === 'tool') return <ToolTurn turn={turn} sessionId={sessionId} />;
+  if (turn.kind === 'tool') return <ToolTurn turn={turn} provider={provider} sessionId={sessionId} />;
   if (turn.kind === 'notice') return <NoticeTurn turn={turn} />;
   if (turn.kind === 'error') {
     return (
@@ -227,7 +231,7 @@ export const TranscriptTurnView: React.FC<{
             <p className="text-[15px] leading-relaxed wrap-break-word whitespace-pre-wrap text-ink">{body}</p>
           )}
           {hasRenderableUserImages && sessionId && turn.userImages ? (
-            <UserMessageImages sessionId={sessionId} messageId={turn.id} images={turn.userImages} />
+            <UserMessageImages provider={provider} sessionId={sessionId} messageId={turn.id} images={turn.userImages} />
           ) : turn.imageCount ? (
             <ImageCount count={turn.imageCount} />
           ) : null}

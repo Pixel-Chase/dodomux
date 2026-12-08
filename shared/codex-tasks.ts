@@ -9,6 +9,8 @@ export type CodexTask = {
   unloaded?: boolean;
   status: 'RUN' | 'READY' | 'ERROR' | 'WAIT';
   updatedAt: number;
+  model?: string;
+  reasoningEffort?: string;
 };
 
 export type CodexCatalogPage = {
@@ -35,6 +37,34 @@ export type TaskSendRequest = {
   text: string;
   skillIds?: string[];
   images?: { mediaType: string; data: string }[];
+  model?: string;
+  effort?: string;
+};
+
+export type TaskModelOption = {
+  id: string;
+  model: string;
+  displayName: string;
+  description: string;
+  isDefault: boolean;
+  defaultReasoningEffort: string;
+  supportedReasoningEfforts: { reasoningEffort: string; description: string }[];
+};
+
+export type CodexBuiltinCommandId = 'clear' | 'compact' | 'review';
+
+export type TaskCommandRequest = {
+  attachment: string;
+  command: CodexBuiltinCommandId;
+  expectedTurnId?: null;
+  lastStoredTurnId?: string | null;
+  instructions?: string;
+  model?: string;
+};
+
+export type TaskCommandResponse = {
+  ok: true;
+  newThreadId?: string;
 };
 
 export type TaskMessage = {
@@ -43,9 +73,12 @@ export type TaskMessage = {
   kind: 'text' | 'thinking' | 'tool' | 'error';
   content: string;
   timestamp: string;
+  userImages?: { index: number; mediaType: string }[];
   toolName?: string;
   toolSummary?: string;
   toolResult?: { content: string; isError: boolean; truncated: boolean };
+  toolId?: string;
+  toolImages?: { index: number; mediaType: string; bytes: number }[];
   imageCount?: number;
   truncated?: boolean;
 };

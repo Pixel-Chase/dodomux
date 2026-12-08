@@ -3,7 +3,14 @@ import { flushSync } from 'react-dom';
 
 import { MAX_TASK_SKILLS } from '../../shared/codex-tasks';
 import { useI18n } from '../i18n/useI18n';
-import type { DodoSkillItem, SendTurnInput, SkillScope } from '../types/dodo';
+import type {
+  ComposerModelOption,
+  DodoCommandItem,
+  DodoSkillItem,
+  SendTurnInput,
+  SkillScope,
+  SkillTrigger,
+} from '../types/dodo';
 import {
   clearComposerDraft,
   loadComposerDraft,
@@ -16,7 +23,9 @@ import {
   composePromptMessage,
   computeTextareaMetrics,
   detectSkillQuery,
+  filterCommands,
   filterSkills,
+  matchTypedBuiltinCommand,
   shouldSubmitOnEnter,
   skillToken,
   stripSkillQueryRange,
@@ -28,9 +37,12 @@ import {
   prepareDraftImages,
   type DraftImageAttachment,
 } from '../utils/imageUpload';
+import { formatCompactModelPill, resolveClaudeModelAlias } from '../utils/modelCatalog';
 
 import { MaterialIcon } from './MaterialIcon';
 import { WorkspaceFileButton, type WorkspaceFileSource } from './WorkspaceFileSheet';
+
+type PickerTab = 'skills' | 'commands';
 
 type ConversationComposerProps = {
   draftKey: string;
@@ -42,11 +54,20 @@ type ConversationComposerProps = {
   skillsEnabled?: boolean;
   imagesEnabled?: boolean;
   sendDisabled?: boolean;
+  commandSendDisabled?: boolean;
   onDraftPresenceChange?: (present: boolean) => void;
   busy: boolean;
   skills: DodoSkillItem[];
+  commands?: DodoCommandItem[];
   skillsLoading: boolean;
   onSend: (input: SendTurnInput) => Promise<boolean>;
+  onCommand?: (command: DodoCommandItem, args: string) => Promise<boolean>;
+  modelOptions?: readonly ComposerModelOption[];
+  modelsLoading?: boolean;
+  selectedModel?: string | null;
+  selectedEffort?: string | null;
+  modelDisabled?: boolean;
+  onSelectModel?: (modelId: string, effort?: string) => void | Promise<void>;
 };
 
 const SCOPE_STYLES: Record<SkillScope, string> = {
@@ -54,6 +75,9 @@ const SCOPE_STYLES: Record<SkillScope, string> = {
   user: 'bg-soft text-body',
   builtin: 'bg-canvas text-muted',
 };
+
+const TEXT_TRIGGERS: readonly SkillTrigger[] = ['/'];
+const STRUCTURED_TRIGGERS: readonly SkillTrigger[] = ['/', '$'];
 
 function hasFinePointer(): boolean {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
@@ -72,15 +96,24 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
   imagesEnabled = true,
   maxLength,
   sendDisabled,
+  commandSendDisabled,
   onDraftPresenceChange,
   busy,
   skills,
+  commands = [],
   skillsLoading,
   onSend,
+  onCommand,
+  modelOptions,
+  modelsLoading = false,
+  selectedModel,
+  selectedEffort,
+  modelDisabled = false,
+  onSelectModel,
 }) => {
   const { t } = useI18n();
-  const trigger = skillMode === 'text' ? '/' : '$';
-  const skillKey = (skill: DodoSkillItem) => skillMode === 'structured' ? skill.id : skillToken(skill);
+  const triggers = skillMode === 'structured' ? STRUCTURED_TRIGGERS : TEXT_TRIGGERS;
+  const skillKey = (skill: DodoSkillItem) => (skillMode === 'structured' ? skill.id : skillToken(skill));
 
   const [draft, setDraft] = useState(() => loadComposerDraft(draftKey).draft);
   const [cursorIndex, setCursorIndex] = useState(() => loadComposerDraft(draftKey).draft.length);
@@ -88,14 +121,18 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
   const [canToggleExpand, setCanToggleExpand] = useState(false);
 
   const [selectedSkills, setSelectedSkills] = useState<DodoSkillItem[]>(
-    () => skillsEnabled ? loadComposerDraft(draftKey).selectedSkills : [],
+    () => (skillsEnabled ? loadComposerDraft(draftKey).selectedSkills : []),
   );
+  const [selectedCommand, setSelectedCommand] = useState<DodoCommandItem | null>(null);
   const [manualSkillSheetOpen, setManualSkillSheetOpen] = useState(false);
   const [manualSkillSearch, setManualSkillSearch] = useState('');
+  const [pinnedTab, setPinnedTab] = useState<PickerTab | null>(null);
   const [dismissedQueryKey, setDismissedQueryKey] = useState<string | null>(null);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
 
-  const [images, setImages] = useState<DraftImageAttachment[]>(() => imagesEnabled ? loadStagedImages(draftKey) : []);
+  const [modelPopoverOpen, setModelPopoverOpen] = useState(false);
+
+  const [images, setImages] = useState<DraftImageAttachment[]>(() => (imagesEnabled ? loadStagedImages(draftKey) : []));
   const readingImages = useRef(false);
   const [processingImages, setProcessingImages] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
@@ -104,6 +141,7 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
   const measureRef = useRef<HTMLTextAreaElement | null>(null);
   const fileAnchor = useRef({ start: 0, end: 0 });
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
   useEffect(() => {
     saveComposerDraft(draftKey, { draft, selectedSkills });
   }, [draftKey, draft, selectedSkills]);
@@ -127,28 +165,49 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
     setCanToggleExpand(metrics.canToggleExpand);
   }, [draft, expanded, canToggleExpand]);
 
-  const inlineQuery = useMemo(() => skillsEnabled ? detectSkillQuery(draft, cursorIndex, trigger) : null, [skillsEnabled, draft, cursorIndex, trigger]);
+  const hasCatalogEntries = skills.length > 0 || commands.length > 0 || skillsLoading;
+  const inlineQuery = useMemo(
+    () => (skillsEnabled ? detectSkillQuery(draft, cursorIndex, triggers) : null),
+    [skillsEnabled, draft, cursorIndex, triggers],
+  );
   const inlineQueryKey = inlineQuery ? `${inlineQuery.replaceStart}:${inlineQuery.trigger}${inlineQuery.query}` : null;
   const inlineAutocompleteOpen = Boolean(
-    inlineQuery && inlineQueryKey !== dismissedQueryKey && (skills.length > 0 || skillsLoading),
+    inlineQuery && inlineQueryKey !== dismissedQueryKey && hasCatalogEntries,
   );
 
   const pickerOpen = manualSkillSheetOpen || inlineAutocompleteOpen;
-  const filteredSkills = useMemo(() => {
-    if (manualSkillSheetOpen) {
-      return filterSkills(skills, manualSkillSearch);
-    }
-    if (inlineQuery) {
-      return filterSkills(skills, inlineQuery.query);
-    }
-    return skills;
-  }, [inlineQuery, manualSkillSearch, manualSkillSheetOpen, skills]);
+  const activeSearchQuery = manualSkillSheetOpen ? manualSkillSearch : (inlineQuery?.query ?? '');
+
+  const filteredSkills = useMemo(
+    () => filterSkills(skills, activeSearchQuery),
+    [activeSearchQuery, skills],
+  );
+  const filteredCommands = useMemo(
+    () => filterCommands(commands, activeSearchQuery),
+    [activeSearchQuery, commands],
+  );
+
+  const effectiveTab: PickerTab = useMemo(() => {
+    if (pinnedTab) return pinnedTab;
+    if (inlineQuery?.trigger === '$') return 'skills';
+    if (filteredSkills.length === 0 && filteredCommands.length > 0) return 'commands';
+    if (skills.length === 0 && commands.length > 0 && !skillsLoading) return 'commands';
+    return 'skills';
+  }, [pinnedTab, inlineQuery?.trigger, filteredSkills.length, filteredCommands.length, skills.length, commands.length, skillsLoading]);
+
+  const activeListLength = effectiveTab === 'skills' ? filteredSkills.length : filteredCommands.length;
 
   useEffect(() => {
     setHighlightedIndex(0);
-  }, [manualSkillSearch, inlineQueryKey, manualSkillSheetOpen]);
+  }, [manualSkillSearch, inlineQueryKey, manualSkillSheetOpen, effectiveTab]);
 
-  const hasDraft = Boolean(draft || selectedSkills.length || images.length || processingImages);
+  useEffect(() => {
+    if (!pickerOpen) setPinnedTab(null);
+  }, [pickerOpen]);
+
+  const hasDraft = Boolean(
+    draft || selectedSkills.length || selectedCommand || images.length || processingImages,
+  );
   const presence = useRef(hasDraft);
   const notifyPresence = (present: boolean) => {
     if (presence.current !== present) {
@@ -157,7 +216,6 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
     }
   };
 
-  // A failed image read may finish after the user has started typing.
   useEffect(() => {
     if (!hasDraft && presence.current) {
       presence.current = false;
@@ -166,24 +224,14 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
   }, [hasDraft, onDraftPresenceChange]);
 
   const skillLabel = (skill: DodoSkillItem) => {
-    const token = skillToken(skill);
-    if (skill.id && skills.some(other => other.name === skill.name && other.id !== skill.id)) {
+    const token = `/${skill.name}`;
+    if (skill.id && skills.some((other) => other.name === skill.name && other.id !== skill.id)) {
       return `${token} · ${skill.id.slice(0, 8)}`;
     }
     return token;
   };
 
-  const handleSelectSkill = (skill: DodoSkillItem) => {
-    const key = skillKey(skill);
-    if (!key) return;
-    if (skillMode === 'structured' && selectedSkills.length >= MAX_TASK_SKILLS &&
-        !selectedSkills.some(item => skillKey(item) === key)) {
-      setLocalError(t('task.skillLimit', { max: MAX_TASK_SKILLS }));
-      return;
-    }
-    notifyPresence(true);
-    setSelectedSkills((prev) => (prev.some((item) => skillKey(item) === key) ? prev : [...prev, skill]));
-
+  const finishInlineOrManualSelection = () => {
     if (inlineAutocompleteOpen && inlineQuery && !manualSkillSheetOpen) {
       const cleaned = stripSkillQueryRange(draft, inlineQuery);
       setDraft(cleaned);
@@ -206,11 +254,40 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
     setDismissedQueryKey(null);
   };
 
+  const handleSelectSkill = (skill: DodoSkillItem) => {
+    const key = skillKey(skill);
+    if (!key) return;
+    if (
+      skillMode === 'structured'
+      && selectedSkills.length >= MAX_TASK_SKILLS
+      && !selectedSkills.some((item) => skillKey(item) === key)
+    ) {
+      setLocalError(t('task.skillLimit', { max: MAX_TASK_SKILLS }));
+      return;
+    }
+    setLocalError(null);
+    notifyPresence(true);
+    setSelectedSkills((prev) => (prev.some((item) => skillKey(item) === key) ? prev : [...prev, skill]));
+    finishInlineOrManualSelection();
+  };
+
+  const handleSelectCommand = (command: DodoCommandItem) => {
+    setLocalError(null);
+    notifyPresence(true);
+    setSelectedCommand(command);
+    finishInlineOrManualSelection();
+  };
+
   const handleRemoveSkill = (target: DodoSkillItem) => {
     const key = skillKey(target);
-    const remaining = selectedSkills.filter(item => skillKey(item) !== key);
-    notifyPresence(Boolean(draft || remaining.length || images.length || processingImages));
+    const remaining = selectedSkills.filter((item) => skillKey(item) !== key);
+    notifyPresence(Boolean(draft || remaining.length || selectedCommand || images.length || processingImages));
     setSelectedSkills(remaining);
+  };
+
+  const handleRemoveCommand = () => {
+    notifyPresence(Boolean(draft || selectedSkills.length || images.length || processingImages));
+    setSelectedCommand(null);
   };
 
   const addImageFiles = async (fileList: readonly File[]) => {
@@ -265,34 +342,93 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
     }
   };
 
+  const typedBuiltin = useMemo(() => {
+    if (selectedCommand || selectedSkills.length > 0 || images.length > 0) return null;
+    return matchTypedBuiltinCommand(draft, commands);
+  }, [selectedCommand, selectedSkills.length, images.length, draft, commands]);
+
+  const effectiveCommand = selectedCommand ?? typedBuiltin?.command ?? null;
+
   const composedMessage = useMemo(
-    () => skillMode === 'text' ? composePromptMessage({ selectedSkills, draft }) : draft,
+    () => (skillMode === 'text' ? composePromptMessage({ selectedSkills, draft }) : draft),
     [skillMode, selectedSkills, draft],
   );
-  const canSend = !busy && !sendDisabled && !processingImages && (composedMessage.trim().length > 0 || selectedSkills.length > 0 || images.length > 0);
-  const hasAttachments = selectedSkills.length > 0 || images.length > 0;
+
+  const isCommandDispatch = Boolean(effectiveCommand);
+  const effectiveSendDisabled = isCommandDispatch
+    ? (commandSendDisabled ?? sendDisabled)
+    : sendDisabled;
+
+  const canSend =
+    !busy
+    && !effectiveSendDisabled
+    && !processingImages
+    && (
+      Boolean(selectedCommand)
+      || composedMessage.trim().length > 0
+      || selectedSkills.length > 0
+      || images.length > 0
+    );
+
+  const hasAttachments = selectedSkills.length > 0 || Boolean(selectedCommand) || images.length > 0;
+
+  const resetComposerState = () => {
+    notifyPresence(false);
+    clearComposerDraft(draftKey);
+    setDraft('');
+    setCursorIndex(0);
+    setExpanded(false);
+    setSelectedSkills([]);
+    setSelectedCommand(null);
+    setImages([]);
+    setDismissedQueryKey(null);
+  };
 
   const submitTurn = async () => {
     if (!canSend) return;
     setLocalError(null);
     setManualSkillSheetOpen(false);
+    setModelPopoverOpen(false);
+
+    if (selectedCommand) {
+      const extraText = draft.trim();
+      const hasDisallowedExtras =
+        selectedSkills.length > 0
+        || images.length > 0
+        || (!selectedCommand.acceptsArgs && extraText.length > 0);
+      if (hasDisallowedExtras) {
+        setLocalError(t('convo.commandOnlyHint', { command: selectedCommand.name }));
+        return;
+      }
+      const ok = onCommand
+        ? await onCommand(selectedCommand, extraText)
+        : await onSend({
+            message: extraText ? `/${selectedCommand.name} ${extraText}` : `/${selectedCommand.name}`,
+            ...(selectedModel ? { model: selectedModel } : {}),
+            ...(selectedEffort ? { effort: selectedEffort } : {}),
+          });
+      if (ok) resetComposerState();
+      return;
+    }
+
+    if (typedBuiltin && onCommand) {
+      const ok = await onCommand(typedBuiltin.command, typedBuiltin.args);
+      if (ok) resetComposerState();
+      return;
+    }
+
     const ok = await onSend({
       message: composedMessage,
-      ...(skillMode === 'structured' && selectedSkills.length ? { skillIds: selectedSkills.flatMap(s => s.id ? [s.id] : []) } : {}),
+      ...(skillMode === 'structured' && selectedSkills.length
+        ? { skillIds: selectedSkills.flatMap((s) => (s.id ? [s.id] : [])) }
+        : {}),
       ...(images.length > 0
         ? { images: images.map(({ mediaType, data }) => ({ mediaType, data })) }
         : {}),
+      ...(selectedModel ? { model: selectedModel } : {}),
+      ...(selectedEffort ? { effort: selectedEffort } : {}),
     });
-    if (ok) {
-      notifyPresence(false);
-      clearComposerDraft(draftKey);
-      setDraft('');
-      setCursorIndex(0);
-      setExpanded(false);
-      setSelectedSkills([]);
-      setImages([]);
-      setDismissedQueryKey(null);
-    }
+    if (ok) resetComposerState();
   };
 
   const handleFormSubmit = (event: React.FormEvent) => {
@@ -303,21 +439,26 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
   const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
     const isComposing = event.nativeEvent.isComposing;
 
-    if (inlineAutocompleteOpen && filteredSkills.length > 0 && !isComposing) {
+    if (inlineAutocompleteOpen && activeListLength > 0 && !isComposing) {
       if (event.key === 'ArrowDown') {
         event.preventDefault();
-        setHighlightedIndex((prev) => (prev + 1) % filteredSkills.length);
+        setHighlightedIndex((prev) => (prev + 1) % activeListLength);
         return;
       }
       if (event.key === 'ArrowUp') {
         event.preventDefault();
-        setHighlightedIndex((prev) => (prev - 1 + filteredSkills.length) % filteredSkills.length);
+        setHighlightedIndex((prev) => (prev - 1 + activeListLength) % activeListLength);
         return;
       }
       if (event.key === 'Tab') {
         event.preventDefault();
-        const picked = filteredSkills[highlightedIndex] ?? filteredSkills[0];
-        if (picked) handleSelectSkill(picked);
+        if (effectiveTab === 'skills') {
+          const picked = filteredSkills[highlightedIndex] ?? filteredSkills[0];
+          if (picked) handleSelectSkill(picked);
+        } else {
+          const picked = filteredCommands[highlightedIndex] ?? filteredCommands[0];
+          if (picked) handleSelectCommand(picked);
+        }
         return;
       }
       if (event.key === 'Escape') {
@@ -342,6 +483,29 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
       void submitTurn();
     }
   };
+
+  const showModelSelector = Boolean(modelOptions && (modelOptions.length > 0 || modelsLoading));
+  const activeModelOption = useMemo(() => {
+    if (!modelOptions?.length) return undefined;
+    const raw = (selectedModel ?? '').trim();
+    return (
+      modelOptions.find((opt) => opt.id === raw)
+      ?? (raw ? modelOptions.find((opt) => opt.id === resolveClaudeModelAlias(raw)) : undefined)
+      ?? modelOptions.find((opt) => opt.isDefault)
+      ?? modelOptions[0]
+    );
+  }, [modelOptions, selectedModel]);
+
+  const modelPillLabel = useMemo(() => {
+    if (!modelOptions) return '';
+    return formatCompactModelPill({
+      selectedModelId: selectedModel,
+      selectedEffort,
+      options: modelOptions,
+      defaultLabel: t('convo.model.default'),
+      t,
+    });
+  }, [modelOptions, selectedModel, selectedEffort, t]);
 
   // Shared by the textarea and its measuring twin so both wrap text the same way.
   // 16px: iOS Safari zooms the page into any focused field set smaller than that.
@@ -368,16 +532,46 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
         </div>
       )}
 
-      {/* Skill picker popover / sheet */}
+      {/* Unified "/" two-tab picker popover (Skills + Built-in Commands) */}
       {pickerOpen && (
         <section
           aria-label={t('convo.skillsTitle')}
           className="overflow-hidden rounded-2xl bg-surface shadow-lg ring-1 ring-line/60"
         >
-          <div className="flex items-center justify-between gap-2 border-b border-line/40 px-3.5 py-2">
-            <div className="flex min-w-0 items-center gap-2">
-              <span className="font-mono text-xs font-bold text-mint" aria-hidden="true">{trigger}</span>
-              <span className="truncate text-xs font-semibold text-ink">{t('convo.skillsTitle')}</span>
+          <div className="flex items-center justify-between gap-2 border-b border-line/40 px-2.5 py-1.5">
+            <div role="tablist" aria-label={t('convo.skillsTitle')} className="flex min-w-0 items-center gap-1">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={effectiveTab === 'skills'}
+                onClick={() => setPinnedTab('skills')}
+                className={`inline-flex h-7 items-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold transition-colors ${
+                  effectiveTab === 'skills'
+                    ? 'bg-soft text-mint ring-1 ring-mint/35'
+                    : 'text-muted hover:bg-soft/50 hover:text-ink'
+                }`}
+              >
+                <span>{t('convo.tab.skills')}</span>
+                <span className="rounded-full bg-canvas/70 px-1.5 py-px text-[10px] text-muted tabular-nums">
+                  {filteredSkills.length}
+                </span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={effectiveTab === 'commands'}
+                onClick={() => setPinnedTab('commands')}
+                className={`inline-flex h-7 items-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold transition-colors ${
+                  effectiveTab === 'commands'
+                    ? 'bg-soft text-mint ring-1 ring-mint/35'
+                    : 'text-muted hover:bg-soft/50 hover:text-ink'
+                }`}
+              >
+                <span>{t('convo.tab.commands')}</span>
+                <span className="rounded-full bg-canvas/70 px-1.5 py-px text-[10px] text-muted tabular-nums">
+                  {filteredCommands.length}
+                </span>
+              </button>
             </div>
             <button
               type="button"
@@ -386,7 +580,7 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
                 if (inlineQueryKey) setDismissedQueryKey(inlineQueryKey);
               }}
               aria-label={t('common.cancel')}
-              className="flex size-7 items-center justify-center rounded-full text-muted hover:bg-soft hover:text-ink"
+              className="flex size-7 shrink-0 items-center justify-center rounded-full text-muted hover:bg-soft hover:text-ink"
             >
               <MaterialIcon name="close" size={16} />
             </button>
@@ -410,34 +604,63 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
             </div>
           )}
 
-          <div className="max-h-52 overflow-y-auto p-1.5">
-            {skillsLoading && skills.length === 0 ? (
-              <p className="px-3 py-4 text-center text-xs text-muted">{t('convo.skillsLoading')}</p>
-            ) : filteredSkills.length === 0 ? (
-              <p className="px-3 py-4 text-center text-xs text-muted">{t('convo.skillsEmpty')}</p>
+          <div role="tabpanel" className="max-h-52 overflow-y-auto p-1.5">
+            {effectiveTab === 'skills' ? (
+              skillsLoading && skills.length === 0 ? (
+                <p className="px-3 py-4 text-center text-xs text-muted">{t('convo.skillsLoading')}</p>
+              ) : filteredSkills.length === 0 ? (
+                <p className="px-3 py-4 text-center text-xs text-muted">{t('convo.skillsEmpty')}</p>
+              ) : (
+                filteredSkills.map((skill, idx) => {
+                  const token = skillLabel(skill);
+                  const active = idx === highlightedIndex && inlineAutocompleteOpen && !manualSkillSheetOpen;
+                  return (
+                    <button
+                      key={skillKey(skill)}
+                      type="button"
+                      onClick={() => handleSelectSkill(skill)}
+                      className={`flex w-full flex-col gap-0.5 rounded-xl px-3 py-2 text-left transition-colors ${
+                        active ? 'bg-soft' : 'hover:bg-soft/70 active:bg-soft'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate font-mono text-xs font-semibold text-mint">{token}</span>
+                        <span
+                          className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium ${SCOPE_STYLES[skill.scope]}`}
+                        >
+                          {t(`convo.skillScope.${skill.scope}`)}
+                        </span>
+                      </div>
+                      {skill.description && (
+                        <p className="line-clamp-2 text-[11px] leading-snug text-body">{skill.description}</p>
+                      )}
+                    </button>
+                  );
+                })
+              )
+            ) : filteredCommands.length === 0 ? (
+              <p className="px-3 py-4 text-center text-xs text-muted">{t('convo.commandsEmpty')}</p>
             ) : (
-              filteredSkills.map((skill, idx) => {
-                const token = skillLabel(skill);
+              filteredCommands.map((cmd, idx) => {
                 const active = idx === highlightedIndex && inlineAutocompleteOpen && !manualSkillSheetOpen;
+                const isPicked = selectedCommand?.id === cmd.id;
                 return (
                   <button
-                    key={skillKey(skill)}
+                    key={cmd.id}
                     type="button"
-                    onClick={() => handleSelectSkill(skill)}
+                    onClick={() => handleSelectCommand(cmd)}
                     className={`flex w-full flex-col gap-0.5 rounded-xl px-3 py-2 text-left transition-colors ${
-                      active ? 'bg-soft' : 'hover:bg-soft/70 active:bg-soft'
+                      active || isPicked ? 'bg-soft' : 'hover:bg-soft/70 active:bg-soft'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="truncate font-mono text-xs font-semibold text-mint">{token}</span>
-                      <span
-                        className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium ${SCOPE_STYLES[skill.scope]}`}
-                      >
-                        {t(`convo.skillScope.${skill.scope}`)}
+                      <span className="truncate font-mono text-xs font-semibold text-cyan-signal">/{cmd.name}</span>
+                      <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium ${SCOPE_STYLES.builtin}`}>
+                        {t('convo.skillScope.builtin')}
                       </span>
                     </div>
-                    {skill.description && (
-                      <p className="line-clamp-2 text-[11px] leading-snug text-body">{skill.description}</p>
+                    {cmd.description && (
+                      <p className="line-clamp-2 text-[11px] leading-snug text-body">{cmd.description}</p>
                     )}
                   </button>
                 );
@@ -447,22 +670,133 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
         </section>
       )}
 
+      {/* Model & reasoning effort picker popover */}
+      {modelPopoverOpen && showModelSelector && !pickerOpen && (
+        <section
+          aria-label={t('convo.model.title')}
+          className="overflow-hidden rounded-2xl bg-surface shadow-lg ring-1 ring-line/60"
+        >
+          <div className="flex items-center justify-between gap-2 border-b border-line/40 px-3.5 py-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <MaterialIcon name="psychology" size={16} className="text-mint" />
+              <span className="truncate text-xs font-semibold text-ink">{t('convo.model.title')}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setModelPopoverOpen(false)}
+              aria-label={t('common.cancel')}
+              className="flex size-7 items-center justify-center rounded-full text-muted hover:bg-soft hover:text-ink"
+            >
+              <MaterialIcon name="close" size={16} />
+            </button>
+          </div>
+
+          {modelDisabled && (
+            <p className="border-b border-line/30 bg-canvas/50 px-3.5 py-1.5 text-[11px] text-pending">
+              {t('convo.model.busyHint')}
+            </p>
+          )}
+
+          <div className="max-h-56 overflow-y-auto p-1.5">
+            {modelsLoading && (!modelOptions || modelOptions.length === 0) ? (
+              <p className="px-3 py-4 text-center text-xs text-muted">{t('convo.model.loading')}</p>
+            ) : (
+              modelOptions?.map((option) => {
+                const isSelected = activeModelOption?.id === option.id;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    disabled={busy || modelDisabled}
+                    onClick={() => {
+                      const nextEffort = option.efforts?.length
+                        ? (option.efforts.some((e) => e.value === selectedEffort)
+                            ? (selectedEffort ?? option.defaultEffort)
+                            : (option.defaultEffort ?? option.efforts[0]?.value))
+                        : undefined;
+                      void onSelectModel?.(option.id, nextEffort);
+                      if (!option.efforts?.length) setModelPopoverOpen(false);
+                    }}
+                    className={`flex w-full items-start justify-between gap-2.5 rounded-xl px-3 py-2 text-left transition-colors disabled:opacity-50 ${
+                      isSelected ? 'bg-soft' : 'hover:bg-soft/70 active:bg-soft'
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex items-center gap-1.5">
+                        <span className="truncate text-xs font-semibold text-ink">{option.label}</span>
+                        {option.isDefault && (
+                          <span className="shrink-0 rounded-full bg-canvas px-1.5 py-px text-[10px] text-muted">
+                            {t('convo.model.default')}
+                          </span>
+                        )}
+                      </div>
+                      {option.description && (
+                        <p className="line-clamp-2 text-[11px] leading-snug text-muted">{option.description}</p>
+                      )}
+                    </div>
+                    <MaterialIcon
+                      name="check_circle"
+                      size={16}
+                      filled={isSelected}
+                      className={`mt-0.5 shrink-0 ${isSelected ? 'text-mint' : 'text-muted opacity-0'}`}
+                    />
+                  </button>
+                );
+              })
+            )}
+          </div>
+
+          {activeModelOption?.efforts && activeModelOption.efforts.length > 0 && (
+            <div className="border-t border-line/40 bg-canvas/45 px-3 py-2.5">
+              <p className="mb-1.5 text-[11px] font-semibold text-muted">{t('convo.model.effort')}</p>
+              <div className="flex flex-wrap gap-1.5">
+                {activeModelOption.efforts.map((effortOpt) => {
+                  const effectiveEffort = selectedEffort || activeModelOption.defaultEffort || '';
+                  const active = effectiveEffort === effortOpt.value;
+                  return (
+                    <button
+                      key={effortOpt.value}
+                      type="button"
+                      disabled={busy || modelDisabled}
+                      title={effortOpt.description}
+                      onClick={() => {
+                        void onSelectModel?.(activeModelOption.id, effortOpt.value);
+                        setModelPopoverOpen(false);
+                      }}
+                      className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors disabled:opacity-50 ${
+                        active
+                          ? 'bg-mint-strong text-mint-on'
+                          : 'bg-surface text-body ring-1 ring-line/50 hover:bg-soft hover:text-ink'
+                      }`}
+                    >
+                      {effortOpt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
       {/* Moshi-style unified two-row rounded composer card */}
       <form
         onSubmit={handleFormSubmit}
         className="rounded-3xl bg-surface/95 shadow-sm ring-1 ring-line/55 transition-shadow focus-within:ring-mint/55"
       >
-        {imagesEnabled && <input
-          ref={fileInputRef}
-          type="file"
-          accept="image/png,image/jpeg,image/gif,image/webp"
-          multiple
-          onChange={handleFileChange}
-          className="sr-only"
-          tabIndex={-1}
-        />}
+        {imagesEnabled && (
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/gif,image/webp"
+            multiple
+            onChange={handleFileChange}
+            className="sr-only"
+            tabIndex={-1}
+          />
+        )}
 
-        {/* Inline selected skill chips + image thumbnails inside the top of the card */}
+        {/* Inline selected command/skill chips + image thumbnails inside the top of the card */}
         {hasAttachments && (
           <div className="space-y-2 px-3.5 pt-3">
             {images.length > 0 && (
@@ -477,8 +811,10 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
                       type="button"
                       disabled={busy}
                       onClick={() => {
-                        const remaining = images.filter(item => item.id !== image.id);
-                        notifyPresence(Boolean(draft || selectedSkills.length || remaining.length || processingImages));
+                        const remaining = images.filter((item) => item.id !== image.id);
+                        notifyPresence(
+                          Boolean(draft || selectedSkills.length || selectedCommand || remaining.length || processingImages),
+                        );
                         setImages(remaining);
                       }}
                       aria-label={t('convo.removeImage', { index: index + 1 })}
@@ -491,8 +827,22 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
               </div>
             )}
 
-            {selectedSkills.length > 0 && (
+            {(selectedCommand || selectedSkills.length > 0) && (
               <div className="flex flex-wrap gap-1.5">
+                {selectedCommand && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-cyan-signal/15 py-0.5 pr-1.5 pl-2.5 font-mono text-xs font-semibold text-cyan-signal ring-1 ring-cyan-signal/40">
+                    <span>/{selectedCommand.name}</span>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={handleRemoveCommand}
+                      aria-label={t('convo.removeSkill', { skill: `/${selectedCommand.name}` })}
+                      className="flex size-4 items-center justify-center rounded-full text-muted hover:bg-canvas hover:text-ink"
+                    >
+                      <MaterialIcon name="close" size={12} />
+                    </button>
+                  </span>
+                )}
                 {selectedSkills.map((skill) => {
                   const token = skillLabel(skill);
                   return (
@@ -533,6 +883,7 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
               setDraft(event.target.value);
               setCursorIndex(event.target.selectionStart ?? event.target.value.length);
               if (dismissedQueryKey) setDismissedQueryKey(null);
+              if (modelPopoverOpen) setModelPopoverOpen(false);
             }}
             onSelect={(event) => {
               setCursorIndex(event.currentTarget.selectionStart ?? 0);
@@ -571,97 +922,137 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
           )}
         </div>
 
-        {/* Row 2: Lightweight ghost action icons on the left + circular send button on the right */}
-        <div className="flex items-center justify-between gap-2 px-2.5 pt-0.5 pb-2">
-          <div className="flex items-center gap-0.5">
-            {imagesEnabled && <button
-              type="button"
-              disabled={busy || processingImages || images.length >= MAX_UPLOAD_IMAGES}
-              onClick={() => fileInputRef.current?.click()}
-              aria-label={t('convo.attachImage')}
-              title={t('convo.attachImage')}
-              className={`flex size-9 items-center justify-center rounded-full transition-colors active:scale-95 disabled:opacity-40 ${
-                images.length > 0
-                  ? 'bg-soft/80 text-mint'
-                  : 'text-body/80 hover:bg-soft/60 hover:text-ink'
-              }`}
-            >
-              {processingImages ? (
-                <MaterialIcon name="progress_activity" size={19} className="animate-spin text-mint" />
-              ) : (
-                <MaterialIcon name="add" size={22} />
-              )}
-            </button>}
-
-            {skillsEnabled && <button
-              type="button"
-              disabled={busy}
-              aria-expanded={manualSkillSheetOpen}
-              aria-label={t('convo.skills')}
-              title={t('convo.skills')}
-              onClick={() => {
-                setManualSkillSheetOpen((open) => !open);
-                setManualSkillSearch('');
-              }}
-              className={`flex size-9 items-center justify-center rounded-full font-mono text-[17px] leading-none font-semibold transition-colors active:scale-95 disabled:opacity-40 ${
-                manualSkillSheetOpen || selectedSkills.length > 0
-                  ? 'bg-soft/80 text-mint'
-                  : 'text-body/80 hover:bg-soft/60 hover:text-ink'
-              }`}
-            >
-              {trigger}
-            </button>}
-
-            {fileSource && !busy && <WorkspaceFileButton
-              key={JSON.stringify(fileSource)}
-              source={fileSource}
-              onOpen={() => {
-                const el = textareaRef.current!;
-                fileAnchor.current = { start: el.selectionStart, end: el.selectionEnd };
-                setManualSkillSheetOpen(false);
-                setDismissedQueryKey(inlineQueryKey);
-              }}
-              onFinish={path => {
-                const el = textareaRef.current!;
-                let { start, end } = fileAnchor.current;
-                if (path) {
-                  const inserted = insertFileReference(draft, start, end, path);
-                  if (maxLength && inserted.text.length > maxLength) {
-                    setLocalError(t('files.tooLong', { max: maxLength }));
-                  } else {
-                    notifyPresence(true);
-                    flushSync(() => setDraft(inserted.text));
-                    start = end = inserted.caret;
-                  }
+        {/* Row 2: Action icons on the left + compact model pill & circular send button on the right */}
+        <div className="flex items-center justify-between gap-1.5 px-2.5 pt-0.5 pb-2">
+          <div className="flex shrink-0 items-center gap-0.5">
+            {imagesEnabled && (
+              <button
+                type="button"
+                disabled={busy || processingImages || images.length >= MAX_UPLOAD_IMAGES}
+                onClick={() => fileInputRef.current?.click()}
+                aria-label={
+                  images.length > 0
+                    ? `${t('convo.attachImage')} (${t('convo.imageCount', { count: images.length, max: MAX_UPLOAD_IMAGES })})`
+                    : t('convo.attachImage')
                 }
-                el.focus({ preventScroll: true });
-                el.setSelectionRange(start, end);
-                setCursorIndex(start);
-              }}
-            />}
-
-            {images.length > 0 && (
-              <span
-                aria-label={t('convo.imageCount', { count: images.length, max: MAX_UPLOAD_IMAGES })}
-                className="ml-1 text-[11px] text-muted tabular-nums"
+                title={t('convo.attachImage')}
+                className={`relative flex size-9 items-center justify-center rounded-full transition-colors active:scale-95 disabled:opacity-40 ${
+                  images.length > 0
+                    ? 'bg-soft/80 text-mint'
+                    : 'text-body/80 hover:bg-soft/60 hover:text-ink'
+                }`}
               >
-                {images.length}/{MAX_UPLOAD_IMAGES}
-              </span>
+                {processingImages ? (
+                  <MaterialIcon name="progress_activity" size={19} className="animate-spin text-mint" />
+                ) : (
+                  <MaterialIcon name="add" size={22} />
+                )}
+                {images.length > 0 && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-mint-strong px-1 text-[10px] leading-none font-bold text-mint-on tabular-nums"
+                  >
+                    {images.length}
+                  </span>
+                )}
+              </button>
+            )}
+
+            {skillsEnabled && (
+              <button
+                type="button"
+                disabled={busy}
+                aria-expanded={manualSkillSheetOpen}
+                aria-label={t('convo.skills')}
+                title={t('convo.skills')}
+                onClick={() => {
+                  setModelPopoverOpen(false);
+                  setManualSkillSheetOpen((open) => !open);
+                  setManualSkillSearch('');
+                }}
+                className={`flex size-9 items-center justify-center rounded-full font-mono text-[17px] leading-none font-semibold transition-colors active:scale-95 disabled:opacity-40 ${
+                  manualSkillSheetOpen || selectedSkills.length > 0 || Boolean(selectedCommand)
+                    ? 'bg-soft/80 text-mint'
+                    : 'text-body/80 hover:bg-soft/60 hover:text-ink'
+                }`}
+              >
+                /
+              </button>
+            )}
+
+            {fileSource && !busy && (
+              <WorkspaceFileButton
+                key={JSON.stringify(fileSource)}
+                source={fileSource}
+                onOpen={() => {
+                  const el = textareaRef.current!;
+                  fileAnchor.current = { start: el.selectionStart, end: el.selectionEnd };
+                  setManualSkillSheetOpen(false);
+                  setModelPopoverOpen(false);
+                  setDismissedQueryKey(inlineQueryKey);
+                }}
+                onFinish={(path) => {
+                  const el = textareaRef.current!;
+                  let { start, end } = fileAnchor.current;
+                  if (path) {
+                    const inserted = insertFileReference(draft, start, end, path);
+                    if (maxLength && inserted.text.length > maxLength) {
+                      setLocalError(t('files.tooLong', { max: maxLength }));
+                    } else {
+                      notifyPresence(true);
+                      flushSync(() => setDraft(inserted.text));
+                      start = end = inserted.caret;
+                    }
+                  }
+                  el.focus({ preventScroll: true });
+                  el.setSelectionRange(start, end);
+                  setCursorIndex(start);
+                }}
+              />
             )}
           </div>
 
-          <button
-            type="submit"
-            disabled={!canSend}
-            aria-label={t('convo.send')}
-            className={`flex size-9 shrink-0 items-center justify-center rounded-full transition-all active:scale-95 ${
-              canSend
-                ? 'bg-mint-strong text-mint-on shadow-xs hover:bg-mint'
-                : 'bg-soft/60 text-muted/45'
-            }`}
-          >
-            <MaterialIcon name="send" size={18} />
-          </button>
+          <div className="flex min-w-0 items-center gap-1.5">
+            {showModelSelector && (
+              <button
+                type="button"
+                disabled={busy}
+                aria-expanded={modelPopoverOpen}
+                aria-label={`${t('convo.model.select')}: ${modelPillLabel}`}
+                title={`${t('convo.model.select')}: ${modelPillLabel}`}
+                onClick={() => {
+                  setManualSkillSheetOpen(false);
+                  if (inlineQueryKey) setDismissedQueryKey(inlineQueryKey);
+                  setModelPopoverOpen((open) => !open);
+                }}
+                className={`inline-flex h-8 max-w-[138px] min-w-0 items-center gap-0.5 rounded-full px-2.5 text-xs font-medium transition-colors active:scale-95 disabled:opacity-45 sm:max-w-[190px] ${
+                  modelPopoverOpen
+                    ? 'bg-soft text-mint ring-1 ring-mint/40'
+                    : 'bg-soft/55 text-body hover:bg-soft hover:text-ink'
+                }`}
+              >
+                <span className="truncate">{modelPillLabel}</span>
+                <MaterialIcon
+                  name="expand_more"
+                  size={15}
+                  className={`shrink-0 text-muted transition-transform duration-150 ${modelPopoverOpen ? 'rotate-180' : ''}`}
+                />
+              </button>
+            )}
+
+            <button
+              type="submit"
+              disabled={!canSend}
+              aria-label={t('convo.send')}
+              className={`flex size-9 shrink-0 items-center justify-center rounded-full transition-all active:scale-95 ${
+                canSend
+                  ? 'bg-mint-strong text-mint-on shadow-xs hover:bg-mint'
+                  : 'bg-soft/60 text-muted/45'
+              }`}
+            >
+              <MaterialIcon name="send" size={18} />
+            </button>
+          </div>
         </div>
       </form>
     </div>

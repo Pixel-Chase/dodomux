@@ -43,6 +43,7 @@ type SessionScreenProps = {
   skills: DodoSkillItem[];
   skillsLoading: boolean;
   onSendTurn: (input: SendTurnInput) => Promise<boolean>;
+  onSwitchModel?: (modelId: string) => Promise<void>;
   customInputActive: boolean;
   onAnswerPrompt: (choices: number[]) => Promise<void>;
   onSubmitCustomAnswer: (message: string) => Promise<void>;
@@ -344,6 +345,7 @@ export const SessionScreen: React.FC<SessionScreenProps> = (props) => {
             skills={props.skills}
             skillsLoading={props.skillsLoading}
             onSendTurn={props.onSendTurn}
+            onSwitchModel={props.onSwitchModel}
             customInputActive={props.customInputActive}
             onAnswerPrompt={props.onAnswerPrompt}
             onSubmitCustomAnswer={props.onSubmitCustomAnswer}

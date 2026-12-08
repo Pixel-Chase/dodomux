@@ -511,6 +511,38 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleSwitchClaudeModel = async (modelId: string): Promise<void> => {
+    if (!actionTarget) return;
+    setBusyAction(true);
+    setActionError(null);
+    try {
+      const res = await apiFetch<{ ok?: boolean; model?: string; cliOutput?: string }>(
+        `/api/dodo/sessions/${encodeURIComponent(actionTarget.id)}/model`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            model: modelId,
+            tmux: actionTarget.tmux,
+            generation: actionTarget.generation,
+          }),
+        },
+      );
+      if (activeSessionIdRef.current === actionTarget.id) {
+        if (typeof res.cliOutput === 'string') setCliOutput(res.cliOutput);
+        setForegroundPushNotice(tRef.current('convo.model.switched', { model: modelId }));
+        window.setTimeout(() => setForegroundPushNotice(null), 3_000);
+      }
+      await loadSessionsAndDetail();
+    } catch (err) {
+      if (activeSessionIdRef.current === actionTarget.id) {
+        setActionError(err instanceof Error ? err.message : tRef.current('convo.model.errSwitch'));
+      }
+      await loadSessionsAndDetail();
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
   const postPromptAction = async (path: string, body: Record<string, unknown>) => {
     if (!actionTarget || !activeSession?.pendingPrompt) return null;
     setBusyAction(true);
@@ -832,7 +864,14 @@ export const App: React.FC = () => {
         />
       )}
 
-      {route.name === 'codex-task' && <CodexTaskScreen key={route.id} id={route.id} back={() => returnToList('codex')} />}
+      {route.name === 'codex-task' && (
+        <CodexTaskScreen
+          key={route.id}
+          id={route.id}
+          back={() => returnToList('codex')}
+          onOpenTask={(nextId) => navigate({ name: 'codex-task', id: nextId })}
+        />
+      )}
 
       {route.name === 'session' && (
         <SessionScreen
@@ -866,6 +905,7 @@ export const App: React.FC = () => {
           skills={sessionSkills}
           skillsLoading={skillsLoading}
           onSendTurn={handleSendTurn}
+          onSwitchModel={handleSwitchClaudeModel}
           customInputActive={customInputActive}
           onAnswerPrompt={handleAnswerPrompt}
           onSubmitCustomAnswer={handleSubmitCustomAnswer}

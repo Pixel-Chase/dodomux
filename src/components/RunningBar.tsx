@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 
 import { useI18n } from '../i18n/useI18n';
+import { deriveRunningStage, type RunningStageTurn } from '../utils/runningStage';
 
 export type StopOption = {
   id: string;
@@ -9,32 +10,60 @@ export type StopOption = {
   onSelect: () => void;
 };
 
+const WAVE_BAR_DELAYS_MS = [0, 170, 340, 110] as const;
+
 /**
  * The running indicator and its two-step stop, shared by pane sessions and
  * Codex tasks. Mount it only while the agent runs and key it by the stop
  * target, so a confirmation never carries over to another target. The first
  * option is the primary one. Without options there is no stop control.
  */
-export function RunningBar({ busy, stopOptions }: { busy?: boolean; stopOptions?: StopOption[] }) {
+export function RunningBar({
+  busy,
+  messages,
+  stopOptions,
+}: {
+  busy?: boolean;
+  messages?: readonly RunningStageTurn[];
+  stopOptions?: StopOption[];
+}) {
   const { t } = useI18n();
   const [confirming, setConfirming] = useState(false);
   const options = stopOptions ?? [];
   // Losing the stop target discards a pending confirmation.
   if (confirming && options.length === 0) setConfirming(false);
 
+  const stage = useMemo(() => deriveRunningStage(messages), [messages]);
+  const stageText =
+    stage.kind === 'tool'
+      ? t('convo.running.tool', { tool: stage.toolName })
+      : stage.kind === 'thinking'
+        ? t('convo.running.thinking')
+        : stage.kind === 'responding'
+          ? t('convo.running.responding')
+          : t('convo.running');
+
   return (
     <div className="space-y-1.5 px-1.5">
       <div className="flex items-center justify-between gap-2">
-        <p className="flex items-center gap-2 text-xs font-medium text-success">
-          <span className="size-1.5 animate-pulse rounded-full bg-success" aria-hidden="true" />
-          {t('convo.running')}
+        <p role="status" aria-live="polite" className="flex min-w-0 items-center gap-2 text-xs font-semibold">
+          <span className="inline-flex h-3.5 shrink-0 items-center gap-[2.5px]" aria-hidden="true">
+            {WAVE_BAR_DELAYS_MS.map((delayMs, idx) => (
+              <span
+                key={idx}
+                style={{ animationDelay: `${delayMs}ms` }}
+                className="dodo-eq-bar h-3.5 w-[2.5px] rounded-full"
+              />
+            ))}
+          </span>
+          <span className="dodo-running-shimmer truncate">{stageText}</span>
         </p>
         {options.length > 0 && !confirming && (
           <button
             type="button"
             disabled={busy}
             onClick={() => setConfirming(true)}
-            className="rounded-full border border-danger/40 bg-danger/10 px-2.5 py-0.5 text-[11px] font-semibold text-danger transition-colors hover:bg-danger/20 disabled:opacity-50"
+            className="shrink-0 rounded-full border border-danger/40 bg-danger/10 px-2.5 py-0.5 text-[11px] font-semibold text-danger transition-colors hover:bg-danger/20 disabled:opacity-50"
           >
             {t('convo.stopRun')}
           </button>
