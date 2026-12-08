@@ -107,6 +107,10 @@ export type ComposerModelOption = {
   isDefault?: boolean;
   defaultEffort?: string;
   efforts?: readonly ComposerReasoningEffortOption[];
+  /** Full model ids this option runs, e.g. `claude-fable-5-2` for `fable`. */
+  matchIds?: readonly string[];
+  /** Listed under "more models", folded away unless it is the active one. */
+  secondary?: boolean;
 };
 
 export type SendImagePayload = {

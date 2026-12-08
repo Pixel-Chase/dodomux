@@ -212,6 +212,7 @@ export const zh = {
   'convo.model.title': '选择模型',
   'convo.model.default': '默认模型',
   'convo.model.loading': '正在加载模型列表…',
+  'convo.model.more': '更多模型（{count}）',
   'convo.model.busyHint': '当前回合运行结束后可切换模型。',
   'convo.model.switched': '已切换模型为 {model}。',
   'convo.model.errSwitch': '当前无法切换模型，请稍后重试。',

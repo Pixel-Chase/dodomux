@@ -37,7 +37,7 @@ import {
   prepareDraftImages,
   type DraftImageAttachment,
 } from '../utils/imageUpload';
-import { formatCompactModelPill, resolveClaudeModelAlias } from '../utils/modelCatalog';
+import { findModelOption, formatCompactModelPill } from '../utils/modelCatalog';
 
 import { MaterialIcon } from './MaterialIcon';
 import { WorkspaceFileButton, type WorkspaceFileSource } from './WorkspaceFileSheet';
@@ -131,6 +131,11 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
   const [highlightedIndex, setHighlightedIndex] = useState(0);
 
   const [modelPopoverOpen, setModelPopoverOpen] = useState(false);
+  const [moreModelsOpen, setMoreModelsOpen] = useState(false);
+  const modelListRef = useRef<HTMLDivElement | null>(null);
+  const moreModelsToggleRef = useRef<HTMLButtonElement | null>(null);
+  // What the model list should scroll to once it renders: the models just unfolded, or the active one.
+  const modelListScroll = useRef<'more' | 'active' | null>(null);
 
   const [images, setImages] = useState<DraftImageAttachment[]>(() => (imagesEnabled ? loadStagedImages(draftKey) : []));
   const readingImages = useRef(false);
@@ -488,13 +493,67 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
   const activeModelOption = useMemo(() => {
     if (!modelOptions?.length) return undefined;
     const raw = (selectedModel ?? '').trim();
-    return (
-      modelOptions.find((opt) => opt.id === raw)
-      ?? (raw ? modelOptions.find((opt) => opt.id === resolveClaudeModelAlias(raw)) : undefined)
-      ?? modelOptions.find((opt) => opt.isDefault)
-      ?? modelOptions[0]
-    );
+    // A model the list does not know selects nothing, never a different model.
+    if (raw) return findModelOption(modelOptions, raw);
+    return modelOptions.find((opt) => opt.isDefault) ?? modelOptions[0];
   }, [modelOptions, selectedModel]);
+  const primaryModelOptions = useMemo(() => modelOptions?.filter((opt) => !opt.secondary) ?? [], [modelOptions]);
+  const secondaryModelOptions = useMemo(() => modelOptions?.filter((opt) => opt.secondary) ?? [], [modelOptions]);
+
+  useLayoutEffect(() => {
+    const target = modelListScroll.current;
+    const list = modelListRef.current;
+    if (!target || !list || !modelPopoverOpen) return;
+    modelListScroll.current = null;
+    const anchor = target === 'more'
+      ? moreModelsToggleRef.current
+      : list.querySelector<HTMLElement>('[aria-current="true"]');
+    if (anchor) list.scrollTop += anchor.getBoundingClientRect().top - list.getBoundingClientRect().top - 6;
+  }, [modelPopoverOpen, moreModelsOpen]);
+
+  const renderModelOption = (option: ComposerModelOption) => {
+    const isSelected = activeModelOption?.id === option.id;
+    return (
+      <button
+        key={option.id}
+        type="button"
+        aria-current={isSelected ? 'true' : undefined}
+        disabled={busy || modelDisabled}
+        onClick={() => {
+          const nextEffort = option.efforts?.length
+            ? (option.efforts.some((e) => e.value === selectedEffort)
+                ? (selectedEffort ?? option.defaultEffort)
+                : (option.defaultEffort ?? option.efforts[0]?.value))
+            : undefined;
+          void onSelectModel?.(option.id, nextEffort);
+          if (!option.efforts?.length) setModelPopoverOpen(false);
+        }}
+        className={`flex w-full items-start justify-between gap-2.5 rounded-xl px-3 py-2 text-left transition-colors disabled:opacity-50 ${
+          isSelected ? 'bg-soft' : 'hover:bg-soft/70 active:bg-soft'
+        }`}
+      >
+        <div className="min-w-0 flex-1 space-y-0.5">
+          <div className="flex items-center gap-1.5">
+            <span className="truncate text-xs font-semibold text-ink">{option.label}</span>
+            {option.isDefault && (
+              <span className="shrink-0 rounded-full bg-canvas px-1.5 py-px text-[10px] text-muted">
+                {t('convo.model.default')}
+              </span>
+            )}
+          </div>
+          {option.description && (
+            <p className="line-clamp-2 text-[11px] leading-snug text-muted">{option.description}</p>
+          )}
+        </div>
+        <MaterialIcon
+          name="check_circle"
+          size={16}
+          filled={isSelected}
+          className={`mt-0.5 shrink-0 ${isSelected ? 'text-mint' : 'text-muted opacity-0'}`}
+        />
+      </button>
+    );
+  };
 
   const modelPillLabel = useMemo(() => {
     if (!modelOptions) return '';
@@ -697,52 +756,33 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
             </p>
           )}
 
-          <div className="max-h-56 overflow-y-auto p-1.5">
+          <div ref={modelListRef} className="max-h-72 overflow-y-auto p-1.5">
             {modelsLoading && (!modelOptions || modelOptions.length === 0) ? (
               <p className="px-3 py-4 text-center text-xs text-muted">{t('convo.model.loading')}</p>
             ) : (
-              modelOptions?.map((option) => {
-                const isSelected = activeModelOption?.id === option.id;
-                return (
+              <>
+                {primaryModelOptions.map(renderModelOption)}
+                {secondaryModelOptions.length > 0 && (
                   <button
-                    key={option.id}
+                    ref={moreModelsToggleRef}
                     type="button"
-                    disabled={busy || modelDisabled}
+                    aria-expanded={moreModelsOpen}
                     onClick={() => {
-                      const nextEffort = option.efforts?.length
-                        ? (option.efforts.some((e) => e.value === selectedEffort)
-                            ? (selectedEffort ?? option.defaultEffort)
-                            : (option.defaultEffort ?? option.efforts[0]?.value))
-                        : undefined;
-                      void onSelectModel?.(option.id, nextEffort);
-                      if (!option.efforts?.length) setModelPopoverOpen(false);
+                      if (!moreModelsOpen) modelListScroll.current = 'more';
+                      setMoreModelsOpen(!moreModelsOpen);
                     }}
-                    className={`flex w-full items-start justify-between gap-2.5 rounded-xl px-3 py-2 text-left transition-colors disabled:opacity-50 ${
-                      isSelected ? 'bg-soft' : 'hover:bg-soft/70 active:bg-soft'
-                    }`}
+                    className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-[11px] font-semibold text-muted hover:bg-soft/70 active:bg-soft"
                   >
-                    <div className="min-w-0 flex-1 space-y-0.5">
-                      <div className="flex items-center gap-1.5">
-                        <span className="truncate text-xs font-semibold text-ink">{option.label}</span>
-                        {option.isDefault && (
-                          <span className="shrink-0 rounded-full bg-canvas px-1.5 py-px text-[10px] text-muted">
-                            {t('convo.model.default')}
-                          </span>
-                        )}
-                      </div>
-                      {option.description && (
-                        <p className="line-clamp-2 text-[11px] leading-snug text-muted">{option.description}</p>
-                      )}
-                    </div>
+                    <span>{t('convo.model.more', { count: secondaryModelOptions.length })}</span>
                     <MaterialIcon
-                      name="check_circle"
-                      size={16}
-                      filled={isSelected}
-                      className={`mt-0.5 shrink-0 ${isSelected ? 'text-mint' : 'text-muted opacity-0'}`}
+                      name="expand_more"
+                      size={15}
+                      className={`shrink-0 transition-transform duration-150 ${moreModelsOpen ? 'rotate-180' : ''}`}
                     />
                   </button>
-                );
-              })
+                )}
+                {moreModelsOpen && secondaryModelOptions.map(renderModelOption)}
+              </>
             )}
           </div>
 
@@ -1023,7 +1063,11 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
                 onClick={() => {
                   setManualSkillSheetOpen(false);
                   if (inlineQueryKey) setDismissedQueryKey(inlineQueryKey);
-                  setModelPopoverOpen((open) => !open);
+                  if (!modelPopoverOpen) {
+                    setMoreModelsOpen(Boolean(activeModelOption?.secondary));
+                    if (activeModelOption?.secondary) modelListScroll.current = 'active';
+                  }
+                  setModelPopoverOpen(!modelPopoverOpen);
                 }}
                 className={`inline-flex h-8 max-w-[138px] min-w-0 items-center gap-0.5 rounded-full px-2.5 text-xs font-medium transition-colors active:scale-95 disabled:opacity-45 sm:max-w-[190px] ${
                   modelPopoverOpen

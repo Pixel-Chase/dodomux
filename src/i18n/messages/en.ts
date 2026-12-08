@@ -215,6 +215,7 @@ export const en = {
   'convo.model.title': 'Model',
   'convo.model.default': 'Default',
   'convo.model.loading': 'Loading models…',
+  'convo.model.more': 'More models ({count})',
   'convo.model.busyHint': 'Model changes apply once the current turn is idle.',
   'convo.model.switched': 'Switched model to {model}.',
   'convo.model.errSwitch': 'Could not switch model right now.',
