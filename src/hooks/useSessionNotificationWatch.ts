@@ -9,6 +9,7 @@ import type {
 } from '../../shared/completion-notifications';
 import type { DodoSession } from '../types/dodo';
 import { apiFetch } from '../utils/dodoApi';
+import { nextWatchStatusRetryDelay, watchStatusIncomplete } from '../utils/watchStatusRetry';
 
 export type SessionWatchEntry = {
   eligible: boolean;
@@ -138,6 +139,8 @@ export function useSessionNotificationWatch(options: {
   const bySessionIdRef = useRef(bySessionId);
   bySessionIdRef.current = bySessionId;
   const requestSeqRef = useRef(0);
+  const retryRef = useRef<{ attempt: number; timer: number | null }>({ attempt: 0, timer: null });
+  const refreshRef = useRef<() => Promise<void>>(async () => {});
 
   const descriptorSignature = useMemo(
     () => sessions.map((s) => `${s.id}:${externalGenerationLookupKey(s)}`).join('|'),
@@ -148,9 +151,15 @@ export function useSessionNotificationWatch(options: {
 
   const refresh = useCallback(async () => {
     if (!enabled) return;
+    const retry = retryRef.current;
+    if (retry.timer !== null) {
+      window.clearTimeout(retry.timer);
+      retry.timer = null;
+    }
     const seq = ++requestSeqRef.current;
     const currentSessions = sessionsRef.current;
     const { orderedKeys, descriptors } = buildUniqueWatchDescriptors(currentSessions);
+    let next: Record<string, SessionWatchEntry> | null = null;
 
     try {
       const deviceEndpoint = await currentDeviceEndpoint();
@@ -164,21 +173,48 @@ export function useSessionNotificationWatch(options: {
       if (seq !== requestSeqRef.current) return;
       setGlobalPaused(Boolean(res.globalPaused));
       setDevice(res.device ?? null);
-      setBySessionId(mapWatchTargetsToSessions(currentSessions, orderedKeys, res.targets));
+      next = mapWatchTargetsToSessions(currentSessions, orderedKeys, res.targets);
+      setBySessionId(next);
     } catch {
       // Keep last known watch map on transient errors.
     }
+    // A newer request owns the retries.
+    if (seq !== requestSeqRef.current) return;
+    if (!watchStatusIncomplete(currentSessions, next)) {
+      retry.attempt = 0;
+      return;
+    }
+    // Without this a too-early answer stands until the session list changes:
+    // a pane started a moment ago would show no bell for its whole life.
+    const delay = nextWatchStatusRetryDelay(retry.attempt);
+    if (delay === null) return;
+    retry.attempt += 1;
+    retry.timer = window.setTimeout(() => {
+      retry.timer = null;
+      void refreshRef.current();
+    }, delay);
   }, [enabled]);
+  refreshRef.current = refresh;
 
   useEffect(() => {
+    const retry = retryRef.current;
+    retry.attempt = 0;
     if (!enabled) {
       requestSeqRef.current += 1;
+      if (retry.timer !== null) window.clearTimeout(retry.timer);
+      retry.timer = null;
       setBySessionId({});
       setDevice(null);
       return;
     }
     void refresh();
   }, [enabled, descriptorSignature, refresh]);
+
+  useEffect(() => () => {
+    const retry = retryRef.current;
+    if (retry.timer !== null) window.clearTimeout(retry.timer);
+    retry.timer = null;
+  }, []);
 
   const toggleWatch = useCallback(async (sessionId: string): Promise<boolean> => {
     const entry = bySessionIdRef.current[sessionId];
