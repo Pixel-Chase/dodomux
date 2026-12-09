@@ -5,14 +5,20 @@
  */
 const ANSI_RE = /\u001b\[[0-?]*[ -/]*[@-~]/g;
 /**
- * The footer of a Claude Code question. The navigation keys it names vary:
- * "↑/↓ to navigate" for one question, "Tab/Arrow keys to navigate" for a
- * form of several questions (Claude Code 2.1.337).
+ * The footer of a Claude Code question. Its keys and their order vary:
+ * - 2.1.337: "Enter to select · ↑/↓ to navigate · Esc to cancel", with
+ *   "Tab/Arrow keys to navigate" in a form of several questions;
+ * - 2.1.340: "↑/↓ to navigate · Enter to select · Esc to cancel", adding
+ *   "←/→ to switch" in a form, "Space to toggle" on a multi-select question,
+ *   and "Enter to confirm"/"Enter to submit" on its Next/Submit and free-text rows.
  */
-export const CLAUDE_ASK_HINT_RE = /enter to select\b.*\bto navigate\b.*\besc to cancel/i;
-// Shown while "Type something." is focused; the editor named is the user's own.
+export const CLAUDE_ASK_HINT_RE =
+  /^(?=.*\bto navigate\b)(?=.*(?:\benter to (?:select|confirm|submit)\b|\bspace to toggle\b))(?=.*\besc to cancel\b)/i;
+// Shown while the free-text row is focused; the editor named is the user's own.
 const CLAUDE_CUSTOM_HINT_RE = /ctrl\+g to edit in \S/i;
-const CLAUDE_OTHER_LABEL = 'Type something.';
+/** The free-text row: "Type something." on 2.1.337, "Type something else" on 2.1.340. */
+export const CLAUDE_OTHER_LABEL_RE = /^Type something(?:\.?| else)$/i;
+// 2.1.337 ends the menu with "Chat about this"; 2.1.340 has no such row.
 const CLAUDE_CHAT_LABEL = 'Chat about this';
 
 export type TmuxAskQuestion = {
@@ -44,9 +50,14 @@ function validateSelectionInput(question: TmuxAskQuestion, optionIndex: number):
   return labels;
 }
 
+/** Text without whitespace or the `│` bar of a wrapped question (Claude Code 2.1.340). */
+function squash(value: string): string {
+  return value.replace(/[\s│]+/g, '');
+}
+
 function questionIsVisible(lines: string[], start: number, question: string): boolean {
-  const context = normalizeText(lines.slice(Math.max(0, start - 12), start).join(' '));
-  return context.includes(normalizeText(question));
+  const context = squash(lines.slice(Math.max(0, start - 12), start).join(''));
+  return context.includes(squash(question));
 }
 
 type OptionLine = { number: number; text: string; selected: boolean };
@@ -95,14 +106,17 @@ export function parseClaudeAskSelectionScreen(
     const row = parseClaudeOptionLine(lines[index], index);
     if (row) rows.push(row);
   }
-  const rowCount = labels.length + 2;
+  const rowCount = labels.length + 1;
   for (let start = 0; start <= rows.length - rowCount; start += 1) {
     const candidates = rows.slice(start, start + rowCount);
+    // The free-text row ends the menu, or "Chat about this" follows it (2.1.337).
+    const after = rows.slice(start + rowCount);
     if (
       !candidates.every((row, offset) => row.number === offset + 1)
       || !labels.every((label, offset) => optionMatches(candidates[offset].text, label))
-      || candidates[labels.length].text !== CLAUDE_OTHER_LABEL
-      || candidates[labels.length + 1].text !== CLAUDE_CHAT_LABEL
+      || !CLAUDE_OTHER_LABEL_RE.test(candidates[labels.length].text)
+      || !(after.length === 0 || (after.length === 1 && after[0].text === CLAUDE_CHAT_LABEL
+        && after[0].number === rowCount + 1))
       || !questionIsVisible(lines, candidates[0].lineIndex, question.question)
     ) {
       continue;

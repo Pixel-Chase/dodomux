@@ -663,7 +663,7 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
             </div>
           )}
 
-          <div role="tabpanel" className="max-h-52 overflow-y-auto p-1.5">
+          <div role="tabpanel" className="max-h-52 overflow-y-auto overscroll-y-contain p-1.5">
             {effectiveTab === 'skills' ? (
               skillsLoading && skills.length === 0 ? (
                 <p className="px-3 py-4 text-center text-xs text-muted">{t('convo.skillsLoading')}</p>
@@ -756,7 +756,7 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
             </p>
           )}
 
-          <div ref={modelListRef} className="max-h-72 overflow-y-auto p-1.5">
+          <div ref={modelListRef} className="max-h-72 overflow-y-auto overscroll-y-contain p-1.5">
             {modelsLoading && (!modelOptions || modelOptions.length === 0) ? (
               <p className="px-3 py-4 text-center text-xs text-muted">{t('convo.model.loading')}</p>
             ) : (

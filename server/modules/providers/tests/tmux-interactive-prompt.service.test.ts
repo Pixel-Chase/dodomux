@@ -872,3 +872,243 @@ test('a typed answer is sent only while the Claude "Type something." field is fo
   await submitTmuxInteractiveCustomResponse(claudeTarget(), prompt.id, 'Mars', recording(focused));
   assert.ok(sent.some((text) => text.includes('Mars')));
 });
+
+// Screens captured from Claude Code 2.1.340. Questions sit under an `Ask`
+// header, the free-text row is "Type something else", there is no "Chat
+// about this" row, and the key hint names navigation first.
+
+const CLAUDE_340_SINGLE = `
+● PROBE-TEXT-ONE before the question.
+
+────────────────────────────────────────────────────────────
+  Ask · Color
+
+  Pick a color?
+  ❯ 1. Red
+       A warm, strong primary color.
+    2. Green
+       A cool, natural color associated with growth.
+    3. Blue
+       A calm, classic primary color.
+    4. Type something else
+
+  ↑/↓ to navigate · Enter to select · Esc to cancel
+`;
+
+const CLAUDE_340_FORM_WRAPPED = `
+● 还有三件事需要你先定。
+
+────────────────────────────────────────────────────────────
+  Ask  预算默认值   启用方式   本轮范围   Submit
+
+  │ 材料工作台（Agent
+  │ 多轮读取材料）首版的预算默认值怎么定？数值越大，单次任务能读的材料越多，但成本也越高。总时限固定为
+  │ 600 秒。
+  ❯ 1. 均衡 (Recommended)
+       最多 10 轮 / 14 次调用；累计读取 50 万字；输出预留 9.6 万
+       token。能覆盖整本书的定位
+    2. 保守
+       最多 6 轮 / 8 次调用。成本低
+    3. Type something else
+
+  ↑/↓ to navigate · ←/→ to switch · Enter to select · Esc to cancel
+`;
+
+const CLAUDE_340_FORM_MULTI = `
+────────────────────────────────────────────────────────────
+  Ask  Lang ✔   Checks   Submit
+
+  Which checks should run?
+    1. [✔] Lint
+           Static style and error checks.
+  ❯ 2. [ ] Tests
+           Run the test suite.
+    3. [✔] Build
+           Compile or package the project.
+    4. [ ] Type something else
+       Next
+
+  ↑/↓ to navigate · ←/→ to switch · Space to toggle · Esc to cancel
+`;
+
+const CLAUDE_340_ONE_MULTI = `
+────────────────────────────────────────────────────────────
+  Ask · Toppings
+
+  │ Which toppings do you want on the pizza today, given that we are ordering for a large group of people with
+  │ different tastes and some dietary restrictions?
+  ❯ 1. [ ] Cheese
+           Classic mozzarella topping, usually vegetarian.
+    2. [ ] Olives
+           Briny, salty slices.
+    3. [ ] Mushrooms
+           Earthy and savory.
+    4. [ ] Type something else
+       Submit
+
+  ↑/↓ to navigate · Space to toggle · Esc to cancel
+`;
+
+const CLAUDE_340_REVIEW = `
+────────────────────────────────────────────────────────────
+  Ask  Lang ✔   Checks ✔   Submit
+
+  Lang:    Python
+  Checks:  Lint, Tests
+
+  ❯ 1. Submit answers
+    2. Cancel
+
+  ↑/↓ to navigate · ←/→ to switch · Enter to select · Esc to cancel
+`;
+
+const CLAUDE_340_BASH_APPROVAL = `
+● Creating empty file probe-approval.txt in current directory
+  ⎿  $ touch probe-approval.txt
+
+────────────────────────────────────────────────────────────
+ Bash command
+
+ Create empty file probe-approval.txt in current directory
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ touch probe-approval.txt
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and always allow access to work/ from this project
+   3. Yes, and switch to auto mode · auto mode handles these prompts for you
+   4. No
+
+ Tab to amend · ctrl+x r to report unwanted prompt · Esc to cancel
+`;
+
+test('parses Claude Code 2.1.340 questions under the Ask header', () => {
+  const single = parseTmuxInteractivePrompt('claude', CLAUDE_340_SINGLE);
+  assert.equal(single?.kind, 'question');
+  assert.equal(single?.question, 'Pick a color?');
+  assert.deepEqual(single?.options.map((option) => option.label), ['Red', 'Green', 'Blue']);
+  assert.equal(single?.options[1].description, 'A cool, natural color associated with growth.');
+  assert.equal(single?.customOptionNumber, 4);
+  assert.equal(single?.multiSelect, false);
+
+  // A wrapped question behind `│` bars and wrapped descriptions are joined,
+  // with a space only where Latin text was split.
+  const wrapped = parseTmuxInteractivePrompt('claude', CLAUDE_340_FORM_WRAPPED);
+  assert.equal(
+    wrapped?.question,
+    '材料工作台（Agent 多轮读取材料）首版的预算默认值怎么定？数值越大，单次任务能读的材料越多，但成本也越高。总时限固定为 600 秒。',
+  );
+  assert.deepEqual(wrapped?.options.map((option) => option.label), ['均衡 (Recommended)', '保守']);
+  assert.equal(wrapped?.options[0].description, '最多 10 轮 / 14 次调用；累计读取 50 万字；输出预留 9.6 万 token。能覆盖整本书的定位');
+  assert.equal(wrapped?.customOptionNumber, 3);
+
+  // A revisited question of a form marks its earlier answer with ✔.
+  const revisited = parseTmuxInteractivePrompt('claude', CLAUDE_340_SINGLE.replace('Ask · Color', 'Ask  Color ✔   Size   Submit')
+    .replace('❯ 1. Red', '  1. Red').replace('    2. Green', '  ❯ 2. Green ✔'));
+  assert.deepEqual(revisited?.options.map((option) => option.label), ['Red', 'Green', 'Blue']);
+  assert.deepEqual(revisited?.checkedOptionIndices, [1]);
+});
+
+test('a 2.1.340 question is answered by moving the cursor and pressing Enter', async () => {
+  const prompt = parseTmuxInteractivePrompt('claude', CLAUDE_340_FORM_WRAPPED);
+  assert.ok(prompt);
+  const recorder = keyRecorder(CLAUDE_340_FORM_WRAPPED);
+  await answerTmuxInteractivePrompt(claudeTarget(), prompt.id, [2], recorder.run);
+  assert.deepEqual(recorder.keys(), ['Down', 'Enter']);
+});
+
+test('a 2.1.340 multi-select toggles with Space and moves on through its own Next or Submit row', async () => {
+  const form = parseTmuxInteractivePrompt('claude', CLAUDE_340_FORM_MULTI);
+  assert.equal(form?.multiSelect, true);
+  assert.equal(form?.customOptionNumber, null);
+  assert.deepEqual(form?.options.map((option) => option.label), ['Lint', 'Tests', 'Build']);
+  assert.deepEqual(form?.checkedOptionIndices, [0, 2]);
+  assert.ok(form);
+  // Lint and Build are checked and the cursor is on Tests: check Tests, uncheck Build, then Next.
+  const next = keyRecorder(CLAUDE_340_FORM_MULTI);
+  await answerTmuxInteractivePrompt(claudeTarget(), form.id, [1, 2], next.run);
+  assert.deepEqual(next.keys(), ['Space', 'Down', 'Space', 'Down', 'Down', 'Enter']);
+
+  // One question has no Submit tab to reach with Right: its Submit row submits it.
+  const one = parseTmuxInteractivePrompt('claude', CLAUDE_340_ONE_MULTI);
+  assert.equal(
+    one?.question,
+    'Which toppings do you want on the pizza today, given that we are ordering for a large group of people with different tastes and some dietary restrictions?',
+  );
+  assert.ok(one);
+  const submit = keyRecorder(CLAUDE_340_ONE_MULTI);
+  await answerTmuxInteractivePrompt(claudeTarget(), one.id, [2, 3], submit.run);
+  assert.deepEqual(submit.keys(), ['Down', 'Space', 'Down', 'Space', 'Down', 'Down', 'Enter']);
+
+  // The cursor on the Submit row ("Enter to confirm") is still the same prompt.
+  const focused = CLAUDE_340_ONE_MULTI.replace('  ❯ 1. [ ] Cheese', '    1. [ ] Cheese')
+    .replace('       Submit', '  ❯    Submit')
+    .replace('↑/↓ to navigate · Space to toggle · Esc to cancel', '↑/↓ to navigate · Enter to confirm · Esc to cancel');
+  assert.equal(parseTmuxInteractivePrompt('claude', focused)?.id, one.id);
+  const fromSubmit = keyRecorder(focused);
+  await answerTmuxInteractivePrompt(claudeTarget(), one.id, [1], fromSubmit.run);
+  assert.deepEqual(fromSubmit.keys(), ['Up', 'Up', 'Up', 'Up', 'Space', 'Down', 'Down', 'Down', 'Down', 'Enter']);
+});
+
+test('the 2.1.340 Submit tab of a question form submits or declines it', async () => {
+  const review = parseTmuxInteractivePrompt('claude', CLAUDE_340_REVIEW);
+  assert.equal(review?.kind, 'review');
+  assert.equal(review?.body, 'Lang: Python\nChecks: Lint, Tests');
+  assert.deepEqual(review?.options.map((option) => option.label), ['Submit answers', 'Cancel']);
+  assert.ok(review);
+
+  const submit = keyRecorder(CLAUDE_340_REVIEW);
+  await answerTmuxInteractivePrompt(claudeTarget(), review.id, [1], submit.run);
+  assert.deepEqual(submit.keys(), ['Enter']);
+  const cancel = keyRecorder(CLAUDE_340_REVIEW);
+  assert.deepEqual(await answerTmuxInteractivePrompt(claudeTarget(), review.id, [0], cancel.run), { action: 'cancel' });
+  assert.deepEqual(cancel.keys(), ['Down', 'Enter']);
+
+  // A one-question header has no Submit tab; output below the menu means it is gone.
+  assert.equal(parseTmuxInteractivePrompt('claude', CLAUDE_340_REVIEW.replace('Ask  Lang ✔   Checks ✔   Submit', 'Ask · Lang')), null);
+  assert.equal(parseTmuxInteractivePrompt('claude', `${CLAUDE_340_REVIEW}● Answered Claude's questions\n`), null);
+});
+
+test('a 2.1.340 approval is recognized by its new footer and keeps the transcript out of its body', () => {
+  const approval = parseTmuxInteractivePrompt('claude', CLAUDE_340_BASH_APPROVAL);
+  assert.equal(approval?.kind, 'approval');
+  assert.equal(approval?.question, 'Do you want to proceed?');
+  assert.equal(approval?.options.length, 4);
+  assert.equal(approval?.body, 'Bash command\nCreate empty file probe-approval.txt in current directory\ntouch probe-approval.txt');
+  assert.equal(parseTmuxInteractivePrompt('claude', `${CLAUDE_340_BASH_APPROVAL}● Done\n`), null);
+});
+
+test('a numbered list in the transcript above a question does not hide the question', () => {
+  const screen = `
+● Approved Claude's plan
+     步骤
+     1. 在工作目录下创建 hello.txt。
+     2. 验证文件只有一行。
+❯ Ask me about toppings.
+${CLAUDE_340_ONE_MULTI.trimStart()}──────────────────────────────────────── add-hello-txt-file ─
+`;
+  const prompt = parseTmuxInteractivePrompt('claude', screen);
+  assert.equal(prompt?.multiSelect, true);
+  assert.deepEqual(prompt?.options.map((option) => option.label), ['Cheese', 'Olives', 'Mushrooms']);
+});
+
+test('a typed answer to a 2.1.340 question is sent while "Type something else" is focused', async () => {
+  const prompt = parseTmuxInteractivePrompt('claude', CLAUDE_340_SINGLE);
+  assert.ok(prompt);
+  const choose = keyRecorder(CLAUDE_340_SINGLE);
+  assert.deepEqual(await answerTmuxInteractivePrompt(claudeTarget(), prompt.id, [4], choose.run), { action: 'other' });
+  assert.deepEqual(choose.keys(), ['Down', 'Down', 'Down']);
+
+  const focusedScreen = CLAUDE_340_SINGLE.replace('  ❯ 1. Red', '    1. Red')
+    .replace('    4. Type something else', '  ❯ 4. Type something else')
+    .replace('↑/↓ to navigate · Enter to select · Esc to cancel', '↑/↓ to navigate · Enter to submit · ctrl+g to edit in Vim · Esc to cancel');
+  const focused = keyRecorder(focusedScreen);
+  const sent: string[] = [];
+  const recording: TmuxRunner = async (args, input) => {
+    if (typeof input === 'string') sent.push(input);
+    return focused.run(args, input);
+  };
+  await submitTmuxInteractiveCustomResponse(claudeTarget(), prompt.id, '木星 Jupiter', recording);
+  assert.ok(sent.some((text) => text.includes('木星 Jupiter')));
+  assert.deepEqual(focused.keys(), ['Enter']);
+});

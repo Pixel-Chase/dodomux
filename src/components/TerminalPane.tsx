@@ -562,7 +562,7 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
             {detectedUrls.length === 0 ? (
               <p className="text-xs text-muted">{t('terminal.linksEmpty')}</p>
             ) : (
-              <ul className="max-h-36 space-y-1.5 overflow-y-auto">
+              <ul className="max-h-36 space-y-1.5 overflow-y-auto overscroll-y-contain">
                 {detectedUrls.map((url) => (
                   <li key={url}>
                     <a

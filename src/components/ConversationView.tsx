@@ -83,7 +83,7 @@ export function ConversationView({
   return (
     <div className="flex h-full min-h-0 flex-col">
       {/* Scrollable structured transcript */}
-      <div ref={scrollRef} onScroll={onScroll} className="flex-1 overflow-y-auto px-5 pt-3 pb-6">
+      <div ref={scrollRef} onScroll={onScroll} className="flex-1 overflow-y-auto overscroll-y-contain px-5 pt-3 pb-6">
         <div className="mx-auto max-w-md space-y-6 md:max-w-2xl">
           {notice}
           {hasMore && (
