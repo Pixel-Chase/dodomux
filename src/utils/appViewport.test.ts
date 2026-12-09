@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  canScrollToward,
   isKeyboardOpen,
   isTextEntry,
   nextKeyboardState,
   nextStableSize,
-  viewportFrame,
+  viewportFrameHeight,
   type ViewportReading,
 } from './appViewport';
 
@@ -63,16 +64,16 @@ const full = { width: 402, height: 874 };
 const short = reading({ width: 402, height: 812, visualHeight: 812 });
 
 test('an installed window uses only confirmed reachable space after dismissal', () => {
-  assert.deepEqual(viewportFrame(short, false, 0, full.height, () => true), { height: 874, top: 0 });
-  assert.deepEqual(viewportFrame(short, false, 0, full.height, () => false), { height: null, top: 0 });
+  assert.equal(viewportFrameHeight(short, false, full.height, () => true), 874);
+  assert.equal(viewportFrameHeight(short, false, full.height, () => false), null);
 });
 
 test('a cold launch only accepts a taller screen when its bottom pixel is reachable', () => {
   const first = nextStableSize(null, short);
   assert.equal(first.height, 812);
   const candidate = Math.max(first.height, 874);
-  assert.deepEqual(viewportFrame(short, false, 0, candidate, height => height <= 812), { height: null, top: 0 });
-  assert.deepEqual(viewportFrame(short, false, 0, candidate, height => height <= 874), { height: 874, top: 0 });
+  assert.equal(viewportFrameHeight(short, false, candidate, height => height <= 812), null);
+  assert.equal(viewportFrameHeight(short, false, candidate, height => height <= 874), 874);
 });
 
 test('an overlaid keyboard can close before blur or after focusout on the short iOS window', () => {
@@ -93,17 +94,38 @@ test('a keyboard resizing both viewports retains its pre-focus reference', () =>
 test('a focused field stays within the visible window even without a pre-keyboard baseline', () => {
   const initial = { ...short, height: 477, visualHeight: 477, editing: true };
   assert.equal(nextKeyboardState(null, initial).open, false);
-  assert.deepEqual(viewportFrame(initial, false, 0, 874, () => true), { height: 477, top: 0 });
+  assert.equal(viewportFrameHeight(initial, false, 874, () => true), 477);
   const accessory = { ...short, visualHeight: 798, editing: true };
-  assert.deepEqual(viewportFrame(accessory, false, 6, 874, () => true), { height: 798, top: 6 });
-  assert.deepEqual(viewportFrame({ ...initial, scale: 2 }, false, 0, 874, () => true), { height: null, top: 0 });
+  assert.equal(viewportFrameHeight(accessory, false, 874, () => true), 798);
+  assert.equal(viewportFrameHeight({ ...initial, scale: 2 }, false, 874, () => true), null);
 });
 
-test('a keyboard frame follows the visible top as well as its height', () => {
+test('a keyboard frame takes the visible height and needs no hit test', () => {
   const open = { ...short, editing: true, visualHeight: 477 };
-  assert.deepEqual(viewportFrame(open, true, 0, full.height, () => assert.fail('unexpected hit test')), { height: 477, top: 0 });
-  assert.deepEqual(viewportFrame(open, true, 235, full.height, () => assert.fail('unexpected hit test')), { height: 477, top: 235 });
-  assert.deepEqual(viewportFrame({ ...short, scale: 2 }, false, 235, full.height, () => assert.fail('unexpected hit test')), { height: null, top: 0 });
+  assert.equal(viewportFrameHeight(open, true, full.height, () => assert.fail('unexpected hit test')), 477);
+  // The keyboard closing before blur still bounds the frame by what is visible.
+  assert.equal(viewportFrameHeight({ ...short, visualHeight: 477 }, true, full.height, () => assert.fail('unexpected hit test')), 477);
+  assert.equal(viewportFrameHeight({ ...short, scale: 2 }, false, full.height, () => assert.fail('unexpected hit test')), null);
+});
+
+test('a drag scrolls a box only while it can still move that way', () => {
+  const list = { overflow: 'auto', position: 0, size: 2000, client: 400 };
+  // Finger moving up (negative) reads further down the list; at the top it cannot go back.
+  assert.equal(canScrollToward(list, -12), true);
+  assert.equal(canScrollToward(list, 12), false);
+  const end = { ...list, position: 1600 };
+  assert.equal(canScrollToward(end, -12), false);
+  assert.equal(canScrollToward(end, 12), true);
+  // Fractional scroll positions at the end (iOS reports them on zoomed displays).
+  assert.equal(canScrollToward({ ...list, position: 1599.7 }, -12), false);
+  assert.equal(canScrollToward({ ...list, overflow: 'scroll', position: 800 }, 12), true);
+});
+
+test('a box that does not scroll never takes a drag', () => {
+  assert.equal(canScrollToward({ overflow: 'visible', position: 0, size: 2000, client: 400 }, -12), false);
+  assert.equal(canScrollToward({ overflow: 'hidden', position: 100, size: 2000, client: 400 }, 12), false);
+  assert.equal(canScrollToward({ overflow: 'auto', position: 0, size: 400, client: 400 }, -12), false);
+  assert.equal(canScrollToward({ overflow: 'auto', position: 0, size: 2000, client: 400 }, 0), false);
 });
 
 test('only fields that bring up the keyboard count as text entry', () => {
