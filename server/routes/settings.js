@@ -12,7 +12,7 @@ import {
   userDb,
 } from '../modules/database/index.js';
 import { getPublicKey } from '../services/vapid-keys.js';
-import { getExternalCliSessionsDetailed } from '../modules/providers/index.js';
+import { getExternalCliSessionsDetailedFresh } from '../modules/providers/index.js';
 import {
   completionTargetResolver,
   sendTestWebPush,
@@ -24,10 +24,13 @@ const router = express.Router();
 const lastTestPushByUser = new Map();
 const TEST_PUSH_COOLDOWN_MS = 3_000;
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+// The phone asks for bell status as soon as its session list changes, and that
+// list comes from a fresh scan. A cached or in-flight scan can predate a pane
+// started a moment ago, which then reads as not_found and loses its bell.
 const completionStatusDetailedDiscovery = (req) => (
   typeof req.app.locals.completionStatusDetailedDiscovery === 'function'
     ? req.app.locals.completionStatusDetailedDiscovery
-    : getExternalCliSessionsDetailed
+    : getExternalCliSessionsDetailedFresh
 );
 
 const deviceState = (userId, endpoint) => {
