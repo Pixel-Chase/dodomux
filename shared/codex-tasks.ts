@@ -78,7 +78,8 @@ export type TaskMessage = {
   toolSummary?: string;
   toolResult?: { content: string; isError: boolean; truncated: boolean };
   toolId?: string;
-  toolImages?: { index: number; mediaType: string; bytes: number }[];
+  imageOutsideWorkspace?: boolean;
+  toolImages?: { index: number; mediaType: string; bytes: number; recorded?: boolean }[];
   imageCount?: number;
   truncated?: boolean;
 };

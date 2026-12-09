@@ -153,7 +153,10 @@ const ToolTurn: React.FC<{ turn: TranscriptTurn; provider: ProviderKind; session
         />
       </button>
       {(!sessionId || !turn.toolImages?.length) && !!turn.imageCount && <ImageCount count={turn.imageCount} />}
-      {sessionId && turn.toolId && turn.toolImages && turn.toolImages.length > 0 && (
+      {turn.imageOutsideWorkspace && (
+        <p className="px-4 pb-3 text-xs text-muted">{t('turn.imageOutsideWorkspace')}</p>
+      )}
+      {!turn.imageOutsideWorkspace && sessionId && turn.toolId && turn.toolImages && turn.toolImages.length > 0 && (
         <ToolImages provider={provider} sessionId={sessionId} toolId={turn.toolId} images={turn.toolImages} />
       )}
       {open && (
