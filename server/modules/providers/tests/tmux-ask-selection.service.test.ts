@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  CLAUDE_ASK_HINT_RE,
   parseClaudeAskCustomInputScreen,
   parseClaudeAskSelectionScreen,
 } from '@/modules/providers/services/tmux-ask-selection.service.js';
@@ -91,4 +92,54 @@ Enter to select · ${navigate} to navigate · ${focused ? 'ctrl+g to edit in Vim
     true,
   );
   assert.equal(parseClaudeAskCustomInputScreen(screen(' ☐ Deploy', '↑/↓', false), deploy), false);
+});
+
+test('the question hint is recognized in its Claude Code 2.1.337 and 2.1.340 forms only', () => {
+  for (const hint of [
+    'Enter to select · ↑/↓ to navigate · Esc to cancel',
+    'Enter to select · Tab/Arrow keys to navigate · ctrl+g to edit in Vim · Esc to cancel',
+    '↑/↓ to navigate · Enter to select · Esc to cancel',
+    '↑/↓ to navigate · ←/→ to switch · Enter to select · Esc to cancel',
+    '↑/↓ to navigate · ←/→ to switch · Space to toggle · Esc to cancel',
+    '↑/↓ to navigate · Enter to confirm · Esc to cancel',
+    '↑/↓ to navigate · Enter to submit · ctrl+g to edit in Vim · Esc to cancel',
+  ]) {
+    assert.match(hint, CLAUDE_ASK_HINT_RE);
+  }
+  for (const other of [
+    'Tab to amend · ctrl+x r to report unwanted prompt · Esc to cancel',
+    'Enter to confirm · Esc to cancel',
+    '↑/↓ to navigate · Enter to select',
+  ]) {
+    assert.doesNotMatch(other, CLAUDE_ASK_HINT_RE);
+  }
+});
+
+test('Claude Code 2.1.340 "Type something else" input is recognized without a Chat row', () => {
+  const pizza = {
+    question: 'Which toppings do you want on the pizza today, given that we are ordering for a large group?',
+    options: [{ label: 'Cheese' }, { label: 'Olives' }],
+  };
+  const screen = (focused: boolean) => `
+────────────────────────────────────────
+  Ask · Toppings
+
+  │ Which toppings do you want on the pizza today, given that we are
+  │ ordering for a large group?
+  ${focused ? ' ' : '❯'} 1. Cheese
+       Classic mozzarella topping.
+    2. Olives
+       Briny, salty slices.
+  ${focused ? '❯' : ' '} 3. Type something else
+
+  ↑/↓ to navigate · ${focused ? 'Enter to submit · ctrl+g to edit in Vim' : 'Enter to select'} · Esc to cancel
+`;
+  assert.equal(parseClaudeAskCustomInputScreen(screen(true), pizza), true);
+  assert.equal(parseClaudeAskCustomInputScreen(screen(false), pizza), false);
+  assert.equal(parseClaudeAskCustomInputScreen(screen(true), { ...pizza, question: 'Another question?' }), false);
+  // A row after the free-text row other than 2.1.337's "Chat about this" is not this menu.
+  assert.equal(
+    parseClaudeAskCustomInputScreen(screen(true).replace('3. Type something else', '3. Type something else\n    4. Something'), pizza),
+    false,
+  );
 });

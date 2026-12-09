@@ -62,10 +62,21 @@ one through `index.ts` only.
   the last good list stays; with none, the long-standing aliases are offered.
   A pane switches only to a value of that list, typed as `/model <value>`.
 - Claude Code question parsers follow screens captured from Claude Code
-  2.1.337. A form of several questions is answered one question at a time: a
-  multi-select question moves on with its `Next` row, never `Right` (which
-  opens the next question, so the following `Enter` would answer it), and the
-  form's "Review your answers" tab is a prompt of its own.
+  2.1.337 and 2.1.340. A form of several questions is answered one question at
+  a time: a multi-select question moves on with its `Next` row, never `Right`
+  (which opens the next question, so the following `Enter` would answer it),
+  and the form's Submit tab ("Review your answers" on 2.1.337) is a prompt of
+  its own. 2.1.340 puts a question under an `Ask` header (`Ask · Color`, or
+  `Ask  Lang ✔   Checks   Submit` for a form), names its free-text row "Type
+  something else", drops "Chat about this", wraps a long question behind `│`
+  bars, toggles a multi-select option with Space and submits a single
+  multi-select question with its own `Submit` row. Its approval footer reads
+  "Tab to amend · … · Esc to cancel".
+- Claude Code 2.1.340 writes an `AskUserQuestion` or `ExitPlanMode` call to
+  the transcript only once it is answered, together with the text before it.
+  While such a prompt is open, the conversation ends at the previous record
+  and the prompt card parsed from the screen is the only way to see and
+  answer it. A Bash or file approval is written before it is answered.
 
 ## Providers
 

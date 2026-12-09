@@ -5,6 +5,7 @@ import { AppError } from '@/shared/utils.js';
 import type { TmuxRunner } from './tmux-runner.service.js';
 import {
   CLAUDE_ASK_HINT_RE,
+  CLAUDE_OTHER_LABEL_RE,
   parseClaudeAskCustomInputScreen,
   type TmuxAskQuestion,
 } from './tmux-ask-selection.service.js';
@@ -72,6 +73,12 @@ type ParsedPrompt = TmuxInteractivePrompt & {
   questionCount?: number;
   advanceMenuIndex?: number | null;
   advanceLabel?: 'Next' | 'Submit' | null;
+  /**
+   * The question is drawn the Claude Code 2.1.340 way, under an `Ask` header:
+   * a multi-select question toggles with Space and moves on through its own
+   * Next/Submit row, as there is no Submit tab to reach with Right.
+   */
+  askHeader?: boolean;
 };
 
 type CachedPrompt = {
@@ -210,24 +217,74 @@ function nearestQuestion(lines: string[], beforeIndex: number): string | null {
 }
 
 /**
+ * The header of a Claude Code 2.1.340 question, as the number of questions it
+ * names: `Ask · Color` for one question, `Ask  Lang ✔   Checks   Submit` for
+ * a form (its tabs, then Submit). Null for any other line.
+ */
+function claudeAskHeaderCount(line: string): number | null {
+  const text = cleanLine(line);
+  if (/^Ask\s+·\s+\S/.test(text)) return 1;
+  const tabs = text.split(/\s{2,}/);
+  if (tabs.length < 3 || tabs[0] !== 'Ask' || tabs.at(-1) !== 'Submit') return null;
+  return tabs.length - 2;
+}
+
+/** Joins the lines of wrapped text, with a space only where Latin text was split. */
+function joinWrapped(parts: string[]): string {
+  return parts.reduce((joined, part) => {
+    if (!joined) return part;
+    return /[\x21-\x7e]$/.test(joined) || /^[\x21-\x7e]/.test(part) ? `${joined} ${part}` : `${joined}${part}`;
+  }, '');
+}
+
+/**
+ * The question above a Claude Code question's first option. Claude Code 2.1.340
+ * wraps a long question onto several lines, each behind a `│` bar; the block
+ * ends at a blank line, a divider or the header.
+ */
+function claudeQuestionText(lines: string[], firstOptionIndex: number): string | null {
+  const block: string[] = [];
+  for (let index = firstOptionIndex - 1; index >= Math.max(0, firstOptionIndex - 14); index -= 1) {
+    const line = cleanLine(lines[index]);
+    const header = !line
+      || isDivider(line)
+      || claudeAskHeaderCount(line) !== null
+      || /^Planning:/i.test(line)
+      || /^[←→].*Submit/i.test(line)
+      || /^[☐☑☒✔]\s+\S/.test(line)
+      || /^Question \d+\/\d+/i.test(line);
+    if (header) {
+      if (block.length > 0) break;
+      continue;
+    }
+    block.unshift(line);
+  }
+  if (block.length === 0) return null;
+  return joinWrapped(block).replace(/^\(\d+\s+selected\)\s*/i, '').trim() || null;
+}
+
+/**
  * The number of questions in a Claude Code question form, read from its tab
  * bar (`←  ☐ Lang  ☒ Checks  ☐ Deploy  ✔ Submit  →`; `☐ Checks` alone for a
- * single question). Without a recognizable tab bar the form counts as one
- * question, as Claude Code showed it before the tab bar gained arrows.
+ * single question) or its 2.1.340 `Ask` header. Without a recognizable tab bar
+ * the form counts as one question, as Claude Code showed it before the tab bar
+ * gained arrows.
  */
-function claudeQuestionCount(lines: string[], beforeIndex: number): number {
+function claudeQuestionForm(lines: string[], beforeIndex: number): { count: number; askHeader: boolean } {
   for (let index = beforeIndex - 1; index >= Math.max(0, beforeIndex - 16); index -= 1) {
     // The form starts below a divider: never read a tab bar out of the transcript above it.
     if (isDivider(lines[index])) break;
+    const askCount = claudeAskHeaderCount(lines[index]);
+    if (askCount !== null) return { count: Math.max(1, askCount), askHeader: true };
     const tabs = cleanLine(lines[index])
       .replace(/^←\s*/, '')
       .replace(/\s*→$/, '')
       .split(/\s{2,}/)
       .filter(Boolean);
     if (tabs.length === 0 || !tabs.every((tab) => /^[☐☑☒✔]\s+\S/.test(tab))) continue;
-    return Math.max(1, tabs.filter((tab) => !/^✔\s+Submit$/i.test(tab)).length);
+    return { count: Math.max(1, tabs.filter((tab) => !/^✔\s+Submit$/i.test(tab)).length), askHeader: false };
   }
-  return 1;
+  return { count: 1, askHeader: false };
 }
 
 type MenuRow = {
@@ -273,28 +330,53 @@ function sequentialRows(rows: NumberedRow[]): boolean {
   return rows.length > 0 && rows.every((row, index) => row.number === index + 1);
 }
 
+/**
+ * The menu above a key hint is the last run of rows numbered from 1: a
+ * numbered list in the transcript above the form (a plan's steps, say) is
+ * not part of it.
+ */
+function trailingMenuRows(rows: NumberedRow[]): NumberedRow[] {
+  for (let index = rows.length - 1; index >= 0; index -= 1) {
+    if (rows[index].number === 1) return rows.slice(index);
+  }
+  return [];
+}
+
 function parseClaudeQuestion(screen: string): ParsedPrompt | null {
   const lines = screen.replace(ANSI_RE, '').split(/\r?\n/);
   const hintIndex = claudeAskHintIndex(lines);
   if (hintIndex < 0) return null;
-  const rows = parseNumberedRows(lines, Math.max(0, hintIndex - 64), hintIndex);
+  const rows = trailingMenuRows(parseNumberedRows(lines, Math.max(0, hintIndex - 64), hintIndex));
   if (!sequentialRows(rows)) return null;
+  // 2.1.337 ends the menu with "Type something." and "Chat about this";
+  // 2.1.340 with "Type something else" alone.
   const chatIndex = rows.findIndex((row) => row.label === 'Chat about this');
-  const customIndex = rows.findIndex((row) => /^Type something\.?$/i.test(row.label));
-  if (chatIndex !== rows.length - 1 || customIndex !== chatIndex - 1 || customIndex < 1) return null;
-  const question = nearestQuestion(lines, rows[0].lineIndex);
+  const customIndex = rows.findIndex((row) => CLAUDE_OTHER_LABEL_RE.test(row.label));
+  const menuEnd = chatIndex >= 0 ? chatIndex : rows.length;
+  if ((chatIndex >= 0 && chatIndex !== rows.length - 1) || customIndex !== menuEnd - 1 || customIndex < 1) return null;
+  const question = claudeQuestionText(lines, rows[0].lineIndex);
   if (!question) return null;
   const optionRows = rows.slice(0, customIndex);
   const multiSelect = optionRows.some((row) =>
     /^\s*(?:[›>❯]\s*)?\d+\.\s+\[[ xX✓✔]\]/.test(lines[row.lineIndex]));
+  // A long description wraps onto further lines, up to the next row.
+  for (let index = 0; index < optionRows.length; index += 1) {
+    const parts: string[] = [];
+    for (let lineIndex = optionRows[index].lineIndex + 1; lineIndex < rows[index + 1].lineIndex; lineIndex += 1) {
+      const text = cleanLine(lines[lineIndex]);
+      if (text && !isDivider(text)) parts.push(text);
+    }
+    if (parts.length > 0) optionRows[index].description = joinWrapped(parts);
+  }
 
   // A multi-select question has an unnumbered "Next" row (more questions
-  // follow) or "Submit" row between "Type something" and "Chat about this";
-  // the arrow keys reach it right after "Type something".
+  // follow) or "Submit" row after the free-text row (before "Chat about
+  // this" on 2.1.337); the arrow keys reach it right after the free-text row.
   let advanceSelected: boolean | null = null;
   let advanceLabel: 'Next' | 'Submit' | null = null;
   if (multiSelect) {
-    for (let index = rows[customIndex].lineIndex + 1; index < rows[chatIndex].lineIndex; index += 1) {
+    const advanceEnd = chatIndex >= 0 ? rows[chatIndex].lineIndex : hintIndex;
+    for (let index = rows[customIndex].lineIndex + 1; index < advanceEnd; index += 1) {
       const match = cleanLine(lines[index]).match(CLAUDE_ADVANCE_ROW_RE);
       if (match) {
         advanceSelected = Boolean(match[1]);
@@ -325,6 +407,7 @@ function parseClaudeQuestion(screen: string): ParsedPrompt | null {
   }));
   const menuLabels = rows.map((row) => row.label);
   if (advanceMenuIndex !== null && advanceLabel !== null) menuLabels.splice(advanceMenuIndex, 0, advanceLabel);
+  const form = claudeQuestionForm(lines, rows[0].lineIndex);
   return finishPrompt({
     kind: 'question',
     title: multiSelect ? 'Multiple choice' : 'Question',
@@ -341,9 +424,10 @@ function parseClaudeQuestion(screen: string): ParsedPrompt | null {
       (multiSelect ? row.checked : answered(row)) ? [index] : []),
     customMenuIndex: customIndex,
     rejectWithEscapeIndex: null,
-    questionCount: claudeQuestionCount(lines, rows[0].lineIndex),
+    questionCount: form.count,
     advanceMenuIndex,
     advanceLabel,
+    askHeader: form.askHeader,
   });
 }
 
@@ -410,7 +494,7 @@ function parseClaudePreviewQuestion(screen: string): ParsedPrompt | null {
     }
   }
   if (rows.length < 2 || !sequentialRows(rows)) return null;
-  if (rows.some((row) => /^\[[ xX✓✔]\]/.test(row.label) || /^Type something\.?$/i.test(row.label))) return null;
+  if (rows.some((row) => /^\[[ xX✓✔]\]/.test(row.label) || CLAUDE_OTHER_LABEL_RE.test(row.label))) return null;
   const question = nearestQuestion(lines, rows[0].lineIndex);
   if (!question) return null;
 
@@ -433,7 +517,7 @@ function parseClaudePreviewQuestion(screen: string): ParsedPrompt | null {
     checkedOptionIndices: [],
     customMenuIndex: null,
     rejectWithEscapeIndex: null,
-    questionCount: claudeQuestionCount(lines, rows[0].lineIndex),
+    questionCount: claudeQuestionForm(lines, rows[0].lineIndex).count,
     advanceMenuIndex: null,
     advanceLabel: null,
   });
@@ -484,14 +568,77 @@ function parseClaudeReview(screen: string): ParsedPrompt | null {
   });
 }
 
+/**
+ * The Submit tab of a Claude Code 2.1.340 question form: below the `Ask` tab
+ * bar, one line per answer (`Lang:    Python`), then "1. Submit answers" and
+ * "2. Cancel" above the usual key hint. There is no "Review your answers"
+ * header any more. Cancel declines every question of the form.
+ */
+function parseClaudeAskReview(screen: string): ParsedPrompt | null {
+  const lines = screen.replace(ANSI_RE, '').split(/\r?\n/);
+  const hintIndex = claudeAskHintIndex(lines);
+  if (hintIndex < 0) return null;
+  let barIndex = -1;
+  for (let index = hintIndex - 1; index >= Math.max(0, hintIndex - 40); index -= 1) {
+    if (isDivider(lines[index])) break;
+    if (claudeAskHeaderCount(lines[index]) !== null) {
+      barIndex = index;
+      break;
+    }
+  }
+  // Only a form of several questions (`Ask  Lang ✔   Checks ✔   Submit`) has this tab.
+  if (barIndex < 0 || !/^Ask\s{2,}/.test(cleanLine(lines[barIndex]))) return null;
+  const rows = parseNumberedRows(lines, barIndex + 1, hintIndex);
+  if (
+    rows.length !== 2
+    || !sequentialRows(rows)
+    || rows[0].label !== 'Submit answers'
+    || rows[1].label !== 'Cancel'
+    || rows.filter((row) => row.selected).length !== 1
+  ) {
+    return null;
+  }
+  const body = lines
+    .slice(barIndex + 1, rows[0].lineIndex)
+    .map(cleanLine)
+    .filter((line) => line && !isDivider(line))
+    .map((line) => line.replace(/^([^:]{1,40}):\s{2,}/, '$1: '))
+    .join('\n')
+    .slice(0, 12_000);
+  return finishPrompt({
+    kind: 'review',
+    title: 'Review your answers',
+    question: 'Review your answers',
+    body: body || null,
+    options: rows.map((row) => ({ label: row.label })),
+    multiSelect: false,
+    customOptionNumber: null,
+  }, 'claude', {
+    responder: 'claude-review',
+    menuLabels: rows.map((row) => row.label),
+    selectedIndex: rows.findIndex((row) => row.selected),
+    checkedOptionIndices: [],
+    customMenuIndex: null,
+    rejectWithEscapeIndex: null,
+  });
+}
+
 function parseClaudePermissionDialog(lines: string[]): ParsedPrompt | null {
   const questionIndex = findLastIndex(lines, (line) => /^Do you want to .+\?$/i.test(cleanLine(line)));
   if (questionIndex < 0) return null;
   const rows = parseNumberedRows(lines, questionIndex + 1, lines.length);
   if (!sequentialRows(rows) || rows.length < 2 || rows.filter((row) => row.selected).length !== 1) return null;
   if (!/^Yes\b/i.test(rows[0].label)) return null;
+  // The dialog starts below a full-width rule; the transcript above it is not its body.
+  let bodyStart = Math.max(0, questionIndex - 24);
+  for (let index = questionIndex - 1; index >= bodyStart; index -= 1) {
+    if (/^─{8,}$/.test(lines[index].trim())) {
+      bodyStart = index + 1;
+      break;
+    }
+  }
   const body = lines
-    .slice(Math.max(0, questionIndex - 24), questionIndex)
+    .slice(bodyStart, questionIndex)
     .map(cleanLine)
     .filter((line) => line && !isDivider(line))
     .join('\n')
@@ -590,16 +737,18 @@ function promptTailIsActive(prompt: ParsedPrompt, screen: string): boolean {
     .filter((line) => line && !isDivider(line))
     .slice(-2);
   const last = tail.at(-1) ?? '';
-  if (prompt.responder === 'claude-question') {
-    // The hint ends the screen, on one line or wrapped onto two.
-    const previous = tail.length === 2 ? tail[0] : '';
-    return CLAUDE_ASK_HINT_RE.test(last)
-      || (!CLAUDE_ASK_HINT_RE.test(previous) && CLAUDE_ASK_HINT_RE.test(`${previous} ${last}`));
-  }
-  // The review menu has no key hint: its Cancel row must end the screen.
-  if (prompt.responder === 'claude-review') return /^(?:[❯›>]\s*)?2\.\s+Cancel$/.test(last);
+  // The question hint ends the screen, on one line or wrapped onto two.
+  const previous = tail.length === 2 ? tail[0] : '';
+  const askHintEnds = CLAUDE_ASK_HINT_RE.test(last)
+    || (!CLAUDE_ASK_HINT_RE.test(previous) && CLAUDE_ASK_HINT_RE.test(`${previous} ${last}`));
+  if (prompt.responder === 'claude-question') return askHintEnds;
+  // The 2.1.337 review has no key hint, so its Cancel row ends the screen;
+  // the 2.1.340 review keeps the question hint below it.
+  if (prompt.responder === 'claude-review') return askHintEnds || /^(?:[❯›>]\s*)?2\.\s+Cancel$/.test(last);
   if (prompt.responder === 'claude-approval') {
-    return /esc to cancel.*(?:tab|ctrl\+e)|ctrl\+e to explain/i.test(last);
+    // 2.1.337: "Esc to cancel · Tab to amend · ctrl+e to explain";
+    // 2.1.340: "Tab to amend · ctrl+x r to report unwanted prompt · Esc to cancel".
+    return /esc to cancel.*(?:tab|ctrl\+e)|ctrl\+e to explain|\btab to amend\b.*\besc to cancel/i.test(last);
   }
   return /ctrl\+g to edit|shift\+tab to approve with this feedback/i.test(last);
 }
@@ -615,6 +764,7 @@ export function parseTmuxInteractivePrompt(
         parseClaudeQuestion(screen),
         parseClaudePreviewQuestion(screen),
         parseClaudeReview(screen),
+        parseClaudeAskReview(screen),
         parseClaudeApproval(screen),
       ]
     : [];
@@ -784,20 +934,23 @@ async function answerMultiSelect(
     desired.has(index) !== checked.has(index) ? [index] : []);
   let cursor = prompt.selectedIndex;
   const keys: TmuxSelectionKey[] = [];
+  // Claude Code 2.1.340 names Space as the toggle key; 2.1.337 toggled with Enter.
+  const toggle: TmuxSelectionKey = prompt.askHeader ? 'Space' : 'Enter';
   for (const optionIndex of toggleIndices) {
     keys.push(...navigationKeys(optionIndex - cursor));
-    keys.push('Enter');
+    keys.push(toggle);
     cursor = optionIndex;
   }
   if (
     prompt.responder === 'claude-question'
-    && ((prompt.questionCount ?? 1) > 1 || prompt.advanceLabel === 'Next')
+    && ((prompt.questionCount ?? 1) > 1 || prompt.advanceLabel === 'Next' || prompt.askHeader)
   ) {
     // A form of several questions (verified against Claude Code 2.1.337):
     // Right would open the next question, not the Submit tab, and the Enter
     // after it would answer that question. The "Next" row moves on to the
     // next question or to the review; the phone answers that screen itself.
-    // A "Next" row alone also means more questions follow.
+    // A "Next" row alone also means more questions follow. On 2.1.340 a
+    // single question has no Submit tab either: its "Submit" row submits it.
     if (prompt.advanceMenuIndex === null || prompt.advanceMenuIndex === undefined) {
       throw new AppError('This question form cannot be advanced from DodoMux; use the terminal.', {
         code: 'TMUX_INTERACTIVE_CHOICE_UNSUPPORTED',
