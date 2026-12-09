@@ -90,6 +90,7 @@ export const ViewportDiagnostics: React.FC = () => {
   const lines = [
     `inner ${reading.width}×${reading.height}  vv ${round(reading.visualHeight)} +${round(view.offsetTop)} ×${reading.scale.toFixed(2)}  scrollY ${round(view.scrollY)}`,
     `stable ${stable.height}  keyboard ${yesNo(view.keyboard)}  editing ${yesNo(reading.editing)}  standalone ${yesNo(view.standalone)}`,
+    `scroll resets ${view.resets}  blocked drags ${view.blocked}`,
     `100dvh ${units.dvh ?? '?'}  100svh ${units.svh ?? '?'}  100lvh ${units.lvh ?? '?'}  safe-bottom ${units.safe ?? '?'}`,
     ...bounds.split('\n').filter(Boolean),
   ];

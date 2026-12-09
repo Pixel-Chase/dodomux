@@ -51,25 +51,50 @@ export function nextKeyboardState(previous: KeyboardState | null, reading: Viewp
   return { reference, open: closing || isKeyboardOpen(reference, reading) };
 }
 
-/** Coordinates of a fixed frame, relative to the layout viewport. A null height uses CSS dvh. */
-export function viewportFrame(
+/**
+ * Height of the fixed app frame, or null to use CSS `100dvh`. The frame always
+ * starts at the top of the layout viewport: it never follows
+ * `visualViewport.offsetTop`. On iOS that offset moves with every drag and
+ * keyboard animation, and a frame that chases it moves the header and the
+ * composer along with the gesture until both leave the screen. Instead the
+ * document is kept scrolled to the top (see `useAppViewport`), so the visible
+ * area starts at the frame's top and only its height has to follow.
+ */
+export function viewportFrameHeight(
   reading: ViewportReading,
   keyboard: boolean,
-  offsetTop: number,
   restingHeight: number,
   canReachBottom: (height: number) => boolean,
-): { height: number | null; top: number } {
-  if (Math.abs(reading.scale - 1) < 0.01) {
-    // Focus can arrive after both viewports have already shrunk. The visible
-    // rectangle still bounds the input even if keyboard detection has no baseline.
-    if (reading.editing || keyboard) {
-      return { height: Math.round(reading.visualHeight), top: Math.max(0, Math.round(offsetTop)) };
-    }
-    if (restingHeight > reading.height && canReachBottom(restingHeight)) {
-      return { height: restingHeight, top: 0 };
-    }
-  }
-  return { height: null, top: 0 };
+): number | null {
+  if (Math.abs(reading.scale - 1) >= 0.01) return null;
+  // Focus can arrive after both viewports have already shrunk. The visible
+  // rectangle still bounds the input even if keyboard detection has no baseline.
+  if (reading.editing || keyboard) return Math.round(reading.visualHeight);
+  if (restingHeight > reading.height && canReachBottom(restingHeight)) return restingHeight;
+  return null;
+}
+
+/** One axis of a box that may scroll: its overflow style and scroll metrics. */
+export type ScrollAxis = {
+  /** Computed `overflow-x` or `overflow-y`. */
+  overflow: string;
+  /** `scrollTop` or `scrollLeft`. */
+  position: number;
+  /** `scrollHeight` or `scrollWidth`. */
+  size: number;
+  /** `clientHeight` or `clientWidth`. */
+  client: number;
+};
+
+/**
+ * Whether a drag of `delta` CSS pixels (finger travel; positive is down or
+ * right) can still scroll this box. A box at its edge passes the drag on to
+ * the page, which on iOS pans the whole app while the keyboard is up.
+ */
+export function canScrollToward(axis: ScrollAxis, delta: number): boolean {
+  if (delta === 0 || !/^(auto|scroll|overlay)$/.test(axis.overflow)) return false;
+  if (axis.size - axis.client <= 1) return false;
+  return delta > 0 ? axis.position > 0.5 : axis.position + axis.client < axis.size - 0.5;
 }
 
 const TEXT_INPUT_TYPES = new Set(['', 'text', 'search', 'url', 'tel', 'email', 'password', 'number']);
