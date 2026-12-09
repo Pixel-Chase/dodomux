@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -30,6 +30,19 @@ test('Codex task routes serve models, built-in commands (/clear, /compact, /revi
   const uploadRoot = join(directory, 'uploads');
   const workspaceImg = join(directory, 'diagram.gif');
   await writeFile(workspaceImg, GIF_BYTES);
+
+  const rollout = join(directory, 'rollout-test-' + threadA + '.jsonl');
+  const outputRow = (type: string, fields: Record<string, unknown>) => JSON.stringify({
+    type: 'response_item',
+    payload: { type, call_id: 'batch', internal_chat_message_metadata_passthrough: { turn_id: 'turn-1' }, ...fields },
+  });
+  await writeFile(rollout, [
+    JSON.stringify({ type: 'session_meta', payload: { id: threadA } }),
+    outputRow('custom_tool_call', { name: 'exec' }),
+    JSON.stringify({ type: 'event_msg', payload: {
+      type: 'item_completed', thread_id: threadA, turn_id: 'turn-1', item: { type: 'ImageView', id: 'view-1' },
+    } }),
+  ].join('\n') + '\n');
 
   let threadStatus: 'idle' | 'active' = 'idle';
   let vanishOnRecheck = false;
@@ -87,6 +100,7 @@ test('Codex task routes serve models, built-in commands (/clear, /compact, /revi
               name: tid === threadA ? 'Feature thread' : null,
               preview: '',
               cwd: directory,
+              path: tid === threadA ? rollout : null,
               model: 'gpt-5.4',
               reasoningEffort: tid === threadA ? 'medium' : null,
               historyMode: 'paginated',
@@ -137,6 +151,7 @@ test('Codex task routes serve models, built-in commands (/clear, /compact, /revi
           }
           reply({
             data: [
+              { turnId: 'turn-1', item: { id: 'old-view', type: 'imageView', path: join(directory, '..', 'outside.gif') } },
               {
                 turnId: 'turn-1',
                 item: {
@@ -306,6 +321,40 @@ test('Codex task routes serve models, built-in commands (/clear, /compact, /revi
   assert.equal(imgRes.headers.get('content-security-policy'), "default-src 'none'");
   assert.equal(imgRes.headers.get('x-content-type-options'), 'nosniff');
   assert.deepEqual(Buffer.from(await imgRes.arrayBuffer()), GIF_BYTES);
+
+  assert.equal(detail.messages.find(m => m.id === 'turn-1/old-view')?.imageOutsideWorkspace, true);
+  const recordingUrl = (id: string, index = 0) =>
+    base + '/' + threadA + '/item-image?' + new URLSearchParams({ kind: 'recorded', item: id, index: String(index) });
+  // A partial append cannot produce a preview. A completed batch owns its ordered output.
+  const output = [
+    { type: 'input_image', image_url: 'data:image/jpeg;base64,/9j/AAAA' },
+    { type: 'input_image', image_url: 'data:image/gif;base64,' + GIF_BYTES.toString('base64') },
+  ];
+  await appendFile(rollout, outputRow('custom_tool_call_output', { output }));
+  assert.equal((await fetch(recordingUrl('turn-1/batch'))).status, 404);
+  await appendFile(rollout, '\n');
+  const replay: TaskDetail = await (await fetch(base + '/' + threadA)).json();
+  const batch = replay.messages.find(m => m.id === 'turn-1/batch');
+  assert.equal(batch?.toolName, 'exec');
+  assert.deepEqual(batch?.toolImages?.map(image => [image.index, image.mediaType, image.recorded]),
+    [[0, 'image/jpeg', true], [1, 'image/gif', true]]);
+  assert.ok(!JSON.stringify(replay).includes('base64'));
+  await writeFile(workspaceImg, 'replaced');
+  assert.deepEqual(Buffer.from(await (await fetch(recordingUrl('turn-1/batch', 1))).arrayBuffer()), GIF_BYTES);
+  assert.equal((await fetch(recordingUrl('turn-1/batch', 2))).status, 404);
+  assert.equal((await fetch(recordingUrl('turn-2/batch'))).status, 404);
+  assert.equal((await fetch(recordingUrl('turn-1/view-1'))).status, 404);
+  await appendFile(rollout, [
+    outputRow('function_call', { call_id: 'view-1', name: 'view_image' }),
+    outputRow('function_call_output', { call_id: 'view-1', output: [output[1]] }),
+  ].join('\n') + '\n');
+  await rm(workspaceImg);
+  const direct: TaskDetail = await (await fetch(base + '/' + threadA)).json();
+  assert.equal(direct.messages.find(m => m.id === 'turn-1/view-1')?.toolImages?.[0]?.recorded, true);
+  assert.deepEqual(Buffer.from(await (await fetch(recordingUrl('turn-1/view-1'))).arrayBuffer()), GIF_BYTES);
+  await writeFile(rollout, JSON.stringify({ type: 'session_meta', payload: { id: threadNew } }) + '\n'
+    + outputRow('custom_tool_call_output', { output }) + '\n');
+  assert.equal((await fetch(recordingUrl('turn-1/batch', 1))).status, 404);
 
   // 3. Models endpoint filters hidden models and requires a live attachment token.
   assert.equal((await fetch(`${base}/${threadA}/models?attachment=stale`)).status, 409);

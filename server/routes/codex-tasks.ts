@@ -49,7 +49,7 @@ export function createCodexTaskRouter(tasks: CodexTasks) {
   router.get('/:id/item-image', async (req, res) => {
     const { kind, item, index } = req.query;
     if (
-      (kind !== 'user' && kind !== 'tool')
+      (kind !== 'user' && kind !== 'tool' && kind !== 'recorded')
       || typeof item !== 'string'
       || !item
       || item.length > 400

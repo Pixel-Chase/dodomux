@@ -95,18 +95,21 @@ export const ToolImages: React.FC<{
 
   return (
     <div className={`px-4 pb-3 ${single ? '' : 'grid grid-cols-2 gap-2'}`}>
-      {images.map((image, position) => (
-        <Thumbnail
-          key={image.index}
-          src={toolImageUrl(sessionId, toolId, image.index, provider)}
-          alt={t('turn.toolImage', { index: position + 1 })}
-          single={single}
-          onOpen={() => setOpen(image.index)}
-        />
-      ))}
+      {images.map((image, position) => {
+        const src = toolImageUrl(sessionId, toolId, image.index, provider, image.recorded);
+        return (
+          <Thumbnail
+            key={src}
+            src={src}
+            alt={t('turn.toolImage', { index: position + 1 })}
+            single={single}
+            onOpen={() => setOpen(image.index)}
+          />
+        );
+      })}
       {opened && (
         <Lightbox
-          src={toolImageUrl(sessionId, toolId, opened.index, provider)}
+          src={toolImageUrl(sessionId, toolId, opened.index, provider, opened.recorded)}
           alt={t('turn.toolImage', { index: images.indexOf(opened) + 1 })}
           onClose={() => setOpen(null)}
         />

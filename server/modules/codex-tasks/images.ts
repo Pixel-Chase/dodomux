@@ -102,6 +102,17 @@ export function extractCodexUserImageRefs(item: Fields): Array<{ index: number; 
   return refs;
 }
 
+function toolOutputImageParts(item: Fields): Fields[] {
+  if (item.type === 'functionCallOutput') {
+    return asArray(item.output).map(asFields).filter(part => part.type === 'input_image');
+  }
+  return asArray(asFields(item.result).content).map(asFields).filter(part => part.type === 'image');
+}
+
+function outputImage(part: Fields) {
+  return part.type === 'input_image' ? toolImageFromDataUrl(part.image_url) : codexInlineImageFromPart(part);
+}
+
 export function extractCodexToolImageRefs(item: Fields): Array<{ index: number; mediaType: string; bytes: number }> {
   if (item.type === 'imageView') {
     const viewPath = asString(item.path).trim();
@@ -121,20 +132,15 @@ export function extractCodexToolImageRefs(item: Fields): Array<{ index: number; 
     }
     return [];
   }
-  if (item.type === 'mcpToolCall') {
-    const result = asFields(item.result);
-    const parts = asArray(result.content).map(asFields);
+  if (item.type === 'mcpToolCall' || item.type === 'functionCallOutput') {
+    const parts = toolOutputImageParts(item);
     const refs: Array<{ index: number; mediaType: string; bytes: number }> = [];
-    let imageIdx = 0;
-    for (const part of parts) {
-      if (part.type !== 'image') continue;
-      const currentIndex = imageIdx;
-      imageIdx += 1;
-      const inline = codexInlineImageFromPart(part);
+    for (const [index, part] of parts.entries()) {
+      const inline = outputImage(part);
       if (inline) {
         const bytes = toolImageByteLength(inline);
         if (bytes > 0 && bytes <= TOOL_IMAGE_MAX_BYTES) {
-          refs.push({ index: currentIndex, mediaType: inline.mediaType, bytes });
+          refs.push({ index, mediaType: inline.mediaType, bytes });
         }
       }
     }
@@ -155,18 +161,9 @@ function isStrictlyInsideRoot(targetReal: string, rootReal: string): boolean {
   return targetReal !== rootReal && targetReal.startsWith(`${rootReal}${path.sep}`);
 }
 
-/**
- * Reads a local raster image file only when its canonical realpath resides
- * strictly inside DodoMux's controlled `uploadRoot` or the task's verified
- * `cwd` (never filesystem root `/`). Enforces size ceiling and magic-header
- * sniffing so non-images, SVGs, or symlinks escaping the workspace fail closed.
- */
-async function readContainedRasterFile(
-  rawPath: string,
-  options: { cwd: string; uploadRoot: string },
-): Promise<{ mediaType: string; bytes: Buffer } | null> {
+export async function containedImagePath(rawPath: string, options: { cwd: string; uploadRoot: string }) {
   const trimmed = rawPath.trim();
-  if (!trimmed) return null;
+  if (!trimmed) return { path: null, outside: false };
 
   const cwdTrimmed = options.cwd.trim();
   const hasSafeCwd = Boolean(
@@ -177,19 +174,23 @@ async function readContainedRasterFile(
     : hasSafeCwd
       ? path.resolve(cwdTrimmed, trimmed)
       : null;
-  if (!candidatePath) return null;
+  if (!candidatePath) return { path: null, outside: false };
 
   const [targetReal, uploadRootReal, cwdReal] = await Promise.all([
     safeRealpath(candidatePath),
     options.uploadRoot ? safeRealpath(options.uploadRoot) : Promise.resolve(null),
     hasSafeCwd ? safeRealpath(cwdTrimmed) : Promise.resolve(null),
   ]);
-  if (!targetReal) return null;
-
+  const candidate = targetReal ?? path.resolve(candidatePath);
   const allowed =
-    (uploadRootReal !== null && isStrictlyInsideRoot(targetReal, uploadRootReal))
-    || (cwdReal !== null && isStrictlyInsideRoot(targetReal, cwdReal));
-  if (!allowed) return null;
+    (uploadRootReal !== null && isStrictlyInsideRoot(candidate, uploadRootReal))
+    || (cwdReal !== null && isStrictlyInsideRoot(candidate, cwdReal));
+  return { path: allowed ? targetReal : null, outside: !allowed };
+}
+
+async function readContainedRasterFile(rawPath: string, options: { cwd: string; uploadRoot: string }) {
+  const { path: targetReal } = await containedImagePath(rawPath, options);
+  if (!targetReal) return null;
 
   let handle: fs.FileHandle | null = null;
   try {
@@ -250,14 +251,10 @@ export async function decodeCodexItemImage(
     return savedPath ? readContainedRasterFile(savedPath, options) : null;
   }
 
-  if (item.type === 'mcpToolCall') {
-    const result = asFields(item.result);
-    const imageParts = asArray(result.content)
-      .map(asFields)
-      .filter((part) => part.type === 'image');
-    const target = imageParts[index];
+  if (item.type === 'mcpToolCall' || item.type === 'functionCallOutput') {
+    const target = toolOutputImageParts(item)[index];
     if (!target) return null;
-    const inline = codexInlineImageFromPart(target);
+    const inline = outputImage(target);
     return inline ? decodeToolImage(inline) : null;
   }
 

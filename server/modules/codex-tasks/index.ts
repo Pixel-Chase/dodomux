@@ -30,8 +30,9 @@ import {
   stale,
   type Packet,
 } from './connection.js';
-import { decodeCodexItemImage } from './images.js';
+import { containedImagePath, decodeCodexItemImage } from './images.js';
 import { taskMessage, taskPrompt, taskResponse, taskSummary } from './presentation.js';
+import { RecordedToolImages } from './recorded-images.js';
 import { listSkillEntries, resolveSkills, skillText } from './skills.js';
 
 type MessageInput = {
@@ -76,9 +77,11 @@ async function loadedThreadIds(connection: CodexConnection) {
   return ids;
 }
 
-async function readTask(connection: CodexConnection, id: string) {
+async function readTask(connection: CodexConnection, id: string, onPath?: (path: unknown) => void) {
   const { thread } = await connection.call<{ thread: Fields }>('thread/read', { threadId: id });
-  return thread.id === id ? taskSummary(thread) : null;
+  if (thread.id !== id) return null;
+  onPath?.(thread.path);
+  return taskSummary(thread);
 }
 
 const catalogScope = {
@@ -90,13 +93,14 @@ const catalogScope = {
 
 type ThreadPage = { data: Fields[]; nextCursor: string | null };
 
-async function storedThread(connection: CodexConnection, id: string) {
+async function storedThread(connection: CodexConnection, id: string, onPath?: (path: unknown) => void) {
   const { data } = await connection.call<ThreadPage>('thread/list', {
     ...catalogScope, includedThreadIds: [id], limit: 1, useStateDbOnly: true,
   });
   const row = data.find(thread => thread.id === id);
   const task = row && taskSummary(row);
   if (!task) throw stale();
+  onPath?.(row.path);
   return { task, legacy: row.historyMode === 'legacy' };
 }
 
@@ -259,11 +263,21 @@ class Attachment {
     }
   }
 
+  private recordingPath?: string;
+  private recording?: RecordedToolImages;
+
   private async currentTask() {
+    const onPath = (value: unknown) => {
+      const path = typeof value === 'string' ? value : undefined;
+      if (path !== this.recordingPath) {
+        this.recordingPath = path;
+        this.recording = path ? new RecordedToolImages(this.id, path) : undefined;
+      }
+    };
     const stored = this.stored;
     const task = stored
-      ? (await storedThread(this.connection, this.id)).task
-      : await readTask(this.connection, this.id);
+      ? (await storedThread(this.connection, this.id, onPath)).task
+      : await readTask(this.connection, this.id, onPath);
     if (stored !== this.stored) throw stale();
     if (!task || !!task.unloaded !== stored) {
       this.connection.close();
@@ -595,9 +609,9 @@ class Attachment {
     }
   }
 
-  async page(cursor: string | null): Promise<TaskPage> {
+  private async page(cursor: string | null, cwd: string): Promise<TaskPage> {
     const page = await this.history(cursor);
-    const messages: TaskMessage[] = [];
+    let messages: TaskMessage[] = [];
     for (const entry of page.entries) {
       const message = taskMessage(entry.turnId, { startedAtMs: entry.startedAtMs, ...entry.item });
       if (message) messages.push(message);
@@ -624,14 +638,26 @@ class Attachment {
           } else this.live.set(id, saved);
         } else tail.set(id, message);
       }
-      return { messages: Array.from(tail.values()), nextCursor: page.nextCursor };
+      messages = Array.from(tail.values());
+    }
+    if (messages.some(m => m.toolName === 'view_image')) {
+      const recording = this.recording;
+      if (recording) {
+        await recording.refresh();
+        messages = recording.onPage(messages);
+      }
+      messages = await Promise.all(messages.map(async message => {
+        if (message.toolName !== 'view_image' || message.toolImages?.[0]?.bytes !== 0 || !message.toolSummary) return message;
+        const location = await containedImagePath(message.toolSummary, { cwd, uploadRoot: this.uploadRoot });
+        return location.outside ? { ...message, imageOutsideWorkspace: true } : message;
+      }));
     }
     return { messages, nextCursor: page.nextCursor };
   }
 
   async older(cursor: string) {
-    if (this.stored) await this.currentTask();
-    return this.page(cursor);
+    const task = await this.currentTask();
+    return this.page(cursor, task.cwd);
   }
 
   private async readRawItem(itemRef: string): Promise<Fields | null> {
@@ -668,11 +694,19 @@ class Attachment {
     return null;
   }
 
-  async itemImage(kind: 'user' | 'tool', itemRef: string, index: number) {
+  async itemImage(kind: 'user' | 'tool' | 'recorded', itemRef: string, index: number) {
     const task = await this.currentTask();
+    const recording = this.recording;
+    if (kind === 'recorded' && recording) {
+      await recording.refresh();
+      const anchor = recording.anchorFor(itemRef);
+      if (anchor && (await this.readRawItem(anchor))?.type === 'imageView') {
+        return recording.image(itemRef, index);
+      }
+    }
     const item = await this.readRawItem(itemRef);
-    if (!item) return null;
-    return decodeCodexItemImage(item, kind, index, { cwd: task.cwd, uploadRoot: this.uploadRoot });
+    if (!item || (kind === 'recorded' && item.type !== 'functionCallOutput')) return null;
+    return decodeCodexItemImage(item, kind === 'recorded' ? 'tool' : kind, index, { cwd: task.cwd, uploadRoot: this.uploadRoot });
   }
 
   async detail(): Promise<TaskDetail> {
@@ -686,10 +720,10 @@ class Attachment {
       if (this.unsubscribed && !this.unmaterialized) {
         await this.subscribeAfterFirstTurn();
       }
-      page = await this.page(null);
+      page = await this.page(null, task.cwd);
     } else {
       [page, latest] = await Promise.all([
-        this.page(null),
+        this.page(null, task.cwd),
         this.latestTurn(),
       ]);
     }
@@ -842,7 +876,7 @@ export class CodexTasks {
     return (await this.open(id)).detail();
   }
 
-  async itemImage(id: string, kind: 'user' | 'tool', itemRef: string, index: number) {
+  async itemImage(id: string, kind: 'user' | 'tool' | 'recorded', itemRef: string, index: number) {
     return (await this.open(id)).itemImage(kind, itemRef, index);
   }
   private selected(id: string, token: unknown) {

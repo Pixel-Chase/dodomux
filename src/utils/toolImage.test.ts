@@ -25,4 +25,8 @@ test('Codex task image URLs pass turn/item compound ids in query parameters with
     toolImageUrl(threadId, 'turn-1/call-9', 1, 'codex'),
     `/api/dodo/codex-tasks/${threadId}/item-image?kind=tool&item=turn-1%2Fcall-9&index=1`,
   );
+  assert.equal(
+    toolImageUrl(threadId, 'turn-1/call-9', 1, 'codex', true),
+    `/api/dodo/codex-tasks/${threadId}/item-image?kind=recorded&item=turn-1%2Fcall-9&index=1`,
+  );
 });

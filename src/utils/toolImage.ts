@@ -10,9 +10,10 @@ export function toolImageUrl(
   toolId: string,
   index: number,
   provider: ProviderKind = 'claude',
+  recorded = false,
 ): string {
   if (provider === 'codex') {
-    const query = new URLSearchParams({ kind: 'tool', item: toolId, index: String(index) });
+    const query = new URLSearchParams({ kind: recorded ? 'recorded' : 'tool', item: toolId, index: String(index) });
     return `/api/dodo/codex-tasks/${encodeURIComponent(sessionId)}/item-image?${query.toString()}`;
   }
   return `/api/dodo/sessions/${encodeURIComponent(sessionId)}/tool-images/${encodeURIComponent(toolId)}/${index}`;

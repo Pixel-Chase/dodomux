@@ -83,6 +83,15 @@ export function taskMessage(turnId: string, item: Fields): TaskMessage | null {
     case 'plan':
       text = string(item.text);
       break;
+    case 'functionCallOutput': {
+      const images = extractCodexToolImageRefs(item);
+      if (!images.length) return null;
+      return {
+        ...base, role: 'tool', kind: 'tool', toolName: string(item.name),
+        toolId: base.id, toolResult: { content: '', isError: false, truncated: false },
+        toolImages: images.map(image => ({ ...image, recorded: true })), imageCount: images.length,
+      };
+    }
     case 'imageView': {
       const viewPath = string(item.path);
       base.role = 'tool';

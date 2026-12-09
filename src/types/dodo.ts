@@ -56,8 +56,9 @@ export type TranscriptTurn = {
   toolResult?: TranscriptToolResult | null;
   /** The tool call id; with `toolImages`, it locates the images to load (see utils/toolImage). */
   toolId?: string;
+  imageOutsideWorkspace?: boolean;
   /** Images the tool returned (a Read of an image file, view_image, a screenshot). */
-  toolImages?: Array<{ index: number; mediaType: string; bytes: number }>;
+  toolImages?: Array<{ index: number; mediaType: string; bytes: number; recorded?: boolean }>;
   /** AskUserQuestion only: its questions with every option's description and preview. */
   askQuestions?: TranscriptAskQuestion[];
   /** `notice` only: how the background task ended (`completed`, `failed`, `killed`, …). */
