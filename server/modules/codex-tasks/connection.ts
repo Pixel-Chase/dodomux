@@ -152,6 +152,15 @@ export class CodexConnection {
         },
         fail: (err) => {
           clean();
+          // A standalone CLI can own a thread that the shared daemon lists as notLoaded.
+          const rpc = rpcErrors.get(err);
+          if (method === 'thread/resume' && rpc?.code === -32600 &&
+              rpc.message === 'thread ' + params.threadId + ' already has an active writer') {
+            reject(new AppError('Another Codex client owns this thread.', {
+              statusCode: 409, code: 'CODEX_ACTIVE_WRITER',
+            }));
+            return;
+          }
           reject(err);
         },
       });
