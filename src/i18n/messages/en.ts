@@ -560,6 +560,7 @@ export const en = {
   'apiErr.claudeSettingsUnreadable': 'Claude Code settings could not be read, so DodoMux left them unchanged.',
   'apiErr.codexOffline': 'Codex shared server is unavailable.',
   'apiErr.codexStale': 'That Codex task changed. Refresh and try again.',
+  'apiErr.codexActiveWriter': 'Another Codex client has exclusive access. Continue there, or exit that session once the task finishes and try again. To share with your phone next time, start Codex with --remote unix://.',
   'apiErr.codexUnsupported': 'This Codex server version does not support that action.',
   'apiErr.codexFailed': 'The Codex request failed.',
   'apiErr.taskNotFound': 'That Codex task could not be found.',

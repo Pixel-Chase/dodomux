@@ -51,6 +51,29 @@ export function nextKeyboardState(previous: KeyboardState | null, reading: Viewp
   return { reference, open: closing || isKeyboardOpen(reference, reading) };
 }
 
+/** One touch opening the iOS standalone composer. A real resize consumes the
+ * touch, so dismissing a keyboard without blurring cannot bring it back. */
+export type ComposerTouch = { width: number; settled: boolean };
+
+export function composerKeyboardFallback(
+  touch: ComposerTouch | null,
+  reading: ViewportReading,
+  screen: StableSize,
+  measured: StableSize | null,
+): number | null {
+  if (!touch?.settled || !reading.editing || Math.abs(reading.scale - 1) >= 0.01) return null;
+  const { width, height, visualHeight } = reading;
+  if (touch.width !== width || screen.width !== width || width > 500 || screen.height <= width) return null;
+  // In the stuck state both viewports report the same short resting window
+  // (e.g. 812 on an 874px screen). Respect even a small visible accessory bar.
+  const gap = screen.height - height;
+  if (gap < KEYBOARD_MIN_PX || gap > 100 || Math.abs(visualHeight - height) > 1) return null;
+  // Reserve roughly a portrait keyboard plus its toolbar. A previously seen
+  // taller keyboard at this width can require still more space.
+  const estimate = screen.height - width;
+  return measured?.width === width ? Math.min(estimate, measured.height) : estimate;
+}
+
 /**
  * Height of the fixed app frame, or null to use CSS `100dvh`. The frame always
  * starts at the top of the layout viewport: it never follows

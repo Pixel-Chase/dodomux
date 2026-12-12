@@ -30,7 +30,10 @@ nothing here discovers, binds or controls a pane. Pane sessions stay in
 - A prompt is answered by the daemon's own request id, once. `serverRequest/resolved`
   does not say which client decided, so the phone reports that the request was
   handled, never which decision won.
-- A request this module cannot render is `unsupported` and is left for the
+- `item/tool/call` invokes a dynamic tool in its owning client (e.g. Codex
+  0.177.3's `update_running_summary`). It is never answered by the phone,
+  added to pending prompts, or used to block an interrupt.
+- A human request this module cannot render is `unsupported` and is left for the
   client that can; it is never answered with a guess.
 - Thread paths, the socket path and message bodies do not go to logs.
 

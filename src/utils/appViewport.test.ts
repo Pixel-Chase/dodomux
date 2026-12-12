@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import {
   canScrollToward,
+  composerKeyboardFallback,
   isKeyboardOpen,
   isTextEntry,
   nextKeyboardState,
@@ -62,6 +63,31 @@ test('a pinch zoom is not a keyboard', () => {
 
 const full = { width: 402, height: 874 };
 const short = reading({ width: 402, height: 812, visualHeight: 812 });
+
+test('a settled composer tap recovers the stuck standalone window, even on a cold launch', () => {
+  const focused = { ...short, editing: true };
+  const tap = { width: 402, settled: true };
+  assert.equal(composerKeyboardFallback(null, focused, full, null), null);
+  assert.equal(composerKeyboardFallback({ ...tap, settled: false }, focused, full, null), null);
+  const recovered = composerKeyboardFallback(tap, focused, full, null);
+  // The top of the keyboard toolbar in the 402 × 874 capture is at 487.
+  assert.ok(recovered !== null && recovered >= 440 && recovered < 487);
+  assert.equal(composerKeyboardFallback(tap, focused, full, { width: 402, height: 438 }), 438);
+  assert.equal(composerKeyboardFallback(tap, focused, full, { width: 390, height: 410 }), recovered);
+});
+
+test('real keyboard, accessory, blur, zoom, full window and rotation bypass the composer fallback', () => {
+  const tap = { width: 402, settled: true };
+  const focused = { ...short, editing: true };
+  for (const sample of [
+    { ...focused, visualHeight: 477 }, { ...focused, height: 477, visualHeight: 477 },
+    { ...focused, visualHeight: 798 }, short, { ...focused, scale: 1.5 },
+    { ...focused, height: 874, visualHeight: 874 }, { ...focused, width: 390 },
+  ]) assert.equal(composerKeyboardFallback(tap, sample, full, null), null);
+  assert.equal(composerKeyboardFallback(tap, focused, { width: 1024, height: 1366 }, null), null);
+  const tablet = { ...focused, width: 768, height: 962, visualHeight: 962 };
+  assert.equal(composerKeyboardFallback({ width: 768, settled: true }, tablet, { width: 768, height: 1024 }, null), null);
+});
 
 test('an installed window uses only confirmed reachable space after dismissal', () => {
   assert.equal(viewportFrameHeight(short, false, full.height, () => true), 874);

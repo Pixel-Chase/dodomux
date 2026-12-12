@@ -31,6 +31,7 @@ const API_ERROR_CODE_KEYS: Record<string, MessageKey> = {
   CLAUDE_SETTINGS_UNREADABLE: 'apiErr.claudeSettingsUnreadable',
   CODEX_OFFLINE: 'apiErr.codexOffline',
   CODEX_STALE: 'apiErr.codexStale',
+  CODEX_ACTIVE_WRITER: 'apiErr.codexActiveWriter',
   CODEX_UNSUPPORTED: 'apiErr.codexUnsupported',
   CODEX_FAILED: 'apiErr.codexFailed',
   TASK_NOT_FOUND: 'apiErr.taskNotFound',
