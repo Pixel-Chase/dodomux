@@ -4,6 +4,7 @@ import { CodexTasks } from '@/modules/codex-tasks/index.js';
 
 import {
   isCodexThreadId,
+  MAX_TASK_MESSAGE_CHARS,
   type TaskCommandRequest,
   type TaskInterruptRequest,
   type TaskSendRequest,
@@ -49,12 +50,14 @@ export function createCodexTaskRouter(tasks: CodexTasks) {
   router.get('/:id/item-image', async (req, res) => {
     const { kind, item, index } = req.query;
     if (
-      (kind !== 'user' && kind !== 'tool' && kind !== 'recorded')
+      (kind !== 'user' && kind !== 'tool' && kind !== 'recorded' && kind !== 'markdown')
       || typeof item !== 'string'
       || !item
       || item.length > 400
       || typeof index !== 'string'
-      || !/^\d{1,3}$/.test(index)
+      || (kind === 'markdown'
+        ? !/^\d{1,5}$/.test(index) || Number(index) >= MAX_TASK_MESSAGE_CHARS
+        : !/^\d{1,3}$/.test(index))
     ) {
       res.status(400).json({ error: 'Invalid image reference.', code: 'INVALID_TASK_IMAGE' });
       return;
@@ -67,7 +70,7 @@ export function createCodexTaskRouter(tasks: CodexTasks) {
     res.set({
       'Content-Type': decoded.mediaType,
       'Content-Disposition': 'inline',
-      'Cache-Control': 'private, max-age=86400',
+      'Cache-Control': kind === 'recorded' ? 'private, max-age=86400' : 'private, no-cache',
       'X-Content-Type-Options': 'nosniff',
       'Content-Security-Policy': "default-src 'none'",
     });

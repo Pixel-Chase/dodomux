@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { appendFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -25,7 +25,12 @@ const threadVanished = '00000000-0000-4000-8000-000000000097';
 const GIF_BYTES = Buffer.from('GIF89a\x01\x00\x01\x00\x00\x00\x00;', 'latin1');
 
 test('Codex task routes serve models, built-in commands (/clear, /compact, /review), model turns, and item images', async (t) => {
-  const directory = await mkdtemp(join(tmpdir(), 'dodo-codex-feat-'));
+  const root = await mkdtemp(join(tmpdir(), 'dodo-codex-feat-'));
+  const directory = join(root, 'workspace');
+  await mkdir(directory);
+  const outside = join(root, '外部 截图.gif');
+  await writeFile(outside, GIF_BYTES);
+  const replyText = '📱'.repeat(520) + '\n\n![截图](<' + outside + '>)';
   const socket = join(directory, 'daemon.sock');
   const uploadRoot = join(directory, 'uploads');
   const workspaceImg = join(directory, 'diagram.gif');
@@ -151,7 +156,8 @@ test('Codex task routes serve models, built-in commands (/clear, /compact, /revi
           }
           reply({
             data: [
-              { turnId: 'turn-1', item: { id: 'old-view', type: 'imageView', path: join(directory, '..', 'outside.gif') } },
+              { turnId: 'turn-1', item: { id: 'old-view', type: 'imageView', path: outside } },
+              { turnId: 'turn-1', item: { id: 'reply', type: 'agentMessage', text: replyText } },
               {
                 turnId: 'turn-1',
                 item: {
@@ -302,7 +308,7 @@ test('Codex task routes serve models, built-in commands (/clear, /compact, /revi
       new Promise((resolve) => http.close(resolve)),
       new Promise((resolve) => daemon.close(resolve)),
     ]);
-    await rm(directory, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true });
   });
 
   // 1. Detail surfaces model, reasoningEffort, userImages, and imageView toolImages.
@@ -322,7 +328,24 @@ test('Codex task routes serve models, built-in commands (/clear, /compact, /revi
   assert.equal(imgRes.headers.get('x-content-type-options'), 'nosniff');
   assert.deepEqual(Buffer.from(await imgRes.arrayBuffer()), GIF_BYTES);
 
-  assert.equal(detail.messages.find(m => m.id === 'turn-1/old-view')?.imageOutsideWorkspace, true);
+  assert.equal(detail.messages.find(m => m.id === 'turn-1/old-view')?.toolImages?.length, 1);
+  const external = await fetch(base + '/' + threadA + '/item-image?kind=tool&item=turn-1%2Fold-view&index=0');
+  assert.deepEqual(Buffer.from(await external.arrayBuffer()), GIF_BYTES);
+  const markdownUrl = (item: string, index = replyText.indexOf('!')) =>
+    base + '/' + threadA + '/item-image?' + new URLSearchParams({ kind: 'markdown', item, index: String(index) });
+  const picture = await fetch(markdownUrl('turn-1/reply'));
+  assert.equal(picture.status, 200);
+  assert.deepEqual(Buffer.from(await picture.arrayBuffer()), GIF_BYTES);
+  assert.equal((await fetch(markdownUrl('turn-2/reply'))).status, 404);
+  assert.equal((await fetch(markdownUrl('turn-1/reply', 0) + '&path=' + encodeURIComponent(outside))).status, 404);
+  assert.equal((await fetch(markdownUrl('turn-1/reply', 12000))).status, 400);
+  assert.equal((await fetch(markdownUrl('turn-1/user-1'))).status, 404);
+  send(subscribers.get(threadA)!, { method: 'item/agentMessage/delta', params: {
+    threadId: threadA, turnId: 'turn-1', itemId: 'stream', delta: replyText,
+  } });
+  assert.deepEqual(Buffer.from(await (await fetch(markdownUrl('turn-1/stream'))).arrayBuffer()), GIF_BYTES);
+  await rm(outside);
+  assert.equal((await fetch(markdownUrl('turn-1/reply'))).status, 404);
   const recordingUrl = (id: string, index = 0) =>
     base + '/' + threadA + '/item-image?' + new URLSearchParams({ kind: 'recorded', item: id, index: String(index) });
   // A partial append cannot produce a preview. A completed batch owns its ordered output.

@@ -252,7 +252,7 @@ export const zh = {
   'turn.images': '{count} 张图片',
   'turn.userImage': '发送的图片 {index}',
   'turn.toolImage': '工具读取的图片 {index}',
-  'turn.imageOutsideWorkspace': '图片位于会话工作目录外',
+  'turn.replyImage': '回复中的图片',
   'turn.imageUnavailable': '图片已不可用',
   'turn.closeImage': '关闭图片',
   'turn.copy': '复制',
