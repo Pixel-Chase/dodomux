@@ -231,6 +231,24 @@ test('a late phone can decide once on exactly its loaded thread and continue aft
   assert.equal((await get('/' + first + '/history?cursor=older&attachment=' + a.attachment)).status, 200);
   const answer = (id: string, attachment: string, prompt: string, value = 'accept') =>
     post('/' + id + '/prompts/' + prompt, { attachment, answer: value });
+  const dynamicCall = (id: number, tool: string) => send(clients.get(first)!, {
+    method: 'item/tool/call', id,
+    params: { threadId: first, turnId: 'turn', callId: 'call-' + id, namespace: null, tool, arguments: {} },
+  });
+  await t.test('client tools neither create phone prompts nor mask pending human requests', async () => {
+    dynamicCall(2, 'update_running_summary');
+    dynamicCall(3, 'create_attachment');
+    send(clients.get(first)!, {
+      method: 'mcpServer/elicitation/request', id: 4, params: { threadId: first, turnId: 'turn' },
+    });
+    const { prompts } = await detail(first);
+    assert.deepEqual(prompts.map(p => p.kind), ['command', 'unsupported']);
+    assert.equal(prompts[0].token, a.prompts[0].token);
+    assert.equal((await answer(first, a.attachment, prompts[1].token)).status, 400);
+    assert.deepEqual(answers, []);
+    send(clients.get(first)!, { method: 'serverRequest/resolved', params: { threadId: first, requestId: 4 } });
+    assert.deepEqual((await detail(first)).prompts, a.prompts);
+  });
   const prompt = a.prompts[0].token;
   assert.equal((await answer(second, b.attachment, prompt)).status, 409);
   assert.equal((await answer(first, a.attachment, prompt, 'acceptForSession')).status, 400);
@@ -398,6 +416,9 @@ test('a late phone can decide once on exactly its loaded thread and continue aft
     assert.equal((await sending).status, 204);
     assert.deepEqual(interrupts, []);
 
+    // A client tool with no resolution notification must not block stopping this turn.
+    dynamicCall(5, 'update_running_summary');
+    assert.deepEqual((await detail(first)).prompts, []);
     const stopGate = pause('turn/interrupt');
     const stopping = stopA();
     await stopGate.entered;
