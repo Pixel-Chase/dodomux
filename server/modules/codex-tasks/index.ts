@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { rm, stat } from 'node:fs/promises';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 
 import { defaultDodoUploadRoot, listWorkspaceFiles, persistValidatedImages, validateIncomingImages, type ValidatedUploadImage } from '@/modules/dodo/index.js';
-import { AppError } from '@/shared/utils.js';
+import { AppError, WORKSPACES_ROOT } from '@/shared/utils.js';
 
 import {
   isCodexThreadId,
+  MAX_TASK_MESSAGE_CHARS,
   MAX_TASK_SKILLS,
   type CodexBuiltinCommandId,
   type TaskCommandRequest,
@@ -30,7 +31,7 @@ import {
   stale,
   type Packet,
 } from './connection.js';
-import { containedImagePath, decodeCodexItemImage } from './images.js';
+import { decodeCodexItemImage, type ImageKind } from './images.js';
 import { taskMessage, taskPrompt, taskResponse, taskSummary } from './presentation.js';
 import { RecordedToolImages } from './recorded-images.js';
 import { listSkillEntries, resolveSkills, skillText } from './skills.js';
@@ -560,7 +561,7 @@ class Attachment {
     } else if (packet.method === 'item/agentMessage/delta' && typeof p.delta === 'string') {
       const id = p.turnId + '/' + p.itemId;
       const message = this.live.get(id) ?? { id, content: '', role: 'assistant', kind: 'text', timestamp: '' };
-      message.content = (message.content + p.delta).slice(0, 12_000);
+      message.content = (message.content + p.delta).slice(0, MAX_TASK_MESSAGE_CHARS);
       this.live.set(id, message);
     }
     if (this.live.size > 100) {
@@ -612,7 +613,7 @@ class Attachment {
     }
   }
 
-  private async page(cursor: string | null, cwd: string): Promise<TaskPage> {
+  private async page(cursor: string | null): Promise<TaskPage> {
     const page = await this.history(cursor);
     let messages: TaskMessage[] = [];
     for (const entry of page.entries) {
@@ -643,24 +644,17 @@ class Attachment {
       }
       messages = Array.from(tail.values());
     }
-    if (messages.some(m => m.toolName === 'view_image')) {
+    if (this.recording && messages.some(m => m.toolName === 'view_image')) {
       const recording = this.recording;
-      if (recording) {
-        await recording.refresh();
-        messages = recording.onPage(messages);
-      }
-      messages = await Promise.all(messages.map(async message => {
-        if (message.toolName !== 'view_image' || message.toolImages?.[0]?.bytes !== 0 || !message.toolSummary) return message;
-        const location = await containedImagePath(message.toolSummary, { cwd, uploadRoot: this.uploadRoot });
-        return location.outside ? { ...message, imageOutsideWorkspace: true } : message;
-      }));
+      await recording.refresh();
+      messages = recording.onPage(messages);
     }
     return { messages, nextCursor: page.nextCursor };
   }
 
   async older(cursor: string) {
-    const task = await this.currentTask();
-    return this.page(cursor, task.cwd);
+    await this.currentTask();
+    return this.page(cursor);
   }
 
   private async readRawItem(itemRef: string): Promise<Fields | null> {
@@ -697,7 +691,7 @@ class Attachment {
     return null;
   }
 
-  async itemImage(kind: 'user' | 'tool' | 'recorded', itemRef: string, index: number) {
+  async itemImage(kind: ImageKind, itemRef: string, index: number) {
     const task = await this.currentTask();
     const recording = this.recording;
     if (kind === 'recorded' && recording) {
@@ -707,9 +701,15 @@ class Attachment {
         return recording.image(itemRef, index);
       }
     }
-    const item = await this.readRawItem(itemRef);
+    // Deltas can reach the phone before the item is readable in history.
+    const live = kind === 'markdown' && this.live.get(itemRef);
+    const item = live && live.role === 'assistant' && live.kind === 'text'
+      ? { type: 'agentMessage', text: live.content }
+      : await this.readRawItem(itemRef);
     if (!item || (kind === 'recorded' && item.type !== 'functionCallOutput')) return null;
-    return decodeCodexItemImage(item, kind === 'recorded' ? 'tool' : kind, index, { cwd: task.cwd, uploadRoot: this.uploadRoot });
+    return decodeCodexItemImage(item, kind === 'recorded' ? 'tool' : kind, index, {
+      cwd: task.cwd, uploadRoot: this.uploadRoot, externalRoots: [WORKSPACES_ROOT, tmpdir()],
+    });
   }
 
   async detail(): Promise<TaskDetail> {
@@ -723,10 +723,10 @@ class Attachment {
       if (this.unsubscribed && !this.unmaterialized) {
         await this.subscribeAfterFirstTurn();
       }
-      page = await this.page(null, task.cwd);
+      page = await this.page(null);
     } else {
       [page, latest] = await Promise.all([
-        this.page(null, task.cwd),
+        this.page(null),
         this.latestTurn(),
       ]);
     }
@@ -879,7 +879,7 @@ export class CodexTasks {
     return (await this.open(id)).detail();
   }
 
-  async itemImage(id: string, kind: 'user' | 'tool' | 'recorded', itemRef: string, index: number) {
+  async itemImage(id: string, kind: ImageKind, itemRef: string, index: number) {
     return (await this.open(id)).itemImage(kind, itemRef, index);
   }
   private selected(id: string, token: unknown) {

@@ -10,7 +10,7 @@ nothing here discovers, binds or controls a pane. Pane sessions stay in
 | `connection.ts` | One JSON-RPC WebSocket over the daemon's control socket; maps failures to `CODEX_OFFLINE` (503), `CODEX_UNSUPPORTED` (502), `CODEX_FAILED` (502) and `CODEX_STALE` (409) |
 | `index.ts` | `CodexTasks`: the live list, saved catalog, and one connection per open task |
 | `presentation.ts` | Thread → task summary, item → message, server request → prompt, answer → response |
-| `images.ts` | Inline & workspace/upload-contained raster image extraction and magic-byte verification |
+| `images.ts` | 会话图片引用解析、目录边界和栅格文件校验 |
 | `../../routes/codex-tasks.ts` | `/api/dodo/codex-tasks` |
 
 ## Rules
@@ -50,10 +50,12 @@ nothing here discovers, binds or controls a pane. Pane sessions stay in
 
 图片沿用 Claude 的栅格图片校验及 24 小时暂存清理，暂存目录权限为 0700，文件为 0600。
 发送边界会再次核对目标。明确未提交的暂存图片会删除；请求发出后连接中断时，保留至常规清理。
-`GET /api/dodo/codex-tasks/:id/item-image` 按需返回经魔数校验的内联栅格图片或位于暂存目录、当前任务工作目录真实路径内的图片文件。
+`GET /api/dodo/codex-tasks/:id/item-image` 只接受线程、轮次、消息和图片引用，不接受客户端指定文件名。
+回复中的本地 Markdown 图片用 `kind=markdown` 和图片在正文中的起始字符偏移定位；服务端重新解析原消息，排除代码片段、普通链接和远程地址。
 对于 `view_image`，服务端从 app-server 指定的该线程记录中按线程、轮次和调用 ID 读取工具实际返回的图片。
-批量调用的多张图片按原始顺序显示在外层工具的结果卡中。记录仅含路径时，仍检查工作目录和上传目录，并在手机上说明目录限制。
-图片详情只传引用；取图时从原始记录校验并读取字节。
+批量调用的多张图片按原始顺序显示在外层工具的结果卡中。工具和附件可读取上传暂存目录，普通 Markdown 不可读取该目录。
+相对路径按当前任务工作目录解析。目录外的图片必须在会话中明确给出规范绝对路径，位于 `WORKSPACES_ROOT`（默认服务用户主目录）或系统临时目录下，归服务用户所有且没有软链接或额外硬链接。
+取图时校验普通文件、大小（最多 20 MiB）和文件头，只返回 PNG、JPEG、GIF 或 WebP。
 
 ### 模型与内置指令
 

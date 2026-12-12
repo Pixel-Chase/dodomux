@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { link, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -119,4 +119,25 @@ test('decodeCodexItemImage serves localImage and imageView inside cwd or uploadR
     await decodeCodexItemImage({ id: 'v5', type: 'imageView', path: secretPng }, 'tool', 0, { cwd: '/', uploadRoot }),
     null,
   );
+
+  const roots = { cwd, uploadRoot, externalRoots: [outside] };
+  const read = (text: string) => decodeCodexItemImage({ type: 'agentMessage', text }, 'markdown', text.indexOf('!'), roots);
+  assert.deepEqual((await read('![截图](shot.png)'))?.bytes, PNG_BYTES);
+  const markdown = '![截图](' + secretPng + ')';
+  assert.deepEqual((await read(markdown))?.bytes, PNG_BYTES);
+  assert.deepEqual((await read('![截图][img]\n\n[img]: ' + secretPng))?.bytes, PNG_BYTES);
+  assert.deepEqual((await decodeCodexItemImage({ type: 'imageGeneration', savedPath: secretPng }, 'tool', 0, roots))?.bytes, PNG_BYTES);
+  assert.deepEqual((await decodeCodexItemImage({ type: 'userMessage', content: [{ type: 'localImage', path: secretPng }] },
+    'user', 0, roots))?.bytes, PNG_BYTES);
+  assert.equal(await read('`' + markdown + '`'), null);
+  assert.equal(await read('~~~md\n' + markdown + '\n~~~'), null);
+  assert.equal(await read('![图](../outside/secret.png)'), null);
+  assert.equal(await read('![图](escape.png)'), null);
+  assert.equal(await read('![图](fake.png)'), null);
+  assert.equal(await read('![图](' + inUploads + ')'), null);
+  assert.equal(await read('![图](file://' + secretPng + ')'), null);
+  assert.equal(await read('![图](https://example.org/shot.png)'), null);
+  assert.equal(await read('![图](%ZZ.png)'), null);
+  await link(secretPng, join(outside, 'second.png'));
+  assert.equal(await read(markdown), null);
 });

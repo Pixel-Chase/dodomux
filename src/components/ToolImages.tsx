@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 import { useI18n } from '../i18n/useI18n';
 import type { ProviderKind, TranscriptTurn } from '../types/dodo';
@@ -55,12 +56,13 @@ const Thumbnail: React.FC<{ src: string; alt: string; single: boolean; onOpen: (
 }) => {
   const { t } = useI18n();
   const [failed, setFailed] = useState(false);
-  if (failed) {
+  if (failed || !src) {
     return (
-      <p className="flex min-h-16 items-center justify-center gap-1.5 rounded-xl bg-canvas px-3 text-xs text-muted">
+      <span className="flex min-h-16 items-center justify-center gap-1.5 rounded-xl bg-canvas px-3 text-xs text-muted">
         <MaterialIcon name="image" size={15} />
         {t('turn.imageUnavailable')}
-      </p>
+        {src && <button type="button" className="px-2 py-3 text-mint" onClick={() => setFailed(false)}>{t('files.retry')}</button>}
+      </span>
     );
   }
   return (
@@ -74,6 +76,18 @@ const Thumbnail: React.FC<{ src: string; alt: string; single: boolean; onOpen: (
         className={single ? 'max-h-64 w-full object-contain' : 'aspect-square w-full object-cover'}
       />
     </button>
+  );
+};
+
+export const ReplyImage: React.FC<{ src: string; alt?: string }> = ({ src, alt }) => {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const label = alt || t('turn.replyImage');
+  return (
+    <span className="not-prose my-3 block" onClick={event => event.preventDefault()}>
+      <Thumbnail src={src} alt={label} single onOpen={() => setOpen(true)} />
+      {open && createPortal(<Lightbox src={src} alt={label} onClose={() => setOpen(false)} />, document.body)}
+    </span>
   );
 };
 

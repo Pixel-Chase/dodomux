@@ -20,6 +20,7 @@ export type CodexCatalogPage = {
 };
 
 export const MAX_TASK_SKILLS = 8;
+export const MAX_TASK_MESSAGE_CHARS = 12_000;
 export const MAX_TASK_REQUEST_BYTES = 25 * 1024 * 1024;
 
 export type TaskSkill = {
@@ -78,7 +79,6 @@ export type TaskMessage = {
   toolSummary?: string;
   toolResult?: { content: string; isError: boolean; truncated: boolean };
   toolId?: string;
-  imageOutsideWorkspace?: boolean;
   toolImages?: { index: number; mediaType: string; bytes: number; recorded?: boolean }[];
   imageCount?: number;
   truncated?: boolean;

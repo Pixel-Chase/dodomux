@@ -1,9 +1,10 @@
-import type {
-  CodexTask,
-  TaskDecision,
-  TaskMessage,
-  TaskPrompt,
-  TaskQuestion,
+import {
+  MAX_TASK_MESSAGE_CHARS,
+  type CodexTask,
+  type TaskDecision,
+  type TaskMessage,
+  type TaskPrompt,
+  type TaskQuestion,
 } from '../../../shared/codex-tasks.js';
 
 import { extractCodexToolImageRefs, extractCodexUserImageRefs } from './images.js';
@@ -13,7 +14,7 @@ type Fields = Record<string, unknown>;
 const fields = (value: unknown): Fields => (value && typeof value === 'object' ? (value as Fields) : {});
 const string = (value: unknown) => (typeof value === 'string' ? value : '');
 const array = (value: unknown) => (Array.isArray(value) ? value : []);
-const clip = (value: string) => value.slice(0, 12_000);
+const clip = (value: string) => value.slice(0, MAX_TASK_MESSAGE_CHARS);
 
 export function taskSummary(raw: Fields): CodexTask | null {
   const status = fields(raw.status);
@@ -98,7 +99,7 @@ export function taskMessage(turnId: string, item: Fields): TaskMessage | null {
       base.kind = 'tool';
       base.toolName = 'view_image';
       base.toolSummary = clip(viewPath || 'view_image');
-      base.toolResult = { content: clip(viewPath), isError: false, truncated: viewPath.length > 12_000 };
+      base.toolResult = { content: clip(viewPath), isError: false, truncated: viewPath.length > MAX_TASK_MESSAGE_CHARS };
       const toolImages = extractCodexToolImageRefs(item);
       if (toolImages.length > 0) {
         base.imageCount = toolImages.length;
@@ -125,7 +126,7 @@ export function taskMessage(turnId: string, item: Fields): TaskMessage | null {
       base.toolResult = {
         content: clip(outText),
         isError: Boolean(item.failure) || (Boolean(status) && status !== 'completed'),
-        truncated: outText.length > 12_000,
+        truncated: outText.length > MAX_TASK_MESSAGE_CHARS,
       };
       return base;
     }
@@ -155,14 +156,14 @@ export function taskMessage(turnId: string, item: Fields): TaskMessage | null {
         content: clip(text),
         isError: item.status !== 'completed' || result.isError === true ||
           (typeof item.exitCode === 'number' && item.exitCode !== 0),
-        truncated: text.length > 12_000,
+        truncated: text.length > MAX_TASK_MESSAGE_CHARS,
       };
       return base;
     }
     default:
       return null;
   }
-  return text || base.imageCount ? { ...base, content: clip(text), truncated: text.length > 12_000 } : null;
+  return text || base.imageCount ? { ...base, content: clip(text), truncated: text.length > MAX_TASK_MESSAGE_CHARS } : null;
 }
 
 export function taskPrompt(token: string, method: string, params: Fields): TaskPrompt {

@@ -1,15 +1,16 @@
 import React, { useState } from 'react';
-import ReactMarkdown from 'react-markdown';
+import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
 import type { Locale } from '../i18n/locale';
 import { useI18n } from '../i18n/useI18n';
 import type { ProviderKind, TranscriptTurn } from '../types/dodo';
 import { extractLeadingSkillTokens } from '../utils/composerInput';
+import { codexImageUrl } from '../utils/toolImage';
 
 import { MaterialIcon } from './MaterialIcon';
 import { ProviderIcon } from './ProviderIcon';
-import { ToolImages, UserMessageImages } from './ToolImages';
+import { ReplyImage, ToolImages, UserMessageImages } from './ToolImages';
 
 /**
  * Renders one transcript turn for a phone screen: user bubbles, Markdown
@@ -70,17 +71,24 @@ const CodeBlock: React.FC<{ children?: React.ReactNode }> = ({ children }) => {
   );
 };
 
-const MarkdownBody: React.FC<{ text: string }> = ({ text }) => (
+const markdownComponents: Components = {
+  a: ({ href, children }) => <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>,
+  pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
+  img: ({ src, alt, title }) => typeof src === 'string' && /^https?:\/\//i.test(src)
+    ? <img src={src} alt={alt} title={title} />
+    : <ReplyImage key={String(src)} src={typeof src === 'string' ? src : ''} alt={alt} />,
+};
+
+const MarkdownBody: React.FC<{ text: string; threadId?: string; itemId: string }> = ({ text, threadId, itemId }) => (
   <div className="prose-dodo prose prose-sm max-w-none text-[15px] leading-relaxed wrap-break-word prose-headings:font-display prose-headings:text-ink prose-p:text-body prose-a:text-mint prose-strong:text-ink prose-code:rounded-md prose-code:bg-surface prose-code:px-1.5 prose-code:py-0.5 prose-code:font-mono prose-code:text-caption prose-code:text-mint prose-code:before:content-none prose-code:after:content-none">
     <ReactMarkdown
       remarkPlugins={[remarkGfm]}
-      components={{
-        a: ({ href, children }) => (
-          <a href={href} target="_blank" rel="noopener noreferrer">
-            {children}
-          </a>
-        ),
-        pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
+      components={markdownComponents}
+      urlTransform={(url, key, node) => {
+        if (key !== 'src' || node.tagName !== 'img' || /^https?:\/\//i.test(url)) return defaultUrlTransform(url);
+        const offset = node.position?.start.offset;
+        return threadId && offset !== undefined && url && !/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(url)
+          ? codexImageUrl(threadId, itemId, 'markdown', offset) : '';
       }}
     >
       {text}
@@ -153,10 +161,7 @@ const ToolTurn: React.FC<{ turn: TranscriptTurn; provider: ProviderKind; session
         />
       </button>
       {(!sessionId || !turn.toolImages?.length) && !!turn.imageCount && <ImageCount count={turn.imageCount} />}
-      {turn.imageOutsideWorkspace && (
-        <p className="px-4 pb-3 text-xs text-muted">{t('turn.imageOutsideWorkspace')}</p>
-      )}
-      {!turn.imageOutsideWorkspace && sessionId && turn.toolId && turn.toolImages && turn.toolImages.length > 0 && (
+      {sessionId && turn.toolId && turn.toolImages && turn.toolImages.length > 0 && (
         <ToolImages provider={provider} sessionId={sessionId} toolId={turn.toolId} images={turn.toolImages} />
       )}
       {open && (
@@ -245,7 +250,7 @@ export const TranscriptTurnView: React.FC<{
     );
   }
 
-  return <AssistantTurn turn={turn} provider={provider} time={time} />;
+  return <AssistantTurn turn={turn} provider={provider} time={time} sessionId={sessionId} />;
 };
 
 const NOTICE_STYLES = {
@@ -281,7 +286,8 @@ const AssistantTurn: React.FC<{
   turn: TranscriptTurn;
   provider: ProviderKind;
   time: string;
-}> = ({ turn, provider, time }) => {
+  sessionId?: string;
+}> = ({ turn, provider, time, sessionId }) => {
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
 
@@ -316,7 +322,7 @@ const AssistantTurn: React.FC<{
         )}
       </div>
       <div className="space-y-3.5">
-        <MarkdownBody text={turn.content} />
+        <MarkdownBody text={turn.content} threadId={provider === 'codex' ? sessionId : undefined} itemId={turn.id} />
         {turn.imageCount ? <ImageCount count={turn.imageCount} /> : null}
         {turn.truncated && <Truncated />}
       </div>

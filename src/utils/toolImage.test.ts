@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { toolImageUrl, userMessageImageUrl } from './toolImage';
+import { codexImageUrl, toolImageUrl, userMessageImageUrl } from './toolImage';
 
 test('tool and user message image URLs escape session, tool and message ids', () => {
   assert.equal(
@@ -17,6 +17,10 @@ test('tool and user message image URLs escape session, tool and message ids', ()
 
 test('Codex task image URLs pass turn/item compound ids in query parameters without encoded path slashes', () => {
   const threadId = '00000000-0000-4000-8000-000000000001';
+  assert.equal(
+    codexImageUrl(threadId, 'turn-1/msg&2', 'markdown', 11000),
+    '/api/dodo/codex-tasks/' + threadId + '/item-image?kind=markdown&item=turn-1%2Fmsg%262&index=11000',
+  );
   assert.equal(
     userMessageImageUrl(threadId, 'turn-1/msg-2', 0, 'codex'),
     `/api/dodo/codex-tasks/${threadId}/item-image?kind=user&item=turn-1%2Fmsg-2&index=0`,

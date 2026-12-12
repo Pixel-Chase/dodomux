@@ -255,7 +255,7 @@ export const en = {
   'turn.images': '{count} image|{count} images',
   'turn.userImage': 'Attached image {index}',
   'turn.toolImage': 'Image {index} read by the tool',
-  'turn.imageOutsideWorkspace': 'Image is outside the session workspace',
+  'turn.replyImage': 'Image in reply',
   'turn.imageUnavailable': 'Image no longer available',
   'turn.closeImage': 'Close image',
   'turn.copy': 'Copy',
