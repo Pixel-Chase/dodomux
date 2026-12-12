@@ -42,6 +42,7 @@ test('a late phone can decide once on exactly its loaded thread and continue aft
   let storedTurn: string | null = 'turn';
   let historyTools: { id: string; type: string; status: string }[] = [];
   let savedStatus = 'notLoaded';
+  let resumeError: string | undefined;
   let flags = ['waitingOnApproval'];
   let turnId = 'turn';
   let turnStatus = 'inProgress';
@@ -116,6 +117,10 @@ test('a late phone can decide once on exactly its loaded thread and continue aft
           });
           break;
         case 'thread/resume':
+          if (params.threadId === saved && resumeError) {
+            send(ws, { id: packet.id, error: { code: -32600, message: resumeError } });
+            break;
+          }
           subscription = params.threadId;
           resumes.push(subscription);
           clients.set(subscription, ws);
@@ -465,6 +470,20 @@ test('a late phone can decide once on exactly its loaded thread and continue aft
     for (const bucket of buckets) assert.deepEqual(await readdir(join(uploadRoot, bucket)), []);
     assert.equal(writes.length, writeCount);
     assert.equal(resumes.length, resumeCount);
+
+    // Codex 0.177.3: a profile CLI can retain the writer even after the turn ends.
+    resumeError = 'thread ' + first + ' already has an active writer';
+    assert.equal((await (await submit({ lastStoredTurnId: 'external', text: 'next' })).json()).code, 'CODEX_STALE');
+    resumeError = 'thread ' + saved + ' already has an active writer';
+    const blocked = await submit({ lastStoredTurnId: 'external', images: [image] });
+    assert.equal(blocked.status, 409);
+    assert.equal((await blocked.json()).code, 'CODEX_ACTIVE_WRITER');
+    assert.equal(writes.length, writeCount);
+    for (const bucket of await readdir(uploadRoot)) assert.deepEqual(await readdir(join(uploadRoot, bucket)), []);
+    const stillSaved = await detail(saved);
+    assert.equal(stillSaved.task.unloaded, true);
+    assert.equal(stillSaved.attachment, snapshot.attachment);
+    resumeError = undefined;
 
     assert.equal((await submit({ lastStoredTurnId: 'external', skillIds: [skills[1].id, skills[1].id],
       images: [image], text: 'use $check now', path: '/client/path' })).status, 204);

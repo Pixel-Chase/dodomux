@@ -124,6 +124,7 @@ function loadError(status: number): MessageKey {
 
 function actionError(err: unknown): MessageKey {
   const { code, status } = (err ?? {}) as { code?: string; status?: number };
+  if (code === 'CODEX_ACTIVE_WRITER') return 'apiErr.codexActiveWriter';
   if (code === 'CODEX_STALE' || status === 409) return 'task.stale';
   if (code === 'CODEX_OFFLINE' || status === 503) return 'task.offline';
   if (status === 413) return 'task.requestTooLarge';
