@@ -524,6 +524,9 @@ class Attachment {
   private receive(packet: Packet) {
     const p = packet.params;
     if (!p || p.threadId !== this.id) return;
+    // Dynamic tools run in the owning client. They need no human decision and
+    // may finish without a serverRequest/resolved notification to this client.
+    if (packet.method === 'item/tool/call') return;
     if (packet.method === 'thread/closed' || packet.method === 'thread/archived') {
       this.connection.close();
     } else if (packet.method === 'thread/status/changed' || packet.method === 'turn/started' ||
