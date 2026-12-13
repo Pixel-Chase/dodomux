@@ -47,7 +47,9 @@ export function diagnosticQueue(meta: Omit<DiagnosticBatch, 'events'>, report: (
     try {
       const result = await fetch('/api/dodo/diagnostics', {
         method: 'POST', mode: 'same-origin', credentials: 'same-origin', redirect: 'error',
-        referrerPolicy: 'no-referrer', keepalive: true, signal: controller.signal,
+        // WebKit also masks Origin on same-origin POSTs with no-referrer.
+        // Send only the origin, never the conversation path or query string.
+        referrerPolicy: 'origin', keepalive: true, signal: controller.signal,
         headers: { 'Content-Type': 'application/json' }, body,
       });
       if (stopped) return;
@@ -72,6 +74,9 @@ export function diagnosticQueue(meta: Omit<DiagnosticBatch, 'events'>, report: (
       }
     }
   }
+
+  // Retry a previous page's batches immediately, before new events fill the queue.
+  if (pending.length) void flush();
 
   return {
     add(event: Omit<DiagnosticEvent, 'seq'>) {

@@ -38,7 +38,10 @@ test('断网后重试保留编号，上传中新增的记录不丢失，关闭�
   const queue = diagnosticQueue(meta, ok => results.push(ok));
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
     assert.equal(url, '/api/dodo/diagnostics');
-    assert.equal(init.referrerPolicy, 'no-referrer');
+    assert.equal(init.mode, 'same-origin');
+    assert.equal(init.credentials, 'same-origin');
+    assert.equal(init.redirect, 'error');
+    assert.equal(init.referrerPolicy, 'origin');
     const batch = JSON.parse(String(init.body));
     assert.ok(validBatch(batch));
     calls.push(batch);
@@ -58,4 +61,35 @@ test('断网后重试保留编号，上传中新增的记录不丢失，关闭�
   queue.add(event);
   await queue.flush(true);
   assert.equal(calls.length, 3);
+});
+
+test('WebKit 上报被拒绝后，同一窗口加载新版时先补传旧标记并保留原编号', async t => {
+  const saved = new Map<string, string>();
+  Object.assign(globalThis, { window: globalThis, sessionStorage: {
+    getItem: (key: string) => saved.get(key) ?? null,
+    setItem: (key: string, value: string) => saved.set(key, value),
+    removeItem: (key: string) => saved.delete(key),
+  } });
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, 'window');
+    Reflect.deleteProperty(globalThis, 'sessionStorage');
+  });
+  const meta = { device: randomUUID(), run: randomUUID(), version: '2.6.0', ios: '26.1', standalone: true };
+  const calls: DiagnosticBatch[] = [];
+  const status: boolean[] = [];
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    calls.push(JSON.parse(String(init.body)));
+    return new Response(null, { status: calls.length === 1 ? 403 : 204 });
+  });
+  const old = diagnosticQueue(meta, ok => status.push(ok));
+  old.add({ at: Date.now(), kind: 'mark', page: 'codex-task', gap: -65 });
+  await old.flush(true);
+  old.stop(false);
+  assert.equal(saved.size, 1);
+  const upgraded = diagnosticQueue({ ...meta, run: randomUUID(), version: '2.6.1' }, ok => status.push(ok));
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.deepEqual(calls[1], calls[0]);
+  assert.deepEqual(status, [false, true]);
+  assert.equal(saved.size, 0);
+  upgraded.stop();
 });
