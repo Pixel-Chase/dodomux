@@ -4,8 +4,10 @@ import {
   canScrollToward,
   composerKeyboardFallback,
   isTextEntry,
+  layoutViewportReading,
   nextKeyboardState,
   nextStableSize,
+  usableHeight,
   viewportFrameHeight,
   type ComposerTouch,
   type KeyboardState,
@@ -117,13 +119,14 @@ export function useAppViewport(): void {
         window.scrollTo(0, 0);
         resets += 1;
       }
-      const reading: ViewportReading = {
+      const raw: ViewportReading = {
         width: window.innerWidth,
         height: window.innerHeight,
         visualHeight: vv?.height ?? window.innerHeight,
         scale: vv?.scale ?? 1,
         editing: isTextEntry(document.activeElement as HTMLInputElement | null),
       };
+      const reading = layoutViewportReading(raw);
       stable = nextStableSize(stable, reading);
       keyboardState = nextKeyboardState(keyboardState, reading);
       const keyboard = keyboardState.open;
@@ -145,7 +148,7 @@ export function useAppViewport(): void {
         composerTouch = null;
       }
       if (measuredKeyboard?.width !== reading.width) measuredKeyboard = null;
-      if (composer && keyboard && screen.width === reading.width
+      if (composer && keyboard && usableHeight(raw.visualHeight) && screen.width === reading.width
         && screen.height - reading.visualHeight > reading.width / 2) {
         measuredKeyboard = { width: reading.width, height: Math.round(reading.visualHeight) };
         composerTouch = null;
@@ -158,7 +161,7 @@ export function useAppViewport(): void {
       if (keyboard || fallback !== null) html.style.setProperty('--app-safe-bottom', '0px');
       else html.style.removeProperty('--app-safe-bottom');
       snapshot = {
-        reading, offsetTop, scrollY, stable, keyboard, fallback, standalone, resets, blocked,
+        reading: raw, offsetTop, scrollY, stable, keyboard, fallback, standalone, resets, blocked,
         touchPhase: composerTouch ? (composerTouch.settled ? 2 : 1) : 0,
         measured: measuredKeyboard?.height ?? 0, reference: keyboardState.reference.height,
       };

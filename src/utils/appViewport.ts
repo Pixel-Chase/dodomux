@@ -24,6 +24,16 @@ export type ViewportReading = {
 /** The tallest window seen at this width while no text field had focus. */
 export type StableSize = { width: number; height: number };
 
+export function usableHeight(height: number): boolean {
+  return Number.isFinite(height) && Math.round(height) > 0;
+}
+
+/** WebKit can report zero after a standalone app resumes. Keep the original
+ * reading for diagnostics, but treat an unusable viewport like a missing one. */
+export function layoutViewportReading(raw: ViewportReading): ViewportReading {
+  return usableHeight(raw.visualHeight) ? raw : { ...raw, visualHeight: raw.height };
+}
+
 export function nextStableSize(prev: StableSize | null, reading: ViewportReading): StableSize {
   if (!prev || prev.width !== reading.width) {
     return { width: reading.width, height: reading.height };
@@ -71,7 +81,7 @@ export function composerKeyboardFallback(
   // Reserve roughly a portrait keyboard plus its toolbar. A previously seen
   // taller keyboard at this width can require still more space.
   const estimate = screen.height - width;
-  return measured?.width === width ? Math.min(estimate, measured.height) : estimate;
+  return measured?.width === width && usableHeight(measured.height) ? Math.min(estimate, measured.height) : estimate;
 }
 
 /**
@@ -92,7 +102,9 @@ export function viewportFrameHeight(
   if (Math.abs(reading.scale - 1) >= 0.01) return null;
   // Focus can arrive after both viewports have already shrunk. The visible
   // rectangle still bounds the input even if keyboard detection has no baseline.
-  if (reading.editing || keyboard) return Math.round(reading.visualHeight);
+  if (reading.editing || keyboard) {
+    return usableHeight(reading.visualHeight) ? Math.round(reading.visualHeight) : null;
+  }
   if (restingHeight > reading.height && canReachBottom(restingHeight)) return restingHeight;
   return null;
 }

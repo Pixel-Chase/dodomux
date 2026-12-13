@@ -6,6 +6,7 @@ import {
   composerKeyboardFallback,
   isKeyboardOpen,
   isTextEntry,
+  layoutViewportReading,
   nextKeyboardState,
   nextStableSize,
   viewportFrameHeight,
@@ -63,6 +64,33 @@ test('a pinch zoom is not a keyboard', () => {
 
 const full = { width: 402, height: 874 };
 const short = reading({ width: 402, height: 812, visualHeight: 812 });
+
+test('an iOS resume reporting zero before focus cannot collapse this or the next composer tap', () => {
+  const resumed = { ...short, visualHeight: 0 };
+  const before = nextKeyboardState(null, layoutViewportReading(resumed));
+  const focused = layoutViewportReading({ ...resumed, editing: true });
+  const state = nextKeyboardState(before, focused);
+  assert.equal(state.open, false);
+  assert.equal(viewportFrameHeight(focused, state.open, full.height, () => false), 812);
+  assert.equal(resumed.visualHeight, 0); // Diagnostics keep the raw WebKit sample.
+  const tap = { width: 402, settled: true };
+  assert.equal(composerKeyboardFallback(tap, focused, full, null), 472);
+  const recovered = { ...short, editing: true };
+  assert.equal(composerKeyboardFallback(tap, recovered, full, { width: 402, height: 0 }), 472);
+  assert.equal(composerKeyboardFallback(tap, recovered, full, { width: 402, height: 438 }), 438);
+});
+
+test('ignore invalid viewport heights, use CSS when both heights vanish and accept the next real resize', () => {
+  for (const visualHeight of [0, -1, 0.1, NaN, Infinity]) {
+    const focused = layoutViewportReading({ ...short, visualHeight, editing: true });
+    assert.equal(focused.visualHeight, 812);
+    const unavailable = layoutViewportReading({ ...focused, height: 0, visualHeight });
+    assert.equal(viewportFrameHeight(unavailable, true, full.height, () => false), null);
+  }
+  const actual = layoutViewportReading({ ...short, visualHeight: 477, editing: true });
+  assert.equal(nextKeyboardState(null, actual).open, true);
+  assert.equal(viewportFrameHeight(actual, true, full.height, () => false), 477);
+});
 
 test('a settled composer tap recovers the stuck standalone window, even on a cold launch', () => {
   const focused = { ...short, editing: true };
