@@ -143,6 +143,11 @@ export type DodoSession = {
   projectPath: string;
   branch: string;
   status: SessionStatus;
+  /**
+   * Background tasks the agent's ended turn waits on: the status is `RUN` but
+   * the prompt is idle, and the agent resumes when each task ends. 0 or absent otherwise.
+   */
+  backgroundTasks?: number;
   tmux: TmuxCoordinate;
   generation: ProcessGeneration;
   activeForegroundProcess: string;

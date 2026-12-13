@@ -167,6 +167,165 @@ test('Claude API overloaded responses are promoted to ERROR evidence', () => {
   }), 'error');
 });
 
+// Shapes recorded from Claude Code 2.1.346 transcripts (paths and ids shortened).
+const humanPrompt = (text: string, timestamp = '2026-12-13T09:20:00.000Z') => line({
+  type: 'user',
+  origin: { kind: 'human' },
+  timestamp,
+  message: { role: 'user', content: text },
+});
+const toolCall = (id: string, name: string, input: Record<string, unknown> = {}) => line({
+  type: 'assistant',
+  message: { role: 'assistant', stop_reason: 'tool_use', content: [{ type: 'tool_use', id, name, input }] },
+});
+const toolResult = (id: string, toolUseResult: Record<string, unknown>, timestamp = '2026-12-13T09:26:22.137Z') => line({
+  type: 'user',
+  timestamp,
+  toolUseResult,
+  message: { role: 'user', content: [{ tool_use_id: id, type: 'tool_result', content: 'started' }] },
+});
+const backgroundShell = (toolId: string, taskId: string, timestamp?: string) => [
+  toolCall(toolId, 'Bash', { command: 'glab ci status --live', run_in_background: true }),
+  toolResult(toolId, { stdout: '', stderr: '', interrupted: false, backgroundTaskId: taskId }, timestamp),
+];
+const taskNotice = (taskId: string, status?: string) => [
+  '<task-notification>',
+  `<task-id>${taskId}</task-id>`,
+  '<output-file>/tmp/tasks/out.output</output-file>',
+  ...(status ? [`<status>${status}</status>`] : ['<event>job lint success</event>']),
+  '<summary>Background command "glab ci status" completed (exit code 0)</summary>',
+  '</task-notification>',
+].join('\n');
+const endTurn = (text: string) => [
+  line({ type: 'assistant', message: { role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text }] } }),
+  line({ type: 'system', subtype: 'turn_duration' }),
+];
+const parseLines = (lines: string[], options?: Parameters<typeof parseExternalJsonlActivityEvidence>[2]) => (
+  parseExternalJsonlActivityEvidence('claude', lines.join('\n'), options)
+);
+
+test('an ended Claude turn reports the background shell it still waits on', () => {
+  const waiting = [
+    humanPrompt('fix the pipeline'),
+    ...backgroundShell('toolu_bg', 'b9bq5devk'),
+    ...endTurn('Pushed. Waiting for the pipeline in the background.'),
+  ];
+  assert.deepEqual(parseLines(waiting), {
+    activity: 'waiting_user',
+    terminalOutcome: 'reply_ready',
+    backgroundTasks: 1,
+  });
+
+  // The end arrives as a user row, or queued while the agent is busy.
+  const endings = [
+    line({
+      type: 'user',
+      origin: { kind: 'task-notification', producer: 'session-task' },
+      message: { role: 'user', content: taskNotice('b9bq5devk', 'completed') },
+    }),
+    line({ type: 'queue-operation', operation: 'enqueue', content: taskNotice('b9bq5devk', 'failed') }),
+    line({ type: 'attachment', attachment: { type: 'queued_command', prompt: taskNotice('b9bq5devk', 'killed') } }),
+    toolCall('toolu_stop', 'TaskStop', { task_id: 'b9bq5devk' }),
+  ];
+  for (const ending of endings) {
+    assert.equal(parseLines([...waiting, ending]).backgroundTasks, undefined, ending);
+  }
+
+  // A notice without a status (a Monitor event) or for another task ends nothing.
+  assert.equal(parseLines([
+    ...waiting,
+    line({ type: 'queue-operation', operation: 'enqueue', content: taskNotice('b9bq5devk') }),
+    line({ type: 'queue-operation', operation: 'enqueue', content: taskNotice('bother000', 'completed') }),
+  ]).backgroundTasks, 1);
+});
+
+test('only Monitor watches and backgrounded shells count as Claude background tasks', () => {
+  const monitor = (persistent: boolean) => [
+    humanPrompt('watch the deploy'),
+    toolCall('toolu_monitor', 'Monitor', { description: 'deploy', timeout_ms: 900000, command: 'poll' }),
+    toolResult('toolu_monitor', { taskId: 'bdo93h43f', timeoutMs: 900000, persistent }),
+    ...endTurn('Watching the deploy.'),
+  ];
+  assert.equal(parseLines(monitor(false)).backgroundTasks, 1);
+  assert.equal(parseLines(monitor(true)).backgroundTasks, undefined);
+  assert.equal(parseLines([
+    ...monitor(false),
+    line({ type: 'queue-operation', operation: 'enqueue', content: taskNotice('bdo93h43f') }),
+  ]).backgroundTasks, 1);
+  assert.equal(parseLines([
+    ...monitor(false),
+    line({ type: 'queue-operation', operation: 'enqueue', content: taskNotice('bdo93h43f', 'completed') }),
+  ]).backgroundTasks, undefined);
+
+  // The task list also answers with a `taskId`.
+  assert.equal(parseLines([
+    humanPrompt('plan it'),
+    toolCall('toolu_task', 'TaskUpdate', { taskId: '3', status: 'completed' }),
+    toolResult('toolu_task', { success: true, taskId: '3', updatedFields: ['status'] }),
+    ...endTurn('Done.'),
+  ]).backgroundTasks, undefined);
+});
+
+test('a new human prompt or a newer agent process leaves earlier Claude background tasks behind', () => {
+  const earlier = [
+    humanPrompt('start the dev server', '2026-12-13T08:00:00.000Z'),
+    ...backgroundShell('toolu_dev', 'bdevserve', '2026-12-13T08:00:05.000Z'),
+    ...endTurn('Dev server is up.'),
+  ];
+  assert.equal(parseLines(earlier).backgroundTasks, 1);
+
+  const later = [
+    ...earlier,
+    humanPrompt('now fix the test', '2026-12-13T09:00:00.000Z'),
+    ...backgroundShell('toolu_ci', 'bcirun000', '2026-12-13T09:05:00.000Z'),
+    ...endTurn('Waiting for CI.'),
+  ];
+  assert.equal(parseLines(later).backgroundTasks, 1);
+  // A notice, an interruption, or a slash command is not a new prompt.
+  assert.equal(parseLines([
+    ...earlier,
+    line({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user]' }] } }),
+    line({ type: 'user', message: { role: 'user', content: '<command-name>/compact</command-name>' } }),
+    line({ type: 'user', origin: { kind: 'task-notification' }, message: { role: 'user', content: taskNotice('bother000', 'completed') } }),
+  ]).backgroundTasks, 1);
+
+  // A resumed session runs under a new process; the old one took its tasks along.
+  const restartedAtMs = Date.parse('2026-12-13T08:30:00.000Z');
+  assert.equal(parseLines(earlier, { agentStartedAtMs: restartedAtMs }).backgroundTasks, undefined);
+  assert.equal(parseLines(later, { agentStartedAtMs: restartedAtMs }).backgroundTasks, 1);
+});
+
+test('the resolver bounds background tasks by the pane process start and reports their count', async () => {
+  let seenStart: number | undefined;
+  const resolved = await resolveExternalSessionActivity(
+    { kind: 'claude', binding: 'observed', providerSessionId: 'provider-session', startedAtMs: 1_700_000_000_000 },
+    {
+      getAppSession: () => ({
+        session_id: 'app-session',
+        project_path: '/workspace/project',
+        jsonl_path: '/tmp/transcript.jsonl',
+        custom_name: null,
+      }),
+      readActivityEvidence: async (input) => {
+        seenStart = input.agentStartedAtMs;
+        return {
+          status: 'resolved',
+          evidence: {
+            activity: 'waiting_user',
+            terminalOutcome: 'reply_ready',
+            backgroundTasks: 2,
+            evidenceCursor: 'cursor',
+            evidenceDigest: 'digest',
+          },
+        };
+      },
+      readTranscriptEnded: async () => ({ status: 'resolved', transcriptEnded: false }),
+    },
+  );
+  assert.equal(seenStart, 1_700_000_000_000);
+  assert.equal(resolved.status === 'resolved' ? resolved.backgroundTasks : null, 2);
+});
+
 test('the Claude parser classifies running, waiting, asking, and unknown evidence', () => {
   const jsonlCases = [
     {

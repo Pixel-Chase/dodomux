@@ -190,6 +190,7 @@ export const en = {
   'convo.running.thinking': 'Thinking…',
   'convo.running.tool': 'Running {tool}…',
   'convo.running.responding': 'Responding…',
+  'convo.running.background': 'Waiting on {count} background task…|Waiting on {count} background tasks…',
   'convo.placeholder': 'Message {agent}…',
   'convo.inputLabel': 'Send an instruction to {agent} in tmux pane {pane}',
   'convo.send': 'Send instruction',

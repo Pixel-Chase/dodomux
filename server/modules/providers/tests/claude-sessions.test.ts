@@ -9,6 +9,7 @@ import {
   ClaudeSessionsProvider,
   clearClaudeHistoryCache,
   splitClaudeToolResultContent,
+  stripSystemReminderBlocks,
 } from '@/modules/providers/list/claude/claude-sessions.provider.js';
 import { unwrapClaudePastedContent } from '@/modules/providers/list/claude/claude-transcript-content.js';
 
@@ -39,6 +40,54 @@ test('Claude pasted-content envelopes expose only their user-visible text', () =
 test('Claude pasted-content envelopes fail closed when their ids do not match', () => {
   const malformed = '<pasted_content id="first">\nkeep this literal\n</pasted_content id="second">';
   assert.equal(unwrapClaudePastedContent(malformed), malformed);
+});
+
+test('a system reminder the model repeats at the end of its reply stays out of the bubble', () => {
+  const provider = new ClaudeSessionsProvider();
+  // Recorded from Claude Code 2.1.346: the model wrote the block itself (`madeBy: model`).
+  const reply = (text: string) => provider.normalizeMessage({
+    type: 'assistant',
+    uuid: 'echoed-reminder',
+    timestamp: '2026-12-13T09:26:23.628Z',
+    message: { role: 'assistant', model: 'claude-opus-5-5', stop_reason: 'end_turn', content: [{ type: 'text', text }] },
+  }, 'claude-session');
+
+  const echoed = reply('修复已推送。后台正在建 MR 并等分支流水线。\n\n<system-reminder>\nWaiting for background task b9bq5devk.\n</system-reminder>');
+  assert.equal(echoed.length, 1);
+  assert.equal(echoed[0]?.content, '修复已推送。后台正在建 MR 并等分支流水线。');
+  assert.deepEqual(reply('<system-reminder>Waiting for background task b9bq5devk.</system-reminder>'), []);
+
+  const stringContent = provider.normalizeMessage({
+    type: 'assistant',
+    uuid: 'echoed-reminder-string',
+    message: { role: 'assistant', content: 'Done.\n<system-reminder>\nnote\n</system-reminder>' },
+  }, 'claude-session');
+  assert.equal(stringContent[0]?.content, 'Done.');
+});
+
+test('a reply that quotes the system-reminder tag keeps it', () => {
+  const inline = 'Claude Code wraps notes in `<system-reminder>` tags.';
+  assert.equal(stripSystemReminderBlocks(inline), inline);
+  const fenced = [
+    'An injected note looks like this:',
+    '```xml',
+    '<system-reminder>',
+    'Waiting for background task b1.',
+    '</system-reminder>',
+    '```',
+    'It is not part of the reply.',
+  ].join('\n');
+  assert.equal(stripSystemReminderBlocks(fenced), fenced);
+  const tildeFence = ['~~~~', '<system-reminder>x</system-reminder>', '~~~', 'still code', '~~~~'].join('\n');
+  assert.equal(stripSystemReminderBlocks(tildeFence), tildeFence);
+  // An unclosed block is left as written.
+  const unclosed = 'text\n<system-reminder>\nno end';
+  assert.equal(stripSystemReminderBlocks(unclosed), unclosed);
+  // A block between paragraphs goes; the paragraphs stay.
+  assert.equal(
+    stripSystemReminderBlocks('first\n\n<system-reminder>\nx\n</system-reminder>\n\nsecond'),
+    'first\n\n\nsecond',
+  );
 });
 
 test('Claude message normalization hides native pasted-content markup', () => {
