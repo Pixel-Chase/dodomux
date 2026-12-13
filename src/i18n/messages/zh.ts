@@ -187,6 +187,7 @@ export const zh = {
   'convo.running.thinking': '正在思考…',
   'convo.running.tool': '正在执行 {tool}…',
   'convo.running.responding': '正在生成回复…',
+  'convo.running.background': '等待 {count} 个后台任务…',
   'convo.placeholder': '向 {agent} 发送消息…',
   'convo.inputLabel': '向 tmux 窗格 {pane} 中的 {agent} 发送指令',
   'convo.send': '发送指令',

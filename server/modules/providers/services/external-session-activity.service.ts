@@ -18,6 +18,13 @@ export type ExternalSessionActivityEvidence = {
   activity: ExternalSessionActivity;
   terminalOutcome: ExternalSessionTerminalOutcome;
   /**
+   * Background tasks (shell commands, Monitor watches) started since the
+   * latest human prompt that have not ended. Claude Code wakes the agent when
+   * each one ends, so an ended turn with pending tasks is not finished work.
+   * Absent when there are none.
+   */
+  backgroundTasks?: number;
+  /**
    * Opaque, provider-scoped hashes for monitor cursors and diagnostics. They
    * never contain transcript content, database paths, or provider session IDs.
    */
@@ -35,8 +42,16 @@ export type ExternalSessionActivityEvidenceReadResult =
 
 export type ExternalSessionParsedActivityEvidence = Pick<
   ExternalSessionActivityEvidence,
-  'activity' | 'terminalOutcome'
+  'activity' | 'terminalOutcome' | 'backgroundTasks'
 >;
+
+export type ExternalSessionActivityParseOptions = {
+  /**
+   * Start time of the agent process that writes the transcript. Background
+   * tasks started before it ended with the previous process.
+   */
+  agentStartedAtMs?: number;
+};
 export type ExternalSessionActivityUnavailableReasonCode =
   | 'unsupported_session_kind'
   | 'provider_session_id_unavailable'
@@ -79,6 +94,7 @@ export type ExternalSessionActivityResolutionResult =
     status: 'resolved';
     activity: ExternalSessionActivity;
     terminalOutcome?: ExternalSessionTerminalOutcome;
+    backgroundTasks?: number;
     /** Opaque evidence values; never transcript content, paths, or native IDs. */
     evidenceCursor?: string;
     evidenceDigest?: string;
@@ -110,6 +126,7 @@ export type ExternalSessionActivityResolverDependencies = {
     kind: LLMProvider;
     providerSessionId: string | null | undefined;
     jsonlPath: string | null | undefined;
+    agentStartedAtMs?: number;
   }) => Promise<ExternalSessionActivityEvidenceReadResult>;
   readTranscriptEnded?: (input: {
     kind: LLMProvider;
@@ -209,10 +226,12 @@ const containsToolCall = (value: unknown, depth = 0): boolean => {
   return Object.values(record).some((nested) => containsToolCall(nested, depth + 1));
 };
 
+type TurnEvidence = Pick<ExternalSessionParsedActivityEvidence, 'activity' | 'terminalOutcome'>;
+
 const evidence = (
   activity: ExternalSessionActivity,
   terminalOutcome: ExternalSessionTerminalOutcome,
-): ExternalSessionParsedActivityEvidence => ({ activity, terminalOutcome });
+): TurnEvidence => ({ activity, terminalOutcome });
 
 const isErrorRecord = (record: JsonRecord): boolean => (
   record.is_error === true
@@ -230,7 +249,127 @@ const isClaudeLocalCommandUserRecord = (record: JsonRecord, message: JsonRecord 
     || content.startsWith('<local-command-caveat>');
 };
 
-const parseClaudeEvidence = (records: JsonRecord[]): ExternalSessionParsedActivityEvidence => {
+const contentParts = (message: JsonRecord | null): JsonRecord[] => (
+  Array.isArray(message?.content)
+    ? message.content.flatMap((part: unknown) => {
+      const record = asRecord(part);
+      return record ? [record] : [];
+    })
+    : []
+);
+
+const TASK_NOTIFICATION_RE = /<task-notification>([\s\S]*?)<\/task-notification>/g;
+const TASK_STOP_TOOLS = new Set(['taskstop', 'killshell', 'killbash']);
+/** User rows that are not a prompt typed by a person. */
+const NON_PROMPT_PREFIXES = [
+  '<task-notification>',
+  '<command-name>',
+  '<local-command-stdout>',
+  '<local-command-caveat>',
+  '<system-reminder>',
+  'Caveat:',
+  '[Request interrupted',
+] as const;
+
+const tagText = (body: string, tag: string): string | null => {
+  const match = new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(body);
+  return match ? readString(match[1]) : null;
+};
+
+/**
+ * Task ids whose end a record reports. Claude Code writes the end of a
+ * background task as a `<task-notification>` with a `<status>`: a user row, or
+ * a queued input (`queue-operation`, `queued_command` attachment) when it
+ * arrives while the agent is busy. Monitor events carry no status.
+ */
+const endedTaskIds = (record: JsonRecord, message: JsonRecord | null): string[] => {
+  const carriers: unknown[] = [record.content, asRecord(record.attachment)?.prompt];
+  if (typeof message?.content === 'string') carriers.push(message.content);
+  for (const part of contentParts(message)) carriers.push(part.text);
+  const ids: string[] = [];
+  for (const carrier of carriers) {
+    if (typeof carrier !== 'string' || !carrier.includes('<task-notification>')) continue;
+    for (const match of carrier.matchAll(TASK_NOTIFICATION_RE)) {
+      const id = tagText(match[1], 'task-id');
+      if (id && tagText(match[1], 'status')) ids.push(id);
+    }
+  }
+  return ids;
+};
+
+const isHumanPrompt = (record: JsonRecord, message: JsonRecord | null): boolean => {
+  const originKind = readString(asRecord(record.origin)?.kind);
+  if (originKind) return originKind === 'human';
+  if (record.isMeta === true || record.isCompactSummary === true) return false;
+  const parts = contentParts(message);
+  if (parts.some((part) => readString(part.type) === 'tool_result')) return false;
+  const texts = typeof message?.content === 'string'
+    ? [message.content]
+    : parts.flatMap((part) => (typeof part.text === 'string' ? [part.text] : []));
+  return texts.some((text) => {
+    const trimmed = text.trimStart();
+    return trimmed.length > 0 && !NON_PROMPT_PREFIXES.some((prefix) => trimmed.startsWith(prefix));
+  });
+};
+
+/** The background task a tool result started: a backgrounded shell command or a Monitor watch. */
+const startedTaskId = (
+  record: JsonRecord,
+  message: JsonRecord | null,
+  toolNames: ReadonlyMap<string, string>,
+): string | null => {
+  const result = asRecord(record.toolUseResult);
+  if (!result) return null;
+  const shellTaskId = readString(result.backgroundTaskId);
+  if (shellTaskId) return shellTaskId;
+  // Other tools (the task list among them) also return a `taskId`.
+  const monitorTaskId = readString(result.taskId);
+  if (!monitorTaskId || result.persistent === true) return null;
+  const toolUseId = readString(contentParts(message).find((part) => readString(part.type) === 'tool_result')?.tool_use_id);
+  return toolUseId && normalizeToolName(toolNames.get(toolUseId) ?? '') === 'monitor' ? monitorTaskId : null;
+};
+
+/**
+ * Counts the background tasks started since the latest human prompt that
+ * have not ended. A new prompt starts a new piece of work, so tasks left from
+ * an earlier one (a dev server, a missed notice) do not keep the pane busy.
+ */
+const countPendingBackgroundTasks = (records: JsonRecord[], agentStartedAtMs?: number): number => {
+  const pending = new Set<string>();
+  const toolNames = new Map<string, string>();
+  for (const record of records) {
+    const type = readString(record.type)?.toLowerCase();
+    const message = asRecord(record.message);
+    if (type === 'assistant') {
+      for (const part of contentParts(message)) {
+        if (readString(part.type) !== 'tool_use') continue;
+        const name = readString(part.name) ?? '';
+        const id = readString(part.id);
+        if (id) toolNames.set(id, name);
+        if (TASK_STOP_TOOLS.has(normalizeToolName(name))) {
+          const input = asRecord(part.input);
+          const taskId = readString(input?.task_id) ?? readString(input?.shell_id);
+          if (taskId) pending.delete(taskId);
+        }
+      }
+      continue;
+    }
+    for (const id of endedTaskIds(record, message)) pending.delete(id);
+    if (type !== 'user') continue;
+    if (isHumanPrompt(record, message)) {
+      pending.clear();
+      continue;
+    }
+    const taskId = startedTaskId(record, message, toolNames);
+    if (!taskId) continue;
+    const startedAtMs = Date.parse(readString(record.timestamp) ?? '');
+    if (agentStartedAtMs !== undefined && Number.isFinite(startedAtMs) && startedAtMs < agentStartedAtMs) continue;
+    pending.add(taskId);
+  }
+  return pending.size;
+};
+
+const parseClaudeTurnEvidence = (records: JsonRecord[]): TurnEvidence => {
   let turnEnded = false;
   for (let index = records.length - 1; index >= 0; index -= 1) {
     const record = records[index];
@@ -280,9 +419,14 @@ const parseClaudeEvidence = (records: JsonRecord[]): ExternalSessionParsedActivi
 export function parseExternalJsonlActivityEvidence(
   _kind: LLMProvider,
   tailText: string,
+  options: ExternalSessionActivityParseOptions = {},
 ): ExternalSessionParsedActivityEvidence {
   const records = parseJsonLines(tailText);
-  return parseClaudeEvidence(records);
+  const backgroundTasks = countPendingBackgroundTasks(records, options.agentStartedAtMs);
+  return {
+    ...parseClaudeTurnEvidence(records),
+    ...(backgroundTasks > 0 ? { backgroundTasks } : {}),
+  };
 }
 
 export function parseExternalJsonlActivity(
@@ -426,6 +570,7 @@ async function readJsonlActivityEvidence(
   kind: LLMProvider,
   providerSessionId: string,
   filePath: string,
+  options: ExternalSessionActivityParseOptions,
 ): Promise<ExternalSessionActivityEvidenceReadResult> {
   try {
     const tail = await readFileTail(filePath);
@@ -435,7 +580,7 @@ async function readJsonlActivityEvidence(
         kind,
         providerSessionId,
         fileTailEvidenceDigest(tail),
-        parseExternalJsonlActivityEvidence(kind, tail.text),
+        parseExternalJsonlActivityEvidence(kind, tail.text, options),
       ),
     };
   } catch {
@@ -450,6 +595,7 @@ export async function readExternalSessionActivityEvidenceDetailed(input: {
   kind: LLMProvider;
   providerSessionId: string | null | undefined;
   jsonlPath: string | null | undefined;
+  agentStartedAtMs?: number;
 }): Promise<ExternalSessionActivityEvidenceReadResult> {
   if (!input.providerSessionId) {
     return {
@@ -465,7 +611,9 @@ export async function readExternalSessionActivityEvidenceDetailed(input: {
       reasonCode: 'transcript_path_unavailable',
     };
   }
-  return readJsonlActivityEvidence(input.kind, input.providerSessionId, input.jsonlPath);
+  return readJsonlActivityEvidence(input.kind, input.providerSessionId, input.jsonlPath, {
+    agentStartedAtMs: input.agentStartedAtMs,
+  });
 }
 
 export async function readExternalSessionActivityDetailed(input: {
@@ -525,7 +673,7 @@ const appSessionMetadata = (
  * route and completion monitor make the same availability decision.
  */
 async function resolveExternalSessionActivityUncached(
-  session: Pick<ExternalCliSession, 'kind' | 'providerSessionId' | 'binding'>,
+  session: Pick<ExternalCliSession, 'kind' | 'providerSessionId' | 'binding' | 'startedAtMs'>,
   dependencies: ExternalSessionActivityResolverDependencies = {},
 ): Promise<ExternalSessionActivityResolutionResult> {
   // Only Claude Code has a transcript bound to its pane. A Codex pane is a
@@ -574,6 +722,7 @@ async function resolveExternalSessionActivityUncached(
         kind,
         providerSessionId: session.providerSessionId,
         jsonlPath: appSession?.jsonl_path ?? null,
+        ...(session.startedAtMs === undefined ? {} : { agentStartedAtMs: session.startedAtMs }),
       }),
       readTranscriptEnded({
         kind: session.kind,
@@ -594,6 +743,7 @@ async function resolveExternalSessionActivityUncached(
     status: 'resolved',
     activity: activityResult.evidence.activity,
     terminalOutcome: activityResult.evidence.terminalOutcome,
+    ...(activityResult.evidence.backgroundTasks ? { backgroundTasks: activityResult.evidence.backgroundTasks } : {}),
     evidenceCursor: activityResult.evidence.evidenceCursor,
     evidenceDigest: activityResult.evidence.evidenceDigest,
     appSession: appSessionMetadata(appSession),
@@ -614,7 +764,7 @@ const activityResolutionCache = new Map<string, {
  * The bounded TTL remains a correctness fallback for missed filesystem events.
  */
 export async function resolveExternalSessionActivity(
-  session: Pick<ExternalCliSession, 'kind' | 'providerSessionId' | 'binding'>,
+  session: Pick<ExternalCliSession, 'kind' | 'providerSessionId' | 'binding' | 'startedAtMs'>,
   dependencies: ExternalSessionActivityResolverDependencies = {},
 ): Promise<ExternalSessionActivityResolutionResult> {
   if (session.kind === 'claude' && !hasVerifiedTranscriptBinding(session)) {
@@ -628,7 +778,9 @@ export async function resolveExternalSessionActivity(
     return resolveExternalSessionActivityUncached(session, dependencies);
   }
 
-  const key = `${session.kind}\0${session.providerSessionId}`;
+  // A resumed session keeps its id under a new process, whose start bounds
+  // which background tasks still run.
+  const key = `${session.kind}\0${session.providerSessionId}\0${session.startedAtMs ?? ''}`;
   const version = transcriptChangeVersion(session.kind, session.providerSessionId);
   const now = Date.now();
   const cached = activityResolutionCache.get(key);

@@ -2,7 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import type { NormalizedMessage } from '../shared/types';
-import { mapSessionStatus, summarizeToolInput, TOOL_LIMIT, toMobileTurns } from '../modules/dodo/mobile-transcript';
+import {
+  backgroundWaitCount,
+  mapSessionStatus,
+  summarizeToolInput,
+  TOOL_LIMIT,
+  toMobileTurns,
+} from '../modules/dodo/mobile-transcript';
 
 const base = { sessionId: 's', timestamp: '2026-12-05T10:00:00.000Z', provider: 'claude' } as const;
 const msg = (partial: Partial<NormalizedMessage> & Pick<NormalizedMessage, 'id' | 'kind'>): NormalizedMessage =>
@@ -96,6 +102,30 @@ test('mapSessionStatus derives RUN / WAIT / READY / ERROR from activity and appr
   assert.equal(mapSessionStatus({ pendingPrompt: false, activity: 'waiting_user', terminalOutcome: 'failed' }), 'ERROR');
   assert.equal(mapSessionStatus({ pendingPrompt: false, activity: 'waiting_user', terminalOutcome: 'reply_ready' }), 'READY');
   assert.equal(mapSessionStatus({ pendingPrompt: false }), 'READY');
+});
+
+test('an ended turn that waits on background tasks keeps the session running', () => {
+  const waiting = { pendingPrompt: false, activity: 'waiting_user', terminalOutcome: 'reply_ready', backgroundTasks: 2 } as const;
+  assert.equal(mapSessionStatus(waiting), 'RUN');
+  assert.equal(backgroundWaitCount(waiting), 2);
+  assert.equal(backgroundWaitCount({ ...waiting, terminalOutcome: 'none' }), 2);
+
+  // A menu on screen, a failed turn, or a turn still in progress is not a background wait.
+  for (const input of [
+    { ...waiting, pendingPrompt: true },
+    { ...waiting, terminalOutcome: 'failed' as const },
+    { ...waiting, activity: 'running' as const },
+    { ...waiting, activity: 'asking_user' as const },
+  ]) {
+    assert.equal(backgroundWaitCount(input), 0, JSON.stringify(input));
+  }
+  assert.equal(mapSessionStatus({ ...waiting, pendingPrompt: true }), 'WAIT');
+  assert.equal(mapSessionStatus({ ...waiting, terminalOutcome: 'failed' }), 'ERROR');
+
+  for (const backgroundTasks of [0, -1, 1.5, Number.NaN, undefined]) {
+    assert.equal(backgroundWaitCount({ ...waiting, backgroundTasks }), 0, String(backgroundTasks));
+    assert.equal(mapSessionStatus({ ...waiting, backgroundTasks }), 'READY', String(backgroundTasks));
+  }
 });
 
 test('tool images reach the phone as references, never as base64', () => {

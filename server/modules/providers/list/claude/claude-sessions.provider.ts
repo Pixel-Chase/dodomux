@@ -530,6 +530,51 @@ function isInternalContent(content: string): boolean {
   return INTERNAL_CONTENT_PREFIXES.some((prefix) => content.startsWith(prefix));
 }
 
+const SYSTEM_REMINDER_OPEN = '<system-reminder>';
+const SYSTEM_REMINDER_CLOSE = '</system-reminder>';
+const CODE_FENCE_RE = /^(`{3,}|~{3,})/;
+
+/**
+ * The model sometimes repeats a `<system-reminder>` it was shown, such as
+ * "Waiting for background task …", at the end of its reply, and Claude Code
+ * prints it as is. A reply bubble leaves out such blocks when they stand on
+ * their own lines outside a code fence, so a reply that quotes the tag inline
+ * or in a code sample keeps it.
+ */
+export function stripSystemReminderBlocks(text: string): string {
+  if (!text.includes(SYSTEM_REMINDER_OPEN)) return text;
+  const lines = text.split('\n');
+  const kept: string[] = [];
+  let fence: string | null = null;
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+    const trimmed = line.trim();
+    if (fence !== null) {
+      if (trimmed.startsWith(fence) && new Set(trimmed).size === 1) fence = null;
+      kept.push(line);
+      continue;
+    }
+    const fenceMatch = CODE_FENCE_RE.exec(trimmed);
+    if (fenceMatch) {
+      fence = fenceMatch[1];
+      kept.push(line);
+      continue;
+    }
+    if (trimmed.startsWith(SYSTEM_REMINDER_OPEN)) {
+      let end = index;
+      while (end < lines.length && !lines[end].trimEnd().endsWith(SYSTEM_REMINDER_CLOSE)) end += 1;
+      if (end < lines.length) {
+        index = end;
+        continue;
+      }
+    }
+    kept.push(line);
+  }
+  while (kept.length > 0 && !kept[0].trim()) kept.shift();
+  while (kept.length > 0 && !kept[kept.length - 1].trim()) kept.pop();
+  return kept.join('\n');
+}
+
 /**
  * Claude wraps local slash-command metadata in lightweight XML-like tags inside
  * a plain string payload. We intentionally parse only the small tag surface we
@@ -898,7 +943,8 @@ export class ClaudeSessionsProvider implements IProviderSessions {
       if (Array.isArray(raw.message.content)) {
         let partIndex = 0;
         for (const part of raw.message.content) {
-          if (part.type === 'text' && part.text) {
+          const text = part.type === 'text' && typeof part.text === 'string' ? stripSystemReminderBlocks(part.text) : '';
+          if (text) {
             messages.push(createNormalizedMessage({
               id: `${baseId}_${partIndex}`,
               sessionId,
@@ -906,7 +952,7 @@ export class ClaudeSessionsProvider implements IProviderSessions {
               provider: PROVIDER,
               kind: 'text',
               role: 'assistant',
-              content: part.text,
+              content: text,
               ...(assistantModel ? { model: assistantModel } : {}),
             }));
           } else if (part.type === 'tool_use') {
@@ -935,16 +981,19 @@ export class ClaudeSessionsProvider implements IProviderSessions {
           partIndex++;
         }
       } else if (typeof raw.message.content === 'string') {
-        messages.push(createNormalizedMessage({
-          id: baseId,
-          sessionId,
-          timestamp: ts,
-          provider: PROVIDER,
-          kind: 'text',
-          role: 'assistant',
-          content: raw.message.content,
-          ...(assistantModel ? { model: assistantModel } : {}),
-        }));
+        const text = stripSystemReminderBlocks(raw.message.content);
+        if (text) {
+          messages.push(createNormalizedMessage({
+            id: baseId,
+            sessionId,
+            timestamp: ts,
+            provider: PROVIDER,
+            kind: 'text',
+            role: 'assistant',
+            content: text,
+            ...(assistantModel ? { model: assistantModel } : {}),
+          }));
+        }
       }
       return messages;
     }

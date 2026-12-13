@@ -15,7 +15,7 @@ one through `index.ts` only.
 | Pane discovery | `host-discovery-snapshot` (one shared `tmux list-panes` + `ps` capture), `local-tmux-discovery` (explicit sockets, see `docs/TMUX-DISCOVERY.md`), `external-cli-sessions/*` (classification, Claude transcript binding), `discovery-collector` (snapshots with presence grace) |
 | Verification and actions | `tmux-fresh-verifier` (the only place a `VerifiedTmuxActionTarget` is created), `tmux-pane-actions` (capture, text, keys, raw input), `tmux-runner`, `tmux-view-session` (private grouped sessions for the full terminal), `attach-capability`, `pane-output-stream` |
 | Prompts | `tmux-interactive-prompt` (approvals, plan confirmations, questions), `tmux-ask-selection` (free-text answer screens), `tmux-output-activity-monitor` + `tmux-input-occurrence` (screen-based "needs input" detection) |
-| Transcripts | `provider.registry` with `list/claude`, `sessions.service`, `sessions-watcher` + `session-indexing-scheduler`, `external-session-activity` (RUN/WAIT/READY from transcript activity), `transcript-change` |
+| Transcripts | `provider.registry` with `list/claude`, `sessions.service`, `sessions-watcher` + `session-indexing-scheduler`, `external-session-activity` (RUN/WAIT/READY from transcript activity; an ended turn whose background tasks still run stays RUN), `transcript-change` |
 | Starting an agent | `provider.routes.ts` (`POST /sessions/external/spawn`, `GET /fs/dir-suggestions`), `external-cli-sessions/inference-and-spawn`, `tmux-spawn-scope`, `full-access-spawn-policy`, `tmux-session-name`, `home-dirs` |
 | Claude models | `claude-model-catalog` (the `/model` list read from the installed Claude Code, served at `GET /api/dodo/claude/models`) |
 

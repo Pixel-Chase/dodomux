@@ -84,8 +84,10 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({
     () => (!claudeModelCatalog && claudeModelsLoading ? [] : buildClaudeModelOptions(claudeModelCatalog, t)),
     [claudeModelCatalog, claudeModelsLoading, t],
   );
+  // Waiting on background tasks, the agent's prompt is idle.
+  const backgroundTasks = session.backgroundTasks ?? 0;
   const modelDisabled =
-    session.status !== 'READY'
+    (session.status !== 'READY' && backgroundTasks === 0)
     || Boolean(session.pendingPrompt)
     || Boolean(session.attention);
 
@@ -128,11 +130,16 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({
               key={session.id}
               busy={busyAction}
               messages={messages}
+              backgroundTasks={backgroundTasks}
+              // Esc and Ctrl-C at an idle prompt do not stop background tasks;
+              // the terminal lists them for that.
               stopOptions={
-                onInterruptRun && [
-                  { id: 'Escape', label: t('convo.stopEsc'), onSelect: () => void onInterruptRun('Escape') },
-                  { id: 'CtrlC', label: t('convo.stopCtrlC'), mono: true, onSelect: () => void onInterruptRun('CtrlC') },
-                ]
+                onInterruptRun && backgroundTasks === 0
+                  ? [
+                      { id: 'Escape', label: t('convo.stopEsc'), onSelect: () => void onInterruptRun('Escape') },
+                      { id: 'CtrlC', label: t('convo.stopCtrlC'), mono: true, onSelect: () => void onInterruptRun('CtrlC') },
+                    ]
+                  : undefined
               }
             />
           )}

@@ -5,6 +5,7 @@ import express from 'express';
 import type { WebSocketServer } from 'ws';
 
 import {
+  backgroundWaitCount,
   defaultDodoUploadRoot,
   discoverSessionSkills,
   dodoSessionId,
@@ -17,6 +18,7 @@ import {
   summarizeScreenTail,
   toMobileTurns,
   validateIncomingImages,
+  type DodoSessionStatusInput,
   type DodoSkillItem,
   type MobileTurn,
 } from '@/modules/dodo/index.js';
@@ -120,6 +122,11 @@ export type DodoTakeoverSession = {
   projectPath: string;
   branch: string;
   status: DodoSessionStatus;
+  /**
+   * Background tasks the agent's ended turn waits on (status `RUN`, prompt
+   * idle); 0 otherwise. Claude Code resumes the agent when each one ends.
+   */
+  backgroundTasks: number;
   tmux: DodoTmuxCoordinate;
   generation: DodoProcessGeneration;
   activeForegroundProcess: string;
@@ -470,8 +477,9 @@ async function scanHostSessions(deps: DodoTakeoverDeps, onlyId?: string): Promis
     // process names. A pane without one stays `unavailable`.
     let transcript: DodoTranscriptState = 'unavailable';
     let appSessionId: string | null = null;
-    let activity: Parameters<typeof mapSessionStatus>[0]['activity'];
-    let terminalOutcome: Parameters<typeof mapSessionStatus>[0]['terminalOutcome'];
+    let activity: DodoSessionStatusInput['activity'];
+    let terminalOutcome: DodoSessionStatusInput['terminalOutcome'];
+    let backgroundTasks: number | undefined;
     if (provider === 'claude' && hasVerifiedTranscriptBinding(ext)) {
       try {
         const resolution = await deps.resolveActivity(ext);
@@ -479,6 +487,7 @@ async function scanHostSessions(deps: DodoTakeoverDeps, onlyId?: string): Promis
         if (resolution.status === 'resolved') {
           activity = resolution.activity;
           terminalOutcome = resolution.terminalOutcome;
+          backgroundTasks = resolution.backgroundTasks;
         }
       } catch {
         appSessionId = null;
@@ -488,6 +497,12 @@ async function scanHostSessions(deps: DodoTakeoverDeps, onlyId?: string): Promis
 
     const paneAlias = typeof ext.alias === 'string' && ext.alias.trim() ? ext.alias.trim() : null;
     const branch = await deps.readGitBranch(ext.cwd).catch(() => '');
+    const statusInput: DodoSessionStatusInput = {
+      pendingPrompt: screenHasPrompt || attention !== null,
+      activity,
+      terminalOutcome,
+      backgroundTasks,
+    };
     const summary: DodoTakeoverSession = {
       id,
       provider,
@@ -495,7 +510,8 @@ async function scanHostSessions(deps: DodoTakeoverDeps, onlyId?: string): Promis
       alias: paneAlias,
       projectPath: ext.cwd || '~',
       branch,
-      status: mapSessionStatus({ pendingPrompt: screenHasPrompt || attention !== null, activity, terminalOutcome }),
+      status: mapSessionStatus(statusInput),
+      backgroundTasks: backgroundWaitCount(statusInput),
       tmux: {
         socketPath: ext.tmux.socketPath,
         sessionId: ext.tmux.sessionId,
@@ -811,7 +827,9 @@ export function createDodoTakeoverRouter(overrides: Partial<DodoTakeoverDeps> = 
       if (!item) {
         return res.status(404).json({ error: 'tmux pane session not found.', code: 'SESSION_NOT_FOUND' });
       }
-      if (item.summary.status !== 'READY' || item.summary.pendingPrompt || item.summary.attention) {
+      // While the agent only waits on background tasks its prompt is idle.
+      const idle = item.summary.status === 'READY' || item.summary.backgroundTasks > 0;
+      if (!idle || item.summary.pendingPrompt || item.summary.attention) {
         return res.status(409).json({
           error: 'Model can only be changed while the session is idle.',
           code: 'MODEL_SWITCH_BUSY',

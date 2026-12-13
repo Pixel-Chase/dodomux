@@ -17,15 +17,19 @@ const WAVE_BAR_DELAYS_MS = [0, 170, 340, 110] as const;
  * Codex tasks. Mount it only while the agent runs and key it by the stop
  * target, so a confirmation never carries over to another target. The first
  * option is the primary one. Without options there is no stop control.
+ * With `backgroundTasks` the turn has ended and the agent waits on that many
+ * background tasks, which names the wait instead of the last turn's stage.
  */
 export function RunningBar({
   busy,
   messages,
   stopOptions,
+  backgroundTasks = 0,
 }: {
   busy?: boolean;
   messages?: readonly RunningStageTurn[];
   stopOptions?: StopOption[];
+  backgroundTasks?: number;
 }) {
   const { t } = useI18n();
   const [confirming, setConfirming] = useState(false);
@@ -35,13 +39,15 @@ export function RunningBar({
 
   const stage = useMemo(() => deriveRunningStage(messages), [messages]);
   const stageText =
-    stage.kind === 'tool'
-      ? t('convo.running.tool', { tool: stage.toolName })
-      : stage.kind === 'thinking'
-        ? t('convo.running.thinking')
-        : stage.kind === 'responding'
-          ? t('convo.running.responding')
-          : t('convo.running');
+    backgroundTasks > 0
+      ? t('convo.running.background', { count: backgroundTasks })
+      : stage.kind === 'tool'
+        ? t('convo.running.tool', { tool: stage.toolName })
+        : stage.kind === 'thinking'
+          ? t('convo.running.thinking')
+          : stage.kind === 'responding'
+            ? t('convo.running.responding')
+            : t('convo.running');
 
   return (
     <div className="space-y-1.5 px-1.5">
