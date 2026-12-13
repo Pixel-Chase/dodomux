@@ -469,7 +469,7 @@ export const zh = {
   'diagnostics.retry': '上报失败，将自动重试',
   'diagnostics.unavailable': '当前浏览器无法启用诊断',
   'diagnostics.mark': '标记',
-  'diagnostics.marked': '已标记',
+  'diagnostics.marked': '已暂存',
   'settings.viewportDiagnostics': '视口诊断',
   'settings.viewportDiagnostics.body': '在屏幕顶部显示窗口和键盘尺寸，用于排查 iOS 上的布局错位。',
   'settings.install': '将 DodoMux 安装为应用',

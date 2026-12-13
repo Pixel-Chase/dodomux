@@ -472,7 +472,7 @@ export const en = {
   'diagnostics.retry': 'Upload failed. Retrying automatically.',
   'diagnostics.unavailable': 'Diagnostics unavailable in this browser',
   'diagnostics.mark': 'Mark',
-  'diagnostics.marked': 'Marked',
+  'diagnostics.marked': 'Queued',
   'settings.viewportDiagnostics': 'Viewport diagnostics',
   'settings.viewportDiagnostics.body': 'Show window and keyboard sizes at the top of the screen, to track down iOS layout shifts.',
   'settings.install': 'Install DodoMux as an app',

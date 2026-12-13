@@ -44,6 +44,7 @@ test('诊断接口拒收多余字段、过期数据、过大请求，重试不�
   };
   assert.equal(await post(batch, { cookie: '', origin }), 401);
   assert.equal(await post(batch, { cookie, origin: 'https://wrong.example.com' }), 403);
+  assert.equal(await post(batch, { cookie, origin: 'null' }), 403);
   const e = batch.events[0];
   for (const invalid of [{ url: '/secret' }, { kind: 'private' }, { at: at - RETENTION_MS - 1 },
     { gap: 'text' }, { seq: -1 }, { kind: 'frames', bins: ['text'] }]) {
