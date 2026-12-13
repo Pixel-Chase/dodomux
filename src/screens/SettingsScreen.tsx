@@ -6,6 +6,7 @@ import { AppHeader } from '../components/AppHeader';
 import type { NavTarget } from '../components/BottomNav';
 import { ClaudeQuotaConsentSheet } from '../components/ClaudeQuotaConsentSheet';
 import { ConnectionPill } from '../components/ConnectionPill';
+import { setReporting, useReportingSetting } from '../components/DiagnosticReporting';
 import { MaterialIcon } from '../components/MaterialIcon';
 import { TabScreen } from '../components/TabScreen';
 import { setViewportDiagnostics, useViewportDiagnosticsEnabled } from '../components/ViewportDiagnostics';
@@ -311,6 +312,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 }) => {
   const { t, locale, setLocale } = useI18n();
   const { preference: themePreference, setPreference: setThemePreference } = useTheme();
+  const reporting = useReportingSetting();
   const viewportDiagnostics = useViewportDiagnosticsEnabled();
   const [deviceCount, setDeviceCount] = useState<number | null>(null);
   const [eventPrefs, setEventPrefs] = useState<NotificationEventPrefs>({
@@ -695,6 +697,20 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 checked={viewportDiagnostics}
                 onChange={() => setViewportDiagnostics(!viewportDiagnostics)}
                 label={t('settings.viewportDiagnostics')}
+              />
+            </div>
+            <div className="flex items-center justify-between gap-4 px-4 py-3.5">
+              <div className="min-w-0">
+                <p className="text-sm text-ink">{t('diagnostics.title')}</p>
+                <p className="mt-0.5 text-xs leading-relaxed text-muted">{t('diagnostics.body')}</p>
+                {(reporting.enabled || reporting.state === 'unavailable') && (
+                  <p role="status" className="mt-1 text-xs text-mint">{t(`diagnostics.${reporting.state}`)}</p>
+                )}
+              </div>
+              <Switch
+                checked={reporting.enabled}
+                onChange={() => setReporting(!reporting.enabled)}
+                label={t('diagnostics.title')}
               />
             </div>
           </div>

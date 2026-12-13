@@ -49,6 +49,7 @@ const c = {
 const packageJson = JSON.parse(fs.readFileSync(path.join(APP_ROOT, 'package.json'), 'utf8'));
 
 const VALUE_OPTIONS = new Map([
+  ['--since', 'since'],
   ['--port', 'serverPort'],
   ['-p', 'serverPort'],
   ['--database-path', 'databasePath'],
@@ -288,6 +289,12 @@ Devices:
   devices list              List bound Passkey devices
   devices revoke <id>       Revoke a Passkey device and sign out every session
 
+Diagnostics:
+  diagnostics summary [--since 24h]   Show counts and recent event ids
+  diagnostics list [--since 30m]      List individual events by event time
+  diagnostics inspect <id>            Show two minutes before and 15 seconds after an event
+  diagnostics clear --yes             Delete all stored diagnostic events
+
 Maintenance:
   update [version]          Update to the latest release (--check to check only, --force to reinstall)
   uninstall [--purge]       Remove the service and installed releases (--purge also deletes data)
@@ -361,6 +368,11 @@ export async function runDodoCli(args = process.argv.slice(2)) {
     case 'pair':
       await runPairCommand();
       break;
+    case 'diagnostics': {
+      const { runDiagnostics } = await import('./cli-commands/diagnostics.js');
+      await runDiagnostics(subcommand, target, options);
+      break;
+    }
     case 'devices':
       await runDevicesCommand(subcommand, target);
       break;

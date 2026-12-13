@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ClaudeModelCatalog } from '../shared/claude-models';
 
 import { CloseSessionDialog, type CloseSessionMode } from './components/CloseSessionDialog';
+import { DiagnosticReporting, setReporting } from './components/DiagnosticReporting';
 import { PasskeyGate } from './components/PasskeyGate';
 import { SwUpdateBanner } from './components/PwaBanners';
 import { SessionAliasDialog, type AliasSaveResult } from './components/SessionAliasDialog';
@@ -807,6 +808,7 @@ export const App: React.FC = () => {
   };
 
   const handleLogout = async () => {
+    setReporting(false);
     clearAllComposerDrafts();
     // A signed-out device must stop receiving notifications about the sessions.
     try {
@@ -865,6 +867,7 @@ export const App: React.FC = () => {
 
   return (
     <>
+      <DiagnosticReporting route={route} />
       <ViewportDiagnostics />
       {updateReady && <SwUpdateBanner applying={applyingUpdate} onUpdate={applyUpdate} />}
       {(route.name === 'list' || route.name === 'codex') && (

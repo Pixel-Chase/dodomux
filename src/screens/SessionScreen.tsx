@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import type { ClaudeModelCatalog } from '../../shared/claude-models';
 import { AppHeader, BackButton } from '../components/AppHeader';
 import { ConversationPane } from '../components/ConversationPane';
+import { DiagnosticMark } from '../components/DiagnosticReporting';
 import { MaterialIcon } from '../components/MaterialIcon';
 import { ConversationStatusDot } from '../components/ConversationStatusDot';
 import { ProviderIcon } from '../components/ProviderIcon';
@@ -143,6 +144,7 @@ export const SessionScreen: React.FC<SessionScreenProps> = (props) => {
               </div>
             </div>
           )}
+          {!inTerminal && <DiagnosticMark />}
         </div>
       }
       right={

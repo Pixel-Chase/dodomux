@@ -43,7 +43,8 @@ import { CodexTasks } from './modules/codex-tasks/index.js';
 import { createCodexTaskRouter } from './routes/codex-tasks.js';
 import { createDodoStatusRouter } from './routes/dodo-status.js';
 import { buildExternalCliRuntimePath } from './modules/providers/services/external-cli-sessions.service.js';
-import { initializeDatabase, sessionsDb } from './modules/database/index.js';
+import { createDiagnosticsRouter } from './routes/diagnostics.js';
+import { initializeDatabase, sessionsDb, viewportEvents } from './modules/database/index.js';
 import {
   notifyTmuxInputRequiredIfWatched,
   startCompletionOutboxDispatcher,
@@ -157,6 +158,8 @@ export function createDodoAppInstance({ serveStaticSpa = true } = {}) {
       },
     }),
   );
+
+  app.use('/api/dodo/diagnostics', authenticateToken, createDiagnosticsRouter());
 
   app.use(
     '/api/auth',
@@ -307,7 +310,12 @@ export async function initializeDodoBackgroundServices(discoveryCollector, codex
   // Shared Codex tasks: waiting and finished turns. It only reads the task list.
   const codexTaskMonitor = codexTasks ? startCodexTaskMonitor(() => codexTasks.list()) : { stop() {} };
 
-  return { completionOutboxDispatcher, statusAlertMonitor, codexTaskMonitor };
+  const pruneDiagnostics = () => {
+    try { viewportEvents.prune(); } catch { /* Retry on the next upload or scheduled cleanup. */ }
+  };
+  pruneDiagnostics();
+  const diagnosticsTimer = setInterval(pruneDiagnostics, 3600_000).unref();
+  return { completionOutboxDispatcher, statusAlertMonitor, codexTaskMonitor, diagnosticsTimer };
 }
 
 function formatHostForUrl(host) {
@@ -375,6 +383,7 @@ export async function startStandaloneDodoServer() {
     runtime.server.close();
     for (const client of runtime.wss.clients) client.terminate();
     runtime.wss.close();
+    clearInterval(bg.diagnosticsTimer);
     bg.statusAlertMonitor.stop();
     bg.codexTaskMonitor.stop();
     await bg.completionOutboxDispatcher.stop().catch(() => {});

@@ -18,6 +18,7 @@ import { AppHeader, BackButton } from '../components/AppHeader';
 import { ConversationComposer } from '../components/ConversationComposer';
 import { ConversationStatusDot } from '../components/ConversationStatusDot';
 import { ConversationView } from '../components/ConversationView';
+import { DiagnosticMark } from '../components/DiagnosticReporting';
 import { MaterialIcon } from '../components/MaterialIcon';
 import { PromptCard, promptButtonTone } from '../components/PromptCard';
 import { ProviderIcon } from '../components/ProviderIcon';
@@ -405,6 +406,7 @@ export function CodexTaskScreen({
                 {data?.task.title || t('task.title')}
               </h1>
             </div>
+            <DiagnosticMark />
           </div>
         }
       />
