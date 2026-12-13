@@ -948,6 +948,7 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
           {canToggleExpand && (
             <button
               type="button"
+              data-diagnostic={expanded ? 'collapse' : 'expand'}
               onClick={() => setExpanded((value) => !value)}
               aria-label={expanded ? t('convo.collapseInput') : t('convo.expandInput')}
               title={expanded ? t('convo.collapseInput') : t('convo.expandInput')}
@@ -969,6 +970,7 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
               <button
                 type="button"
                 disabled={busy || processingImages || images.length >= MAX_UPLOAD_IMAGES}
+                data-diagnostic="attachment"
                 onClick={() => fileInputRef.current?.click()}
                 aria-label={
                   images.length > 0
@@ -1002,6 +1004,7 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
               <button
                 type="button"
                 disabled={busy}
+                data-diagnostic="skills"
                 aria-expanded={manualSkillSheetOpen}
                 aria-label={t('convo.skills')}
                 title={t('convo.skills')}
@@ -1057,6 +1060,7 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
               <button
                 type="button"
                 disabled={busy}
+                data-diagnostic="models"
                 aria-expanded={modelPopoverOpen}
                 aria-label={`${t('convo.model.select')}: ${modelPillLabel}`}
                 title={`${t('convo.model.select')}: ${modelPillLabel}`}
@@ -1085,6 +1089,7 @@ export const ConversationComposer: React.FC<ConversationComposerProps> = ({
             )}
 
             <button
+              data-diagnostic="submit"
               type="submit"
               disabled={!canSend}
               aria-label={t('convo.send')}

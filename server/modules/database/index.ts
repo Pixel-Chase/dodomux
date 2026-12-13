@@ -47,3 +47,5 @@ export {
   type PasskeyCredentialRecord,
   type PublicPasskeyDevice,
 } from '@/modules/database/repositories/passkey-auth.js';
+
+export { viewportEvents } from '@/modules/database/repositories/viewport-events.js';

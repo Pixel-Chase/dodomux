@@ -21,6 +21,9 @@ export type ViewportSnapshot = {
   stable: StableSize;
   keyboard: boolean;
   fallback: number | null;
+  touchPhase: number;
+  measured: number;
+  reference: number;
   standalone: boolean;
   /** Times the document was scrolled back to the top under the app frame. */
   resets: number;
@@ -31,13 +34,15 @@ export type ViewportSnapshot = {
 let snapshot: ViewportSnapshot | null = null;
 const listeners = new Set<() => void>();
 
-function subscribe(listener: () => void): () => void {
+export function subscribeViewport(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
 
+export function currentViewport() { return snapshot; }
+
 export function useViewportSnapshot(): ViewportSnapshot | null {
-  return useSyncExternalStore(subscribe, () => snapshot, () => null);
+  return useSyncExternalStore(subscribeViewport, currentViewport, () => null);
 }
 
 /** The fixed app frame is on screen: the document itself never needs to scroll. */
@@ -152,7 +157,11 @@ export function useAppViewport(): void {
       else html.style.setProperty('--app-visible-height', `${frameHeight}px`);
       if (keyboard || fallback !== null) html.style.setProperty('--app-safe-bottom', '0px');
       else html.style.removeProperty('--app-safe-bottom');
-      snapshot = { reading, offsetTop, scrollY, stable, keyboard, fallback, standalone, resets, blocked };
+      snapshot = {
+        reading, offsetTop, scrollY, stable, keyboard, fallback, standalone, resets, blocked,
+        touchPhase: composerTouch ? (composerTouch.settled ? 2 : 1) : 0,
+        measured: measuredKeyboard?.height ?? 0, reference: keyboardState.reference.height,
+      };
       listeners.forEach((listener) => listener());
     };
 

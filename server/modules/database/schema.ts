@@ -34,6 +34,23 @@ export {
   VAPID_KEYS_TABLE_SCHEMA_SQL,
 };
 
+export const DIAGNOSTICS_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS viewport_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  received INTEGER NOT NULL,
+  device TEXT NOT NULL,
+  run TEXT NOT NULL,
+  seq INTEGER NOT NULL,
+  at INTEGER NOT NULL,
+  version TEXT NOT NULL,
+  ios TEXT NOT NULL,
+  standalone INTEGER NOT NULL,
+  event TEXT NOT NULL,
+  UNIQUE(run, seq)
+);
+CREATE INDEX IF NOT EXISTS viewport_events_received ON viewport_events(received);
+`;
+
 export const INIT_SCHEMA_SQL = `
 -- Initialize authentication database
 PRAGMA foreign_keys = ON;
@@ -67,4 +84,5 @@ ${APP_CONFIG_TABLE_SCHEMA_SQL}
 ${COMPLETION_NOTIFICATION_SCHEMA_SQL}
 ${FLEET_PERSISTENCE_SCHEMA_SQL}
 ${PASSKEY_AUTH_SCHEMA_SQL}
+${DIAGNOSTICS_SCHEMA_SQL}
 `;
