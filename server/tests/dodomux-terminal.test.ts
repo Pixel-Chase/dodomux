@@ -4,38 +4,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { looksLikeInteractivePrompt, summarizeScreenTail } from '../modules/dodo/screen-heuristics';
-
 process.env.DATABASE_PATH = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'dodomux-terminal-')), 'db.sqlite');
 const { sanitizeTmuxRawText, sendTmuxRawInput } = await import('../modules/providers/services/tmux-pane-actions.service.js');
 const { parseRawInput } = await import('../routes/dodo-takeover.js');
 const { parseHostDiscoveryPanes } = await import('../modules/providers/services/host-discovery-snapshot.service.js');
 const { isTmuxViewSessionName, isTmuxViewSessionOf, tmuxViewSessionName } = await import('../modules/providers/services/tmux-view-session.js');
-
-test('menus, checkbox lists and keyboard hints at the bottom of the screen ask for attention', () => {
-  assert.equal(looksLikeInteractivePrompt('Pick a model\n❯ 1. Opus\n  2. Sonnet\n'), true);
-  assert.equal(looksLikeInteractivePrompt('\u001b[1mChoose\u001b[0m\n› 1. Allow\n  2. Deny\n'), true);
-  assert.equal(looksLikeInteractivePrompt('Select checks\n[x] Lint\n[ ] Tests\n'), true);
-  assert.equal(looksLikeInteractivePrompt('Overwrite config? (y/n)'), true);
-  assert.equal(looksLikeInteractivePrompt('Some new dialog\n\nEsc to cancel · Enter to confirm'), true);
-});
-
-test('normal agent output and working status lines are not mistaken for prompts', () => {
-  assert.equal(looksLikeInteractivePrompt(''), false);
-  assert.equal(looksLikeInteractivePrompt('● Here is the plan:\n  1. Add tests\n  2. Fix bug\n\n> \n? for shortcuts'), false);
-  assert.equal(looksLikeInteractivePrompt('✻ Thinking… (esc to interrupt)'), false);
-  assert.equal(looksLikeInteractivePrompt('• Working (12s • esc to interrupt)\n› Write tests for @filename'), false);
-  // An old menu scrolled up beyond the tail is ignored.
-  assert.equal(looksLikeInteractivePrompt(`❯ 1. Yes\n  2. No\n${'output line\n'.repeat(30)}`), false);
-});
-
-test('summarizeScreenTail strips ANSI escape codes and skips blank trailing lines', () => {
-  assert.equal(
-    summarizeScreenTail('line 1\n\u001b[39m  \u001b[38;5;210m▸▸ bypass permissions on\u001b[39m\n\u001b[0m   \n'),
-    '▸▸ bypass permissions on',
-  );
-  assert.equal(summarizeScreenTail('\u001b[0m\n   \n'), '');
-});
 
 test('raw input bodies accept literal text and allowlisted key names only', () => {
   assert.deepEqual(parseRawInput({ text: '1' }), { text: '1', keys: [] });

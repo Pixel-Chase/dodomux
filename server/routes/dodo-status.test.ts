@@ -143,14 +143,14 @@ test('unreadable Claude settings answer 409 with the reason', async () => {
 test('event capture is independent, validates boolean input and hides local errors', async t => {
   let state = false;
   const { base, server } = await start({ hooks: {
-    enabled: async () => state,
+    registration: async () => ({ enabled: state, respond: false }),
     setEnabled: async value => { if (!value) throw new Error('private'); state = value; },
   } });
   t.after(() => stop(server));
   const url = base + '/claude-hooks';
   const put = (enabled: unknown) => fetch(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled }) });
-  assert.deepEqual(await (await fetch(url)).json(), { enabled: false });
+  assert.deepEqual(await (await fetch(url)).json(), { enabled: false, respond: false });
   assert.equal((await put('true')).status, 400);
-  assert.deepEqual(await (await put(true)).json(), { enabled: true });
+  assert.deepEqual(await (await put(true)).json(), { enabled: true, respond: false });
   assert.deepEqual(await (await put(false)).json(), { code: 'CLAUDE_HOOKS_FAILED' });
 });

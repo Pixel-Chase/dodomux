@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 
 import type { ClaudeModelCatalog } from '../../shared/claude-models';
+import type { ClaudeAnswer } from '../../shared/claude-prompt';
 import { AppHeader, BackButton } from '../components/AppHeader';
 import { ConversationPane } from '../components/ConversationPane';
 import { DiagnosticMark } from '../components/DiagnosticReporting';
@@ -48,9 +49,7 @@ type SessionScreenProps = {
   claudeModelCatalog: ClaudeModelCatalog | null;
   claudeModelsLoading: boolean;
   onSwitchModel?: (modelId: string, label: string) => Promise<void>;
-  customInputActive: boolean;
-  onAnswerPrompt: (choices: number[]) => Promise<void>;
-  onSubmitCustomAnswer: (message: string) => Promise<void>;
+  onAnswerPrompt: (answer: ClaudeAnswer) => Promise<void>;
   cliOutput: string;
   onRawInput: (input: RawTerminalInput) => Promise<void>;
 };
@@ -353,9 +352,7 @@ export const SessionScreen: React.FC<SessionScreenProps> = (props) => {
             claudeModelCatalog={props.claudeModelCatalog}
             claudeModelsLoading={props.claudeModelsLoading}
             onSwitchModel={props.onSwitchModel}
-            customInputActive={props.customInputActive}
             onAnswerPrompt={props.onAnswerPrompt}
-            onSubmitCustomAnswer={props.onSubmitCustomAnswer}
             onInterruptRun={props.onInterruptRun}
             onSwitchToCliTab={() => onViewChange('terminal')}
           />

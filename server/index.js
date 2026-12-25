@@ -10,7 +10,6 @@ import { fileURLToPath } from 'url';
 import express from 'express';
 import compression from 'compression';
 
-import { readProductEnv } from '../shared/product-env.js';
 
 import {
   assertFreshExternalTmuxTarget,
@@ -18,7 +17,7 @@ import {
   attachCapabilityService,
   closeSessionsWatcher,
   createDiscoveryCollector,
-  createTmuxOutputActivityMonitor,
+  watchClaudeActivity,
   getCurrentTmuxPaneIdentity,
   getCurrentTmuxPaneIdentityState,
   initializeSessionsWatcher,
@@ -91,11 +90,7 @@ export function createDodoAppInstance({ serveStaticSpa = true } = {}) {
 
   const discoveryCollector = createDiscoveryCollector();
   app.locals.discoveryCollector = discoveryCollector;
-  const tmuxOutputActivityMonitor = createTmuxOutputActivityMonitor(discoveryCollector, {
-    onInputRequired:
-      readProductEnv('LIVE_NOTIFY') === '0' ? undefined : notifyTmuxInputRequiredIfWatched,
-  });
-  tmuxOutputActivityMonitor.start();
+  const stopClaudeActivity = watchClaudeActivity(discoveryCollector, notifyTmuxInputRequiredIfWatched);
   const stopTranscriptDiscoveryRefresh = onTranscriptChanged(() => {
     discoveryCollector.forceRefresh();
   });
@@ -279,7 +274,7 @@ export function createDodoAppInstance({ serveStaticSpa = true } = {}) {
     wss,
     discoveryCollector,
     codexTasks,
-    tmuxOutputActivityMonitor,
+    stopClaudeActivity,
     stopTranscriptDiscoveryRefresh,
     stopTranscriptPush,
     appRoot: APP_ROOT,
@@ -383,7 +378,7 @@ export async function startStandaloneDodoServer() {
     await closeSessionsWatcher();
     runtime.stopTranscriptDiscoveryRefresh();
     runtime.stopTranscriptPush();
-    runtime.tmuxOutputActivityMonitor.dispose();
+    runtime.stopClaudeActivity();
     runtime.discoveryCollector.dispose();
     runtime.server.close();
     for (const client of runtime.wss.clients) client.terminate();

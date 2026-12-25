@@ -30,6 +30,16 @@ test('opt-in hooks coexist with usage and unrelated hooks, upgrade and remove on
   assert.equal(offline.status, 0);
   assert.equal(offline.stdout.length, 0);
   await hooks.repair();
+  assert.equal((await hooks.registration()).respond, false, 'repair keeps existing read-only consent');
+  await hooks.setEnabled(true, true);
+  assert.equal((await hooks.registration()).respond, true);
+  const upgraded = await settings();
+  assert.equal(upgraded.hooks.PermissionRequest.length, 1);
+  assert.match(upgraded.hooks.PermissionRequest[0].hooks[0].command, / --respond$/);
+  assert.ok(upgraded.hooks.PermissionRequest[0].hooks[0].timeout > 600);
+  assert.deepEqual(upgraded.hooks.Stop, installed.hooks.Stop);
+  await hooks.repair();
+  assert.equal((await hooks.registration()).respond, true);
   await Promise.all([hooks.setEnabled(false), quota.disable()]);
   assert.deepEqual(await settings(), original);
   await writeFile(file, '{unreadable');

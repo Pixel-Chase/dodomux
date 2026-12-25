@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { matchClaudeStatus, waitId } from '../services/claude-runtime-status.js';
+import { matchClaudeStatus } from '../services/claude-runtime-status.js';
 
 test('receipt status requires exact interactive process, pane, session and generation', () => {
   const sessionId = '6cf75b99-e950-4ca0-b6f1-fc4bcd5269fd';
@@ -17,5 +17,4 @@ test('receipt status requires exact interactive process, pane, session and gener
   }
   assert.equal(matchClaudeStatus({ ...target, binding: null }, receipt, 111, 200), null);
   assert.equal(matchClaudeStatus(target, receipt, 111, 201), null);
-  assert.notEqual(waitId(live.identity, 'same'), waitId({ ...live.identity, stamp: 322 }, 'same'));
 });

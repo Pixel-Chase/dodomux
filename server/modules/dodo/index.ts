@@ -13,7 +13,6 @@ export {
   type MobileTurnKind,
   type MobileUserImage,
 } from './mobile-transcript.js';
-export { looksLikeInteractivePrompt, summarizeScreenTail } from './screen-heuristics.js';
 export {
   discoverSessionSkills,
   parseSkillFrontmatter,

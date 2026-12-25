@@ -52,15 +52,14 @@ dodo pair
    - 剥离内置自更新器（`updater`）与多机联邦模块（`Fleet`），升级由 `install.sh` 完成。
    - 移动端抽屉式会话切换（`RUN` / `WAIT` / `READY` / `ERROR`）+ `Conversation` / `Terminal` 双标签秒切。
    - **对话视图**（Claude 窗格）：把 tmux 里的会话按 transcript 还原为手机可读的对话：Markdown 回复、折叠的思考过程、每个工具调用一张卡片（摘要、结果、错误；Claude 读取的图片直接显示在卡片上），实时推送更新、向上翻页加载历史。只展示经进程身份验证过的 transcript，无法确认归属时宁可不显示。
-   - **审批与提问面板**（Claude 窗格）：自动识别 Claude Code 的工具审批、计划确认与选择题（含多选、多问题表单及其提交确认、自定义回答），在对话视图中直接作答；界面一旦变化，旧答案会被拒绝。
-   - **[Claude 结构化提问与审批](docs/CLAUDE-EVENTS.md)** 可在设置里单独开启。通过只读 Hook 补全待回答的题目、选项预览、计划和命令。保留原来的 tmux 会话和终端操作。
+   - **[Claude 结构化提问与审批](docs/CLAUDE-EVENTS.md)** 在设置里开启后，通过 Claude Code 官方 Hook 回答单选、多选、多题表单和自填问题，确认计划或反馈修改意见，单次审批 Bash、Edit 和 Write。电脑端随时可以先答。从 2.7.0 升级的只读用户需确认「启用手机作答」。
    - **通知**：Claude 窗格和 Codex 任务的“回复完成”“需要处理”推送到手机（PWA Web Push）。Codex 窗格本身不推送。
    - **状态页**：底部导航的“状态”页显示这台机器的 CPU、内存、磁盘、网络、运行时长，以及 Claude / Codex 的剩余额度和重置倒计时；额度用尽、额度重置、磁盘或内存告警时推送提醒，会话列表顶部同时显示最严重的那一项。
      - Codex 额度直接读取 Codex 写入会话记录的用量事件，只读、不碰凭据。
      - Claude Code 只把额度交给它的状态栏命令，因此 Claude 额度需要在状态页或设置中**手动开启**：DodoMux 会把 `~/.claude/settings.json` 的 `statusLine` 指向自己写的脚本，脚本只保存额度百分比和重置时间，并照常执行你原来的状态栏命令；关闭（或 `dodo uninstall`）时原样恢复。DodoMux 不读取 Claude 登录凭据，也不会自行调用 Anthropic 接口。
    - **原始终端兜底**（不依赖任何消息格式解析，Claude / Codex 更新后 DodoMux 尚未适配时也能继续操作）：
      - `Terminal` 标签：窗格的实时彩色镜像，加上可横向滚动的按键栏（`Esc`、`⏎`、方向键、`Tab`、`⇧Tab`、`Ctrl+C`、`⌫`、翻页等）和原样输入框。每次按键都会重新校验窗格身份与进程代际，只会送达已验证的 agent 窗格。
-     - 屏幕底部看起来像菜单或提问、但审批面板没识别出来时，对话页顶部会提示“打开终端”，会话状态显示为 `WAIT`。
+     - Claude 报告正在等待、但没有可回传的 Hook 请求时，对话页会提示“打开终端”，会话状态显示为 `WAIT`。
      - `Full terminal`：通过 `/shell` 真正接入 tmux（xterm.js），按桌面窗口的实际尺寸渲染，可缩放。DodoMux 通过一个私有的分组会话（`dodomux-view-*`）接入，并使用 `attach-session -f ignore-size`，**不会切换桌面当前窗口，也不会改变窗口大小**。需要 tmux ≥ 3.2；窗口被分屏且 agent 窗格不是当前活动窗格时会拒绝接入，以免按键落到别的窗格（此时请使用 `Terminal` 标签）。
 
 ---

@@ -9,7 +9,7 @@ type TmuxInputActivityIdentity = Readonly<{
   process?: TmuxProcessGeneration;
 }>;
 
-type ObserverSource = 'screen' | 'transcript';
+type ObserverSource = 'receipt' | 'transcript';
 
 type OccurrenceState = {
   hasObservedRun: boolean;
@@ -68,7 +68,7 @@ export function observeTmuxInputActivity(
       hasObservedRun: false,
       inputActive: false,
       runSequence: 0,
-      sourceState: { screen: 'unknown', transcript: 'unknown' },
+      sourceState: { receipt: 'unknown', transcript: 'unknown' },
     };
     occurrences.set(key, state);
   }

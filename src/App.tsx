@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { ClaudeModelCatalog } from '../shared/claude-models';
+import type { ClaudeAnswer } from '../shared/claude-prompt';
 
 import { CloseSessionDialog, type CloseSessionMode } from './components/CloseSessionDialog';
 import { DiagnosticReporting, setReporting } from './components/DiagnosticReporting';
@@ -78,6 +79,7 @@ export const App: React.FC = () => {
   const discoveryNotice = discoveryNoticeFor(discoveryHealth);
   const [route, setRoute] = useState<AppRoute>(currentRoute);
   const activeSessionId = route.name === 'session' ? route.id : null;
+  const terminalRequested = route.name === 'session' && route.view === 'terminal';
   const [sessionsLoaded, setSessionsLoaded] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
   const [pushError, setPushError] = useState<string | null>(null);
@@ -111,7 +113,6 @@ export const App: React.FC = () => {
   const [olderMessages, setOlderMessages] = useState<TranscriptTurn[]>([]);
   const [olderHasMore, setOlderHasMore] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
-  const [customInputActive, setCustomInputActive] = useState(false);
   const messages = useMemo(() => mergeTranscript(olderMessages, tailMessages), [olderMessages, tailMessages]);
   const hasMoreHistory = olderMessages.length > 0 ? olderHasMore : tailHasMore;
   const [cliOutput, setCliOutput] = useState<string>('');
@@ -207,7 +208,14 @@ export const App: React.FC = () => {
       setDiscoveryHealth((health) => nextDiscoveryHealth(health, unknown, Date.now()));
       // Keep what was last known instead of showing every session as gone.
       if (unknown) return;
-      setSessions(listRes.sessions);
+      // List responses omit the private form. Keep edits only for the same live request.
+      setSessions(previous => {
+        const active = previous.find(row => row.id === activeSessionId);
+        return listRes.sessions.map(row =>
+          active?.pendingPrompt && row.id === active.id && row.pendingPromptId === active.pendingPrompt.id &&
+          row.generation.pid === active.generation.pid && row.generation.startedAtMs === active.generation.startedAtMs
+            ? { ...row, pendingPrompt: active.pendingPrompt } : row);
+      });
 
       // A requested session that ended (or a stale link) is never swapped for
       // another pane: keys typed into the terminal must reach the session the
@@ -217,8 +225,9 @@ export const App: React.FC = () => {
       if (!listRes.sessions.some((s) => s.id === activeSessionId)) return;
       const resolvedId = activeSessionId;
 
+      const terminal = terminalRequested || listRes.sessions.some(s => s.id === resolvedId && s.provider === 'codex');
       const detailRes = await apiFetch<SessionDetailResponse>(
-        `/api/dodo/sessions/${encodeURIComponent(resolvedId)}/detail?limit=${PAGE_SIZE}`,
+        `/api/dodo/sessions/${encodeURIComponent(resolvedId)}/detail?limit=${PAGE_SIZE}${terminal ? '&terminal=1' : ''}`,
       );
       // The user moved to another session while this was loading.
       if (activeSessionIdRef.current !== resolvedId) return;
@@ -237,7 +246,7 @@ export const App: React.FC = () => {
         window.setTimeout(() => void loadSessionsAndDetailRef.current(), 0);
       }
     }
-  }, [activeSessionId, authStatus?.isAuthenticated, refreshAuthStatus]);
+  }, [activeSessionId, authStatus?.isAuthenticated, refreshAuthStatus, terminalRequested]);
 
   const loadSessionsAndDetailRef = useRef(loadSessionsAndDetail);
   loadSessionsAndDetailRef.current = loadSessionsAndDetail;
@@ -273,7 +282,6 @@ export const App: React.FC = () => {
 
   // Never show one pane's conversation under another pane's header.
   useEffect(() => {
-    setCustomInputActive(false);
     setTailMessages([]);
     setTailHasMore(false);
     setOlderMessages([]);
@@ -516,11 +524,7 @@ export const App: React.FC = () => {
     setBusyAction(true);
     setActionError(null);
     try {
-      const res = await apiFetch<{
-        session?: DodoSession;
-        messages?: TranscriptTurn[];
-        cliOutput?: string;
-      }>(`/api/dodo/sessions/${encodeURIComponent(actionTarget.id)}/send`, {
+      await apiFetch(`/api/dodo/sessions/${encodeURIComponent(actionTarget.id)}/send`, {
         method: 'POST',
         body: JSON.stringify({
           message: input.message,
@@ -529,7 +533,6 @@ export const App: React.FC = () => {
           generation: actionTarget.generation,
         }),
       });
-      if (typeof res.cliOutput === 'string' && activeSessionIdRef.current === actionTarget.id) setCliOutput(res.cliOutput);
       await loadSessionsAndDetail();
       return true;
     } catch (err) {
@@ -548,7 +551,7 @@ export const App: React.FC = () => {
     setBusyAction(true);
     setActionError(null);
     try {
-      const res = await apiFetch<{ ok?: boolean; model?: string; cliOutput?: string }>(
+      await apiFetch(
         `/api/dodo/sessions/${encodeURIComponent(actionTarget.id)}/model`,
         {
           method: 'POST',
@@ -560,7 +563,6 @@ export const App: React.FC = () => {
         },
       );
       if (activeSessionIdRef.current === actionTarget.id) {
-        if (typeof res.cliOutput === 'string') setCliOutput(res.cliOutput);
         setForegroundPushNotice(tRef.current('convo.model.switched', { model: label }));
         window.setTimeout(() => setForegroundPushNotice(null), 3_000);
       }
@@ -575,45 +577,28 @@ export const App: React.FC = () => {
     }
   };
 
-  const postPromptAction = async (path: string, body: Record<string, unknown>) => {
-    if (!actionTarget || !activeSession?.pendingPrompt) return null;
+  const handleAnswerPrompt = async (answer: ClaudeAnswer) => {
+    if (!actionTarget || !activeSession?.pendingPrompt) return;
     setBusyAction(true);
     setActionError(null);
     try {
-      const res = await apiFetch<{ action?: 'selected' | 'other' | 'cancel'; cliOutput?: string }>(
-        `/api/dodo/sessions/${encodeURIComponent(actionTarget.id)}/${path}`,
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            ...body,
-            promptId: activeSession.pendingPrompt.id,
-            tmux: actionTarget.tmux,
-            generation: actionTarget.generation,
-          }),
-        },
-      );
-      if (activeSessionIdRef.current !== actionTarget.id) return null;
-      if (typeof res.cliOutput === 'string') setCliOutput(res.cliOutput);
-      return res;
+      await apiFetch(`/api/dodo/sessions/${encodeURIComponent(actionTarget.id)}/prompt`, {
+        method: 'POST',
+        body: JSON.stringify({
+          ...answer,
+          promptId: activeSession.pendingPrompt.id,
+          tmux: actionTarget.tmux,
+          generation: actionTarget.generation,
+        }),
+      });
     } catch (err) {
       if (activeSessionIdRef.current === actionTarget.id) {
         setActionError(resolveApiError(err, tRef.current, 'prompt.err.changed'));
       }
-      return null;
     } finally {
       setBusyAction(false);
       await loadSessionsAndDetail();
     }
-  };
-
-  const handleAnswerPrompt = async (choices: number[]) => {
-    const res = await postPromptAction('prompt', { choices });
-    setCustomInputActive(res?.action === 'other');
-  };
-
-  const handleSubmitCustomAnswer = async (message: string) => {
-    const res = await postPromptAction('prompt/custom', { message });
-    if (res) setCustomInputActive(false);
   };
 
   const handleRawInput = async (input: RawTerminalInput) => {
@@ -942,9 +927,7 @@ export const App: React.FC = () => {
           claudeModelsLoading={claudeModelsLoading}
           onSendTurn={handleSendTurn}
           onSwitchModel={handleSwitchClaudeModel}
-          customInputActive={customInputActive}
           onAnswerPrompt={handleAnswerPrompt}
-          onSubmitCustomAnswer={handleSubmitCustomAnswer}
           cliOutput={cliOutput}
           onRawInput={handleRawInput}
         />

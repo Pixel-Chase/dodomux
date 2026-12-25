@@ -1,10 +1,8 @@
-import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import { claudeHooks, type ClaudeHookTarget } from '@/modules/status/index.js';
-import { AppError } from '@/shared/utils.js';
+import type { ClaudeHookTarget } from '@/modules/status/index.js';
 
 import { hasVerifiedTranscriptBinding } from './external-cli-sessions/contracts-and-resume.js';
 import { parseClaudeRuntimeSession } from './external-cli-sessions/process-classification.js';
@@ -49,38 +47,4 @@ export async function readClaudeStatus(target: Target): Promise<ClaudeRuntimeSta
   } catch {
     return null;
   }
-}
-
-export function waitId(identity: ClaudeHookTarget, menu: string) {
-  const digest = createHash('sha256').update(JSON.stringify(identity)).digest('hex').slice(0, 32);
-  return 'wait.' + digest + '.' + menu;
-}
-
-export async function resolveClaudeMenu(target: VerifiedTmuxActionTarget, id: string) {
-  if (!id.startsWith('wait.')) return id;
-  const live = await readClaudeStatus(target);
-  const menu = id.split('.')[2];
-  if (live?.status !== 'waiting' || !menu || waitId(live.identity, menu) !== id ||
-      !claudeHooks.store.read(live.identity)) {
-    throw new AppError('The Claude request changed. Refresh the conversation.', {
-      code: 'TMUX_INTERACTIVE_PROMPT_STALE', statusCode: 409,
-    });
-  }
-  return menu;
-}
-
-export function currentClaudeChannel(live: ClaudeRuntimeStatus) {
-  if (live.status !== 'waiting' || live.waitingFor !== 'permission prompt') return null;
-  return claudeHooks.store.channel(live.identity);
-}
-
-export async function answerClaudeChannel(target: VerifiedTmuxActionTarget, id: string, choices: number[]) {
-  const live = await readClaudeStatus(target);
-  if (!live || currentClaudeChannel(live)?.id !== id || choices.length !== 1 || ![1, 2].includes(choices[0]) ||
-      !claudeHooks.store.decide(live.identity, id, choices[0] === 1 ? 'allow' : 'deny')) {
-    throw new AppError('This channel request is no longer available.', {
-      code: 'TMUX_INTERACTIVE_PROMPT_STALE', statusCode: 409,
-    });
-  }
-  return { action: 'selected' as const };
 }

@@ -1,5 +1,5 @@
 // Standalone helper copied to the private data directory. Never import app
-// modules, print diagnostics, return a hook decision or wait for the phone.
+// modules or print diagnostics. Only --respond may emit a permission decision.
 import { readFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { homedir } from 'node:os';
@@ -31,21 +31,78 @@ function owner() {
   return null;
 }
 
-function hook(event) {
-  const identity = owner();
+async function hook(event, timer) {
+  let identity = owner();
   if (!identity || identity.session !== event.session_id || event.agent_id) return;
+  // The interactive CLI can start this invocation before it publishes the
+  // waiting receipt. Only follow this still-live hook's own parent generation.
+  if (process.argv[3] === '--respond' && event.hook_event_name === 'PermissionRequest') {
+    for (let attempt = 0; identity.status === 'busy' && attempt < 10; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 50));
+      const next = owner();
+      if (!next || next.pid !== identity.pid || next.ticks !== identity.ticks ||
+          next.session !== identity.session || next.socket !== identity.socket || next.pane !== identity.pane ||
+          (next.status === 'busy' && next.stamp !== identity.stamp)) return;
+      identity = next;
+    }
+  }
   const packet = { ...identity, event: event.hook_event_name };
+  const input = event.tool_input;
   if (packet.event === 'PermissionRequest' && identity.status === 'waiting') {
-    const input = event.tool_input;
     packet.tool = event.tool_name;
     if (packet.tool === 'AskUserQuestion') packet.questions = input?.questions;
     if (packet.tool === 'ExitPlanMode') packet.plan = input?.plan;
     if (packet.tool === 'Bash') packet.command = input?.command;
     if (packet.tool === 'Edit' || packet.tool === 'Write') packet.file = input?.file_path;
+    if (process.argv[3] === '--respond' && input && !event.mcp_server) {
+      // Never approve a plan with undisplayed extra permission requests.
+      if (packet.tool === 'ExitPlanMode' && Object.keys(input).some(k => k !== 'plan' && k !== 'planFilePath')) {
+        const review = { ...input };
+        delete review.planFilePath;
+        packet.plan = input.plan && JSON.stringify(review, null, 2);
+      }
+      if (packet.tool === 'Edit' || packet.tool === 'Write') packet.change = JSON.stringify(input, null, 2);
+      packet.respond = ['AskUserQuestion', 'ExitPlanMode', 'Bash', 'Edit', 'Write'].includes(packet.tool);
+      // Include any non-default execution flags with the command for review.
+      if (packet.tool === 'Bash' && Object.keys(input).some(k => k !== 'command' && k !== 'description')) {
+        packet.command = JSON.stringify(input, null, 2);
+      }
+    }
   }
   const client = connect(process.argv[2]);
   client.on('error', () => client.destroy());
-  client.on('connect', () => client.end(JSON.stringify(packet) + '\n'));
+  client.on('connect', () => {
+    const frame = JSON.stringify(packet) + '\n';
+    if (!packet.respond) return client.end(frame);
+    clearTimeout(timer);
+    client.setTimeout(605_000, () => client.destroy());
+    client.write(frame);
+  });
+  if (!packet.respond) return;
+  let data = '';
+  client.setEncoding('utf8').on('data', chunk => {
+    data += chunk;
+    if (data.length > 128 * 1024) client.destroy();
+  });
+  client.on('end', () => {
+    try {
+      const response = JSON.parse(data);
+      const live = owner();
+      if (live?.status !== 'waiting' || live.stamp !== identity.stamp || live.session !== identity.session ||
+          live.pid !== identity.pid || live.ticks !== identity.ticks) return;
+      const decision = { behavior: response.behavior };
+      if (response.behavior === 'allow') {
+        if (packet.tool === 'AskUserQuestion') {
+          if (!input.questions.every(q => typeof response.answers?.[q.question] === 'string')) return;
+          decision.updatedInput = { ...input, answers: response.answers };
+        }
+        if (packet.tool === 'ExitPlanMode') decision.updatedInput = input;
+      } else if (response.behavior === 'deny') {
+        if (typeof response.message === 'string') decision.message = response.message;
+      } else return;
+      process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PermissionRequest', decision } }) + '\n');
+    } catch { /* Disconnect, cancellation or a stale owner leaves the CLI in charge. */ }
+  });
 }
 
 function runHook() {
@@ -56,7 +113,7 @@ function runHook() {
     data += chunk;
     if (data.length > 256 * 1024) process.exit(0);
   }).on('end', () => {
-    try { hook(JSON.parse(data)); } catch { /* Missing receipt, offline or unsupported CLI. */ }
+    try { void hook(JSON.parse(data), timer).catch(() => {}); } catch { /* Missing receipt, offline or unsupported CLI. */ }
   });
 }
 
