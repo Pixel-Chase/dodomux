@@ -23,7 +23,8 @@ export type PendingPrompt = {
   title: string;
   question: string;
   body: string | null;
-  options: Array<{ label: string; description?: string }>;
+  toolDetail?: string;
+  options: Array<{ label: string; description?: string; preview?: string }>;
   multiSelect: boolean;
   checkedChoiceNumbers: number[];
   customOptionNumber: number | null;
@@ -154,6 +155,7 @@ export type DodoSession = {
   lineageVerified: boolean;
   transcriptAvailable: boolean;
   transcript: TranscriptState;
+  hookPreview?: string;
   pendingPrompt: PendingPrompt | null;
   /** The screen looks like a menu or question DodoMux did not recognize. */
   attention: 'unrecognized-prompt' | null;

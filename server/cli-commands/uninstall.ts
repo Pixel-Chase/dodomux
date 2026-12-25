@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline/promises';
 
-import { claudeQuotaIntegration } from '../modules/status/index.js';
+import { claudeHooks, claudeQuotaIntegration } from '../modules/status/index.js';
 
 import { dataDir, LAUNCHER_MARKER, launcherPath, resolveEnvFilePath, resolveInstallRoot } from './paths.js';
 import { uninstallService } from './service.js';
@@ -63,6 +63,15 @@ export async function runUninstall(options: { purge?: boolean; yes?: boolean }, 
   const removed: string[] = [];
   if (uninstallService()) {
     removed.push('dodomux.service');
+  }
+
+  try {
+    if (await claudeHooks.enabled()) {
+      await claudeHooks.setEnabled(false);
+      removed.push('Claude event hooks');
+    }
+  } catch {
+    console.error(`  ${c.warn('!')} Could not remove the Claude event hooks. Check Claude Code settings.`);
   }
 
   // Before the runtime goes: Claude Code's status line must not point at DodoMux's scripts any more.

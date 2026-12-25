@@ -76,7 +76,7 @@ export function selectParkedClaudeReceipt(
 }
 
 function claudeReceiptDirectory(): string {
-  return join(homedir(), '.claude', 'sessions');
+  return join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'sessions');
 }
 
 async function readClaudeRuntimeReceipt(pid: number): Promise<ClaudePaneReceiptCandidate | null> {

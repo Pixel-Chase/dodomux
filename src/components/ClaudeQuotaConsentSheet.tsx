@@ -9,11 +9,12 @@ import { MaterialIcon } from './MaterialIcon';
  * changed. Used by the Status page and by Settings.
  */
 export const ClaudeQuotaConsentSheet: React.FC<{
+  hooks?: boolean;
   busy: boolean;
   error: string | null;
   onConfirm: () => void;
   onCancel: () => void;
-}> = ({ busy, error, onConfirm, onCancel }) => {
+}> = ({ hooks, busy, error, onConfirm, onCancel }) => {
   const { t } = useI18n();
 
   useEffect(() => {
@@ -24,7 +25,12 @@ export const ClaudeQuotaConsentSheet: React.FC<{
     return () => window.removeEventListener('keydown', onKey);
   }, [busy, onCancel]);
 
-  const points = [
+  const points = hooks ? [
+    t('settings.hooks.config'),
+    t('settings.hooks.data'),
+    t('settings.hooks.control'),
+    t('settings.hooks.remove'),
+  ] : [
     t('status.consent.point1'),
     t('status.consent.point2'),
     t('status.consent.point3'),
@@ -48,7 +54,7 @@ export const ClaudeQuotaConsentSheet: React.FC<{
         <div className="mx-auto mb-5 h-1 w-10 rounded-full bg-soft" aria-hidden="true" />
         <h2 id="claude-quota-consent-title" className="flex items-center gap-2.5 font-display text-lg font-bold text-ink">
           <MaterialIcon name="verified_user" size={22} className="text-mint" />
-          {t('status.consent.title')}
+          {t(hooks ? 'settings.hooks.title' : 'status.consent.title')}
         </h2>
         <ul className="mt-4 space-y-3">
           {points.map((point) => (

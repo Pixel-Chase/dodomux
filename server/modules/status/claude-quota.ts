@@ -167,20 +167,20 @@ export function buildStatuslineWrapper(options: {
   return lines.join('\n');
 }
 
-type ClaudeSettings = { value: Record<string, unknown>; exists: boolean; mode: number | null };
+type ClaudeSettings = { value: Record<string, unknown>; original: string | null; mode: number | null };
 type IntegrationState = { version: 1; original: unknown; enabledAt: number };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
-async function readClaudeSettings(file: string): Promise<ClaudeSettings> {
+export async function readClaudeSettings(file: string): Promise<ClaudeSettings> {
   let text: string;
   let mode: number | null = null;
   try {
     text = await fs.readFile(file, 'utf8');
     mode = (await fs.stat(file)).mode & 0o777;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { value: {}, exists: false, mode: null };
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { value: {}, original: null, mode: null };
     throw new ClaudeQuotaError('CLAUDE_SETTINGS_UNREADABLE', 'Claude Code settings could not be read.', { cause: error });
   }
   let value: unknown;
@@ -192,11 +192,11 @@ async function readClaudeSettings(file: string): Promise<ClaudeSettings> {
   if (!isRecord(value)) {
     throw new ClaudeQuotaError('CLAUDE_SETTINGS_UNREADABLE', 'Claude Code settings are not a JSON object; DodoMux left them unchanged.');
   }
-  return { value, exists: true, mode };
+  return { value, original: text, mode };
 }
 
 /** Writes beside the target and renames, so Claude Code never reads half a file. */
-async function writeFileAtomic(file: string, content: string, mode: number): Promise<void> {
+export async function writeFileAtomic(file: string, content: string, mode: number): Promise<void> {
   const temp = `${file}.dodomux-${process.pid}-${randomBytes(4).toString('hex')}.tmp`;
   try {
     await fs.writeFile(temp, content, { mode });
@@ -279,6 +279,32 @@ export type ClaudeQuotaIntegration = {
   paths(): ClaudeQuotaPaths;
 };
 
+export const writeSettings = async (settingsFile: string, settings: ClaudeSettings): Promise<void> => {
+  try {
+    // Do not replace a symlink or overwrite edits made while scripts were installed.
+    const info = await fs.lstat(settingsFile).catch(error => {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    });
+    if (info ? !info.isFile() || (info.mode & 0o777) !== settings.mode ||
+        await fs.readFile(settingsFile, 'utf8') !== settings.original : settings.original !== null) {
+      throw new Error('Claude settings changed during the update.');
+    }
+    await fs.mkdir(path.dirname(settingsFile), { recursive: true });
+    await writeFileAtomic(settingsFile, `${JSON.stringify(settings.value, null, 2)}\n`, settings.mode ?? 0o600);
+  } catch (error) {
+    throw new ClaudeQuotaError('CLAUDE_SETTINGS_WRITE_FAILED', 'Claude Code settings could not be written.', { cause: error });
+  }
+};
+
+// Quota capture and event hooks share one settings file and one writer queue.
+let queue: Promise<unknown> = Promise.resolve();
+export const serialized = <T>(task: () => Promise<T>): Promise<T> => {
+  const run = queue.then(task, task);
+  queue = run.catch(() => undefined);
+  return run;
+};
+
 export function createClaudeQuotaIntegration(overrides: Partial<ClaudeQuotaDeps> = {}): ClaudeQuotaIntegration {
   const deps: ClaudeQuotaDeps = {
     homeDir: () => os.homedir(),
@@ -319,23 +345,6 @@ export function createClaudeQuotaIntegration(overrides: Partial<ClaudeQuotaDeps>
     );
   };
 
-  const writeSettings = async (files: ClaudeQuotaPaths, settings: ClaudeSettings): Promise<void> => {
-    try {
-      await fs.mkdir(path.dirname(files.settingsFile), { recursive: true });
-      await writeFileAtomic(files.settingsFile, `${JSON.stringify(settings.value, null, 2)}\n`, settings.mode ?? 0o600);
-    } catch (error) {
-      throw new ClaudeQuotaError('CLAUDE_SETTINGS_WRITE_FAILED', 'Claude Code settings could not be written.', { cause: error });
-    }
-  };
-
-  // Enable and disable rewrite the same files: run them one at a time.
-  let queue: Promise<unknown> = Promise.resolve();
-  const serialized = <T>(task: () => Promise<T>): Promise<T> => {
-    const run = queue.then(task, task);
-    queue = run.catch(() => undefined);
-    return run;
-  };
-
   return {
     paths,
 
@@ -368,7 +377,7 @@ export function createClaudeQuotaIntegration(overrides: Partial<ClaudeQuotaDeps>
       await writeFileAtomic(files.state, `${JSON.stringify(state, null, 2)}\n`, 0o600);
       const padding = isRecord(current) && typeof current.padding === 'number' ? { padding: current.padding } : {};
       settings.value.statusLine = { type: 'command', command: shQuote(files.wrapper), ...padding };
-      await writeSettings(files, settings);
+      await writeSettings(files.settingsFile, settings);
     }),
 
     disable: () => serialized(async () => {
@@ -378,7 +387,7 @@ export function createClaudeQuotaIntegration(overrides: Partial<ClaudeQuotaDeps>
         const original = (await readState(files))?.original ?? null;
         if (original == null) delete settings.value.statusLine;
         else settings.value.statusLine = original;
-        await writeSettings(files, settings);
+        await writeSettings(files.settingsFile, settings);
       }
       // Only after the settings no longer point at the wrapper: removing it first would break the status line.
       await fs.rm(files.dir, { recursive: true, force: true });

@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 
 import { useI18n } from '../i18n/useI18n';
 import type { PendingPrompt } from '../types/dodo';
@@ -73,12 +73,6 @@ export const PromptPanel: React.FC<PromptPanelProps> = ({
   // A review's body is the answers about to be submitted: show them, not a "details" toggle.
   const review = prompt.kind === 'review' ? parseReviewSummary(prompt.body) : null;
 
-  useEffect(() => {
-    setChecked(prompt.checkedChoiceNumbers);
-    setShowBody(false);
-    setCustomText('');
-  }, [prompt.id, prompt.checkedChoiceNumbers]);
-
   const submitChoices = (choices: number[]) => {
     triggerHaptic(12);
     void onAnswer(choices);
@@ -104,6 +98,11 @@ export const PromptPanel: React.FC<PromptPanelProps> = ({
         <p className="text-[15px] leading-relaxed wrap-break-word text-ink">{prompt.question || prompt.title}</p>
       )}
 
+      {prompt.toolDetail && (
+        <pre className="max-h-56 overflow-auto rounded-xl bg-canvas p-3 font-mono text-xs wrap-break-word whitespace-pre-wrap text-body">
+          {prompt.toolDetail}
+        </pre>
+      )}
       {review ? (
         <div className="space-y-2.5">
           {review.warning && (
@@ -219,7 +218,9 @@ export const PromptPanel: React.FC<PromptPanelProps> = ({
                 }`}
               >
                 <MaterialIcon name={reject ? 'close' : 'check'} size={18} />
-                <span className="truncate">{option.label}</span>
+                <span className="truncate">
+                  {prompt.id.startsWith('channel.') ? t(reject ? 'task.decline' : 'task.accept') : option.label}
+                </span>
               </button>
             );
           })}
@@ -230,7 +231,7 @@ export const PromptPanel: React.FC<PromptPanelProps> = ({
             const choice = index + 1;
             const isCustom = choice === prompt.customOptionNumber;
             const description = descriptionOf(index);
-            const preview = isCustom ? undefined : optionDetails?.[index]?.preview;
+            const preview = isCustom ? undefined : option.preview ?? optionDetails?.[index]?.preview;
             const button = (
               <button
                 type="button"

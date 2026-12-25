@@ -720,3 +720,37 @@ test('a Codex pane is a terminal: its screen is never captured or observed', asy
   assert.equal(monitor.observerCount(), 0);
   monitor.dispose();
 });
+
+test('a verified waiting receipt wakes the monitor once even with an unchanged unrecognized screen', async t => {
+  const session = row('claude', 722);
+  const collector = fakeCollector(snapshot([session]));
+  let emit = () => {};
+  let waiting = false;
+  let count = 0;
+  let reads = 0;
+  const monitor = createTmuxOutputActivityMonitor(collector.source, {
+    quietMs: 5, fallbackMs: 60_000,
+    canObserveSession: async () => true,
+    observerFactory: () => ({ close: () => undefined }),
+    capture: async () => 'Unknown terminal UI',
+    readStatus: async () => {
+      reads++;
+      return { status: waiting ? 'waiting' : 'busy', waitingFor: 'input needed',
+        identity: { pid: 1722, ticks: '1', stamp: 2, session: 'test', socket: 'test', pane: '%722' } };
+    },
+    subscribeTranscript: listener => {
+      emit = () => listener({ provider: 'claude', providerSessionId: session.providerSessionId, changedAtMs: Date.now() });
+      return () => {};
+    },
+    onInputRequired: () => { count++; },
+  });
+  t.after(() => monitor.dispose());
+  monitor.start();
+  await waitFor(() => reads === 1);
+  waiting = true;
+  emit();
+  await waitFor(() => count === 1);
+  emit();
+  await waitFor(() => reads >= 3);
+  assert.equal(count, 1);
+});
