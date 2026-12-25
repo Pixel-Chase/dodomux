@@ -2,6 +2,7 @@ export { dodoSessionHref, dodoSessionId } from './session-id.js';
 export { readGitBranch } from './git-branch.js';
 export { listWorkspaceFiles } from './workspace-files.js';
 export {
+  askQuestionsOf,
   backgroundWaitCount,
   mapSessionStatus,
   toMobileTurns,

@@ -34,3 +34,4 @@ export {
   serverStatusService,
   type ServerStatusService,
 } from './status.service.js';
+export { claudeHooks, createClaudeHooks, type ClaudeHookInput, type ClaudeHookTarget } from './claude-hooks.js';

@@ -11,6 +11,7 @@ export { getSessionIndexingDiagnostics } from './services/sessions-watcher.servi
 export type { SessionIndexingDiagnostics } from './services/session-indexing-scheduler.js';
 export {
   onTranscriptChanged,
+  markTranscriptChanged,
   transcriptChangeVersion,
 } from './services/transcript-change.service.js';
 export {
@@ -103,3 +104,4 @@ export {
   type TmuxOutputActivityMonitorOptions,
 } from './services/tmux-output-activity-monitor.service.js';
 export { observeTmuxInputActivity } from './services/tmux-input-occurrence.service.js';
+export { readClaudeStatus, resolveClaudeMenu, waitId, currentClaudeChannel, answerClaudeChannel, type ClaudeRuntimeStatus } from './services/claude-runtime-status.js';

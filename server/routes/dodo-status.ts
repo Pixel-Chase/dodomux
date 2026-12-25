@@ -2,6 +2,7 @@ import express from 'express';
 
 import {
   ClaudeQuotaError,
+  claudeHooks,
   claudeQuotaIntegration,
   serverStatusService,
   type ClaudeQuotaIntegration,
@@ -17,11 +18,13 @@ import {
 
 export type DodoStatusDeps = {
   status: ServerStatusService;
+  hooks: Pick<typeof claudeHooks, 'enabled' | 'setEnabled'>;
   claude: Pick<ClaudeQuotaIntegration, 'enable' | 'disable' | 'read'>;
 };
 
 const defaultDeps: DodoStatusDeps = {
   status: serverStatusService,
+  hooks: claudeHooks,
   claude: claudeQuotaIntegration,
 };
 
@@ -66,6 +69,25 @@ export function createDodoStatusRouter(overrides: Partial<DodoStatusDeps> = {}):
       }
       console.error('[status] changing the Claude status-line capture failed:', error);
       res.status(500).json({ error: 'The Claude usage capture could not be changed.', code: 'CLAUDE_QUOTA_FAILED' });
+    }
+  });
+
+  router.route('/claude-hooks').get(async (_req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+      res.json({ enabled: await deps.hooks.enabled() });
+    } catch {
+      res.status(409).json({ code: 'CLAUDE_SETTINGS_UNREADABLE' });
+    }
+  }).put(async (req, res) => {
+    const enabled = req.body?.enabled;
+    if (typeof enabled !== 'boolean') return res.status(400).json({ code: 'INVALID_REQUEST' });
+    try {
+      await deps.hooks.setEnabled(enabled);
+      res.json({ enabled });
+    } catch (error) {
+      if (error instanceof ClaudeQuotaError) return res.status(error.statusCode).json({ code: error.code });
+      res.status(500).json({ code: 'CLAUDE_HOOKS_FAILED' });
     }
   });
 

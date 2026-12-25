@@ -115,6 +115,8 @@ test('enabling keeps every other setting and the previous status line, which dis
   await withHome(async (home) => {
     const previous = { type: 'command', command: `printf 'it'"'"'s:'; wc -c | tr -d ' '`, padding: 2 };
     await writeSettings(home, { model: 'opus', permissions: { allow: ['Bash(ls:*)'] }, statusLine: previous });
+    // The process umask can make a requested 0644 file more restrictive.
+    const originalMode = (await fs.stat(settingsFile(home))).mode & 0o777;
     const integration = integrationFor(home);
 
     await integration.enable();
@@ -123,7 +125,7 @@ test('enabling keeps every other setting and the previous status line, which dis
     assert.deepEqual(enabled.permissions, { allow: ['Bash(ls:*)'] });
     assert.equal(enabled.model, 'opus');
     assert.deepEqual(enabled.statusLine, { type: 'command', command: shQuote(files.wrapper), padding: 2 });
-    assert.equal((await fs.stat(settingsFile(home))).mode & 0o777, 0o644, 'the settings file keeps its mode');
+    assert.equal((await fs.stat(settingsFile(home))).mode & 0o777, originalMode, 'the settings file keeps its mode');
 
     // Enabling twice changes nothing and keeps the original for the restore.
     await integration.enable();

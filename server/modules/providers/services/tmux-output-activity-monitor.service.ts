@@ -18,6 +18,7 @@ import {
   setObservedTmuxInteractiveActivity,
   tmuxScreenHasInteractivePrompt,
 } from './tmux-interactive-prompt.service.js';
+import { readClaudeStatus } from './claude-runtime-status.js';
 import { observeTmuxInputActivity } from './tmux-input-occurrence.service.js';
 import {
   onTranscriptChanged,
@@ -77,6 +78,7 @@ export type TmuxOutputActivityMonitorOptions = {
   fallbackMs?: number;
   reconnectMaxMs?: number;
   runTmux?: TmuxRunner;
+  readStatus?: typeof readClaudeStatus;
   capture?: (target: TmuxOutputActivityTarget) => Promise<string>;
   observerFactory?: TmuxControlObserverFactory;
   /** Resolves how observers are started; defaults to {@link defaultTmuxControlLaunch}. */
@@ -389,11 +391,12 @@ export function createTmuxOutputActivityMonitor(
     active: boolean,
     syncObservers = true,
     observedScreen = false,
+    busy = false,
   ): void => {
     pane.observedPrompt = active;
     const transition = publishActivity(
       pane,
-      active ? 'needs_input' : pane.row.activity === 'running' ? 'running' : 'idle',
+      active ? 'needs_input' : busy || pane.row.activity === 'running' ? 'running' : 'idle',
     );
     let occurrenceKey: string | null = null;
     if (observedScreen) {
@@ -437,12 +440,13 @@ export function createTmuxOutputActivityMonitor(
     const parseSameScreen = pane.forceParse;
     pane.forceParse = false;
     try {
-      const screen = await capture(pane.target);
-      if (pane.disposed || disposed) return;
-      const hash = createHash('sha256').update(screen).digest('hex');
+      const target = pane.target;
+      const [screen, live] = await Promise.all([capture(target), (options.readStatus ?? readClaudeStatus)(target)]);
+      if (pane.disposed || disposed || target.providerSessionId !== pane.target.providerSessionId) return;
+      const hash = createHash('sha256').update(live?.status ?? '').update('\0').update(screen).digest('hex');
       if (!parseSameScreen && pane.screenHash === hash) return;
       pane.screenHash = hash;
-      const promptActive = tmuxScreenHasInteractivePrompt(pane.target, screen);
+      const promptActive = tmuxScreenHasInteractivePrompt(pane.target, screen) || live?.status === 'waiting';
       if (promptActive) {
         pane.clearMisses = 0;
         publishPrompt(pane, true, true, true);
@@ -456,7 +460,7 @@ export function createTmuxOutputActivityMonitor(
         pane.quietTimer.unref?.();
       } else {
         pane.clearMisses = 0;
-        publishPrompt(pane, false, true, true);
+        publishPrompt(pane, false, true, true, live?.status === 'busy');
       }
     } catch {
       // Discovery and the fallback loop will retry. Never clear a known INPUT

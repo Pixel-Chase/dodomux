@@ -143,7 +143,7 @@ const ASK_TEXT_LIMIT = 1_000;
 const ASK_PREVIEW_LIMIT = 4_000;
 
 /** The questions of an AskUserQuestion call, or null when the input is not one. */
-function askQuestionsOf(toolName: string, rawInput: unknown): MobileAskQuestion[] | null {
+export function askQuestionsOf(toolName: string, rawInput: unknown): MobileAskQuestion[] | null {
   if (toolName !== 'AskUserQuestion') return null;
   const record = asRecord(parseMaybeJson(rawInput));
   if (!record || !Array.isArray(record.questions)) return null;

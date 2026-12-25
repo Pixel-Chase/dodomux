@@ -165,7 +165,7 @@ dodo uninstall           # 移除服务、dodo 命令、已安装的版本与私
 dodo uninstall --purge   # 连同配置、数据库、已绑定设备与密钥一起删除
 ```
 
-卸载从不触碰 tmux 会话。如果在状态页开启过 Claude 额度接入，卸载会先把 `~/.claude/settings.json` 里的 `statusLine` 恢复成开启前的样子。
+卸载从不触碰 tmux 会话。若已开启[结构化提问与审批](CLAUDE-EVENTS.md)，卸载时还会移除 DodoMux 的事件 Hook。如果在状态页开启过 Claude 额度接入，卸载会先把 `~/.claude/settings.json` 里的 `statusLine` 恢复成开启前的样子。
 
 ## 文件位置
 
@@ -176,6 +176,7 @@ dodo uninstall --purge   # 连同配置、数据库、已绑定设备与密钥�
 | `~/.dodomux/releases/<版本>` | 校验过的发布包（不可变） |
 | `~/.dodomux/current` | 指向当前版本的符号链接 |
 | `~/.dodomux/runtime/` | 私有 Node.js 24 |
+| `~/.dodomux/claude-events/` | 仅在开启结构化提问与审批后使用，保存本机脚本和运行期间的私有通信入口，不保存事件正文 |
 | `~/.dodomux/claude-statusline/` | 仅在开启 Claude 额度接入后存在：状态栏脚本、开启前的 `statusLine` 备份、额度快照（只有百分比和重置时间） |
 | `~/.local/bin/dodo` | 命令入口 |
 | `~/.config/systemd/user/dodomux.service` | 用户级服务（`dodo service install` 生成） |

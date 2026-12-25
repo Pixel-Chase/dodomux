@@ -112,6 +112,11 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({
           >
             <p className="font-semibold">{t('convo.unrecognized.title')}</p>
             <p className="mt-1 text-body">{t('convo.unrecognized.body')}</p>
+            {session.hookPreview && (
+              <pre className="mt-2 max-h-64 overflow-auto text-xs wrap-break-word whitespace-pre-wrap text-body">
+                {session.hookPreview}
+              </pre>
+            )}
             <button
               type="button"
               onClick={onSwitchToCliTab}
@@ -190,6 +195,7 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({
     >
       {session.pendingPrompt && lineageSafe && (
         <PromptPanel
+          key={session.pendingPrompt.id + ':' + session.pendingPrompt.checkedChoiceNumbers.join(',')}
           prompt={session.pendingPrompt}
           optionDetails={optionDetails}
           busy={busyAction}

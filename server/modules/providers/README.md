@@ -75,8 +75,10 @@ one through `index.ts` only.
 - Claude Code 2.1.340 writes an `AskUserQuestion` or `ExitPlanMode` call to
   the transcript only once it is answered, together with the text before it.
   While such a prompt is open, the conversation ends at the previous record
-  and the prompt card parsed from the screen is the only way to see and
-  answer it. A Bash or file approval is written before it is answered.
+  until the user answers. A Bash or file approval is written before it is answered.
+- [Claude 结构化事件](../../../docs/CLAUDE-EVENTS.md) 可在会话记录写入前补全提示内容。
+  `claude-runtime-status` 复核正在等待的进程和窗格，`status/claude-hooks` 只在本机内存中保存事件。
+  普通回答仍由原有菜单校验后发送按键，Channels 原型的决定只发回对应的 MCP 请求。
 
 ## Providers
 

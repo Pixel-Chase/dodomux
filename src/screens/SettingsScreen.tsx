@@ -78,18 +78,29 @@ const Switch: React.FC<{
  * first, because it changes the user's Claude Code settings; turning it off
  * restores them and needs no confirmation.
  */
-const ClaudeQuotaSetting: React.FC = () => {
+const ClaudeIntegrationSetting: React.FC<{ hooks?: boolean }> = ({ hooks = false }) => {
   const { t } = useI18n();
+  const title = t(hooks ? 'settings.hooks.title' : 'settings.quota.claudeTitle');
   const [capture, setCapture] = useState<ProviderQuota['capture'] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
 
+  const request = useCallback(async (enabled?: boolean) => {
+    const options = enabled === undefined ? undefined : { method: 'PUT', body: JSON.stringify({ enabled }) };
+    if (hooks) {
+      const result = await apiFetch<{ enabled: boolean }>('/api/dodo/status/claude-hooks', options);
+      return result.enabled ? 'on' : 'off';
+    }
+    const result = await apiFetch<{ claude: ProviderQuota }>('/api/dodo/status/claude-quota', options);
+    return result.claude.capture ?? 'unknown';
+  }, [hooks]);
+
   useEffect(() => {
     let active = true;
-    apiFetch<{ claude: ProviderQuota }>('/api/dodo/status/claude-quota')
+    request()
       .then((res) => {
-        if (active) setCapture(res.claude.capture ?? 'unknown');
+        if (active) setCapture(res);
       })
       .catch(() => {
         if (active) setCapture('unknown');
@@ -97,20 +108,16 @@ const ClaudeQuotaSetting: React.FC = () => {
     return () => {
       active = false;
     };
-  }, []);
+  }, [request]);
 
   const change = async (enabled: boolean) => {
     setBusy(true);
     setError(null);
     try {
-      const res = await apiFetch<{ claude: ProviderQuota }>('/api/dodo/status/claude-quota', {
-        method: 'PUT',
-        body: JSON.stringify({ enabled }),
-      });
-      setCapture(res.claude.capture ?? 'unknown');
+      setCapture(await request(enabled));
       setConfirming(false);
     } catch (err) {
-      setError(resolveApiError(err, t, 'settings.quota.errChange'));
+      setError(resolveApiError(err, t, hooks ? 'settings.hooks.error' : 'settings.quota.errChange'));
     } finally {
       setBusy(false);
     }
@@ -122,16 +129,16 @@ const ClaudeQuotaSetting: React.FC = () => {
       <div className="overflow-hidden rounded-2xl bg-surface">
         <div className="flex items-center justify-between gap-4 px-4 py-3.5">
           <div className="min-w-0">
-            <p className="text-[15px] font-medium text-ink">{t('settings.quota.claudeTitle')}</p>
+            <p className="text-[15px] font-medium text-ink">{title}</p>
             <p className="mt-0.5 text-xs text-muted">
-              {capture === 'unknown' ? t('settings.quota.unreadable') : t('settings.quota.claudeBody')}
+              {capture === 'unknown' ? t('settings.quota.unreadable') : t(hooks ? 'settings.hooks.body' : 'settings.quota.claudeBody')}
             </p>
           </div>
           <Switch
             checked={on}
             disabled={busy || capture === null || capture === 'unknown'}
             onChange={() => (on ? void change(false) : setConfirming(true))}
-            label={t('settings.quota.claudeTitle')}
+            label={title}
           />
         </div>
       </div>
@@ -140,6 +147,7 @@ const ClaudeQuotaSetting: React.FC = () => {
       )}
       {confirming && (
         <ClaudeQuotaConsentSheet
+          hooks={hooks}
           busy={busy}
           error={error}
           onConfirm={() => void change(true)}
@@ -600,7 +608,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
         <section className="space-y-2.5">
           <h2 className="px-1 text-xs font-semibold tracking-wide text-muted uppercase">{t('settings.quota')}</h2>
-          <ClaudeQuotaSetting />
+          <ClaudeIntegrationSetting />
+          <ClaudeIntegrationSetting hooks />
         </section>
 
         <section className="space-y-2.5">
