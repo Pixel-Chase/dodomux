@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.DATABASE_PATH = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'dodomux-push-')), 'db.sqlite');
-const { parseChoices, sessionTitle, sliceTranscriptPage, startDodoTranscriptPush } = await import('../routes/dodo-takeover.js');
+const { sessionTitle, sliceTranscriptPage, startDodoTranscriptPush } = await import('../routes/dodo-takeover.js');
 
 type Listener = () => void;
 
@@ -84,16 +84,4 @@ test('numeric default tmux names fall back to the project folder', () => {
   assert.equal(sessionTitle('api-fix', '/home/me/work/dodomux', 'claude', '%8'), 'api-fix');
   assert.equal(sessionTitle('0', undefined, 'codex', '%1'), '0');
   assert.equal(sessionTitle(undefined, undefined, 'codex', '%1'), 'codex (%1)');
-});
-
-test('prompt answers accept 1-based option numbers or a lone 0 to cancel', () => {
-  assert.deepEqual(parseChoices([2]), [2]);
-  assert.deepEqual(parseChoices([1, 3, 3]), [1, 3]);
-  assert.deepEqual(parseChoices([0]), [0]);
-  assert.equal(parseChoices([0, 1]), null);
-  assert.equal(parseChoices([]), null);
-  assert.equal(parseChoices(['1']), null);
-  assert.equal(parseChoices([1.5]), null);
-  assert.equal(parseChoices([-1]), null);
-  assert.equal(parseChoices('1'), null);
 });

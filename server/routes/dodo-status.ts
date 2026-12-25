@@ -18,7 +18,7 @@ import {
 
 export type DodoStatusDeps = {
   status: ServerStatusService;
-  hooks: Pick<typeof claudeHooks, 'enabled' | 'setEnabled'>;
+  hooks: Pick<typeof claudeHooks, 'registration' | 'setEnabled'>;
   claude: Pick<ClaudeQuotaIntegration, 'enable' | 'disable' | 'read'>;
 };
 
@@ -75,7 +75,7 @@ export function createDodoStatusRouter(overrides: Partial<DodoStatusDeps> = {}):
   router.route('/claude-hooks').get(async (_req, res) => {
     res.set('Cache-Control', 'no-store');
     try {
-      res.json({ enabled: await deps.hooks.enabled() });
+      res.json(await deps.hooks.registration());
     } catch {
       res.status(409).json({ code: 'CLAUDE_SETTINGS_UNREADABLE' });
     }
@@ -83,8 +83,9 @@ export function createDodoStatusRouter(overrides: Partial<DodoStatusDeps> = {}):
     const enabled = req.body?.enabled;
     if (typeof enabled !== 'boolean') return res.status(400).json({ code: 'INVALID_REQUEST' });
     try {
-      await deps.hooks.setEnabled(enabled);
-      res.json({ enabled });
+      const respond = enabled && req.body.respond === true;
+      await deps.hooks.setEnabled(enabled, respond);
+      res.json({ enabled, respond });
     } catch (error) {
       if (error instanceof ClaudeQuotaError) return res.status(error.statusCode).json({ code: error.code });
       res.status(500).json({ code: 'CLAUDE_HOOKS_FAILED' });

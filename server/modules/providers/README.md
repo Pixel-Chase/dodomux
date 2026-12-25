@@ -2,8 +2,7 @@
 
 Everything DodoMux knows about Claude Code and Codex running in tmux: finding
 their panes, proving which pane and process an action is for, and starting a
-new agent. For Claude Code it also reads the transcript and recognizes the
-prompts on screen. A Codex pane is a terminal only: Codex conversations,
+new agent. For Claude Code it also reads verified transcripts and process receipts. A Codex pane is a terminal only: Codex conversations,
 approvals and notifications belong to `server/modules/codex-tasks`, which talks
 to the Codex app-server and knows nothing about tmux. Other modules import this
 one through `index.ts` only.
@@ -14,7 +13,7 @@ one through `index.ts` only.
 | --- | --- |
 | Pane discovery | `host-discovery-snapshot` (one shared `tmux list-panes` + `ps` capture), `local-tmux-discovery` (explicit sockets, see `docs/TMUX-DISCOVERY.md`), `external-cli-sessions/*` (classification, Claude transcript binding), `discovery-collector` (snapshots with presence grace) |
 | Verification and actions | `tmux-fresh-verifier` (the only place a `VerifiedTmuxActionTarget` is created), `tmux-pane-actions` (capture, text, keys, raw input), `tmux-runner`, `tmux-view-session` (private grouped sessions for the full terminal), `attach-capability`, `pane-output-stream` |
-| Prompts | `tmux-interactive-prompt` (approvals, plan confirmations, questions), `tmux-ask-selection` (free-text answer screens), `tmux-output-activity-monitor` + `tmux-input-occurrence` (screen-based "needs input" detection) |
+| Prompts | `claude-runtime-status` verifies PID receipts. `claude-activity-monitor` and `tmux-input-occurrence` deduplicate receipt and transcript notifications. See [Claude Hooks](../../../docs/CLAUDE-EVENTS.md). |
 | Transcripts | `provider.registry` with `list/claude`, `sessions.service`, `sessions-watcher` + `session-indexing-scheduler`, `external-session-activity` (RUN/WAIT/READY from transcript activity; an ended turn whose background tasks still run stays RUN), `transcript-change` |
 | Starting an agent | `provider.routes.ts` (`POST /sessions/external/spawn`, `GET /fs/dir-suggestions`), `external-cli-sessions/inference-and-spawn`, `tmux-spawn-scope`, `full-access-spawn-policy`, `tmux-session-name`, `home-dirs` |
 | Claude models | `claude-model-catalog` (the `/model` list read from the installed Claude Code, served at `GET /api/dodo/claude/models`) |
@@ -43,8 +42,8 @@ one through `index.ts` only.
   and working directory must still match.
 - A pane running GJC is skipped entirely (`isGjcProcessArgs`), so a Claude or
   Codex child of GJC is never offered as a target.
-- Screen parsers fail closed: an unrecognized screen yields no prompt, and the
-  phone falls back to the raw terminal.
+- A waiting receipt without a live request leads to the raw terminal.
+  Never parse terminal output to decide which action to offer or send.
 - Images a tool returned to the agent (Claude's Read of an image, MCP
   screenshots) are kept on the tool result only when the
   transcript embeds them (`server/shared/tool-result-images.ts`): PNG, JPEG,
@@ -61,24 +60,10 @@ one through `index.ts` only.
   every ten minutes, and only after the list was first asked for). On failure
   the last good list stays; with none, the long-standing aliases are offered.
   A pane switches only to a value of that list, typed as `/model <value>`.
-- Claude Code question parsers follow screens captured from Claude Code
-  2.1.337 and 2.1.340. A form of several questions is answered one question at
-  a time: a multi-select question moves on with its `Next` row, never `Right`
-  (which opens the next question, so the following `Enter` would answer it),
-  and the form's Submit tab ("Review your answers" on 2.1.337) is a prompt of
-  its own. 2.1.340 puts a question under an `Ask` header (`Ask · Color`, or
-  `Ask  Lang ✔   Checks   Submit` for a form), names its free-text row "Type
-  something else", drops "Chat about this", wraps a long question behind `│`
-  bars, toggles a multi-select option with Space and submits a single
-  multi-select question with its own `Submit` row. Its approval footer reads
-  "Tab to amend · … · Esc to cancel".
-- Claude Code 2.1.340 writes an `AskUserQuestion` or `ExitPlanMode` call to
-  the transcript only once it is answered, together with the text before it.
-  While such a prompt is open, the conversation ends at the previous record
-  until the user answers. A Bash or file approval is written before it is answered.
-- [Claude 结构化事件](../../../docs/CLAUDE-EVENTS.md) 可在会话记录写入前补全提示内容。
-  `claude-runtime-status` 复核正在等待的进程和窗格，`status/claude-hooks` 只在本机内存中保存事件。
-  普通回答仍由原有菜单校验后发送按键，Channels 原型的决定只发回对应的 MCP 请求。
+- Claude's PermissionRequest hook can carry the question and plan before the
+  transcript includes them. The phone replies only through the live request
+  after the pane, process and current wait have been verified again. Raw
+  terminal input remains an independent user action.
 
 ## Providers
 
@@ -102,8 +87,7 @@ Each provider in `list/<provider>/` exposes two facets (`server/shared/interface
 Adding an agent whose transcript DodoMux reads means a provider folder, an
 entry in `provider.registry.ts`, the CLI in `shared/external-cli-spawn.ts` and
 `LLMProvider`, process classification in
-`external-cli-sessions/process-classification.ts`, and prompt parsers in
-`tmux-interactive-prompt.service.ts`, each with tests. An agent that is only a
+`external-cli-sessions/process-classification.ts`, each with tests. An agent that is only a
 terminal, like Codex, needs the CLI entry and the classification.
 
 ## Starting an agent

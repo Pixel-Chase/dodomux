@@ -81,16 +81,16 @@ const Switch: React.FC<{
 const ClaudeIntegrationSetting: React.FC<{ hooks?: boolean }> = ({ hooks = false }) => {
   const { t } = useI18n();
   const title = t(hooks ? 'settings.hooks.title' : 'settings.quota.claudeTitle');
-  const [capture, setCapture] = useState<ProviderQuota['capture'] | null>(null);
+  const [capture, setCapture] = useState<ProviderQuota['capture'] | 'observe' | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
 
   const request = useCallback(async (enabled?: boolean) => {
-    const options = enabled === undefined ? undefined : { method: 'PUT', body: JSON.stringify({ enabled }) };
+    const options = enabled === undefined ? undefined : { method: 'PUT', body: JSON.stringify({ enabled, ...(hooks && enabled ? { respond: true } : {}) }) };
     if (hooks) {
-      const result = await apiFetch<{ enabled: boolean }>('/api/dodo/status/claude-hooks', options);
-      return result.enabled ? 'on' : 'off';
+      const result = await apiFetch<{ enabled: boolean; respond: boolean }>('/api/dodo/status/claude-hooks', options);
+      return !result.enabled ? 'off' : result.respond ? 'on' : 'observe';
     }
     const result = await apiFetch<{ claude: ProviderQuota }>('/api/dodo/status/claude-quota', options);
     return result.claude.capture ?? 'unknown';
@@ -123,7 +123,7 @@ const ClaudeIntegrationSetting: React.FC<{ hooks?: boolean }> = ({ hooks = false
     }
   };
 
-  const on = capture === 'on';
+  const on = capture === 'on' || capture === 'observe';
   return (
     <>
       <div className="overflow-hidden rounded-2xl bg-surface">
@@ -131,7 +131,7 @@ const ClaudeIntegrationSetting: React.FC<{ hooks?: boolean }> = ({ hooks = false
           <div className="min-w-0">
             <p className="text-[15px] font-medium text-ink">{title}</p>
             <p className="mt-0.5 text-xs text-muted">
-              {capture === 'unknown' ? t('settings.quota.unreadable') : t(hooks ? 'settings.hooks.body' : 'settings.quota.claudeBody')}
+              {capture === 'unknown' ? t('settings.quota.unreadable') : t(capture === 'observe' ? 'settings.hooks.legacy' : hooks ? 'settings.hooks.body' : 'settings.quota.claudeBody')}
             </p>
           </div>
           <Switch
@@ -141,6 +141,11 @@ const ClaudeIntegrationSetting: React.FC<{ hooks?: boolean }> = ({ hooks = false
             label={title}
           />
         </div>
+        {capture === 'observe' && (
+          <button type="button" className="min-h-11 px-4 text-sm font-semibold text-mint" disabled={busy} onClick={() => setConfirming(true)}>
+            {t('settings.hooks.upgrade')}
+          </button>
+        )}
       </div>
       {error && !confirming && (
         <p role="alert" className="rounded-2xl border-l-4 border-danger bg-surface px-4 py-3 text-xs text-danger">{error}</p>

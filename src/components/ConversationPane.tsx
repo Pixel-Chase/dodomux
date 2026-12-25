@@ -1,10 +1,10 @@
 import React, { useMemo } from 'react';
 
 import type { ClaudeModelCatalog } from '../../shared/claude-models';
+import type { ClaudeAnswer } from '../../shared/claude-prompt';
 import { useI18n } from '../i18n/useI18n';
 import type { DodoCommandItem, DodoSession, DodoSkillItem, RawTerminalKey, SendTurnInput, TranscriptTurn } from '../types/dodo';
 import { buildClaudeModelOptions, claudeSessionModelId } from '../utils/modelCatalog';
-import { promptOptionDetails } from '../utils/promptOptionDetails';
 
 import { ConversationComposer } from './ConversationComposer';
 import { MaterialIcon } from './MaterialIcon';
@@ -28,9 +28,7 @@ type ConversationPaneProps = {
   onLoadOlder: () => Promise<void>;
   onSendTurn: (input: SendTurnInput) => Promise<boolean>;
   onSwitchModel?: (modelId: string, label: string) => Promise<void>;
-  customInputActive: boolean;
-  onAnswerPrompt: (choices: number[]) => Promise<void>;
-  onSubmitCustomAnswer: (message: string) => Promise<void>;
+  onAnswerPrompt: (answer: ClaudeAnswer) => Promise<void>;
   onInterruptRun?: (key: Extract<RawTerminalKey, 'Escape' | 'CtrlC'>) => Promise<void>;
   onSwitchToCliTab: () => void;
 };
@@ -50,18 +48,11 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({
   onLoadOlder,
   onSendTurn,
   onSwitchModel,
-  customInputActive,
   onAnswerPrompt,
-  onSubmitCustomAnswer,
   onInterruptRun,
   onSwitchToCliTab,
 }) => {
   const { t } = useI18n();
-
-  const optionDetails = useMemo(
-    () => (session.pendingPrompt ? promptOptionDetails(session.pendingPrompt, messages) : null),
-    [session.pendingPrompt, messages],
-  );
 
   const customSkills = useMemo(
     () => skills.filter((item) => item.scope !== 'builtin'),
@@ -165,6 +156,14 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({
                 {t('convo.inspect')}
               </button>
             </div>
+          ) : session.status === 'WAIT' ? (
+            <button
+              type="button"
+              className="min-h-11 w-full rounded-xl bg-surface text-sm font-semibold text-ink"
+              onClick={onSwitchToCliTab}
+            >
+              {t('convo.openTerminal')}
+            </button>
           ) : (
             <ConversationComposer
               draftKey={session.id}
@@ -195,13 +194,10 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({
     >
       {session.pendingPrompt && lineageSafe && (
         <PromptPanel
-          key={session.pendingPrompt.id + ':' + session.pendingPrompt.checkedChoiceNumbers.join(',')}
+          key={session.pendingPrompt.id}
           prompt={session.pendingPrompt}
-          optionDetails={optionDetails}
           busy={busyAction}
-          customInputActive={customInputActive}
           onAnswer={onAnswerPrompt}
-          onSubmitCustom={onSubmitCustomAnswer}
         />
       )}
 

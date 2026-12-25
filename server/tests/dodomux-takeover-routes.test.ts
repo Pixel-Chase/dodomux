@@ -29,7 +29,7 @@ function discovered(tmux: Pane) {
 
 /** A router over fake panes that records every host read and every key sent. */
 async function fixture(t: test.TestContext, overrides: Partial<Deps> = {}) {
-  const calls = { discover: 0, captures: [] as string[], prompts: [] as Array<{ pane: string; reusedScreen: boolean }>, sent: [] as string[] };
+  const calls = { discover: 0, captures: [] as string[], sent: [] as string[] };
   const deps: Partial<Deps> = {
     isHostTmuxAvailable: async () => true,
     discover: async () => {
@@ -51,17 +51,9 @@ async function fixture(t: test.TestContext, overrides: Partial<Deps> = {}) {
       return `screen of ${target.tmux.paneId}`;
     }) as Deps['capturePane'],
     readWindowSize: async () => ({ cols: 120, rows: 40 }),
-    readPrompt: (async (target: { tmux: Pane }, _run: unknown, screen?: string) => {
-      calls.prompts.push({ pane: target.tmux.paneId, reusedScreen: screen === `screen of ${target.tmux.paneId}` });
-      return null;
-    }) as Deps['readPrompt'],
+    readClaudeStatus: async () => null,
     sendText: (async (target: { tmux: Pane }, text: string) => { calls.sent.push(`${target.tmux.paneId}:text:${text}`); }) as Deps['sendText'],
     sendRawInput: (async (target: { tmux: Pane }) => { calls.sent.push(`${target.tmux.paneId}:raw`); }) as Deps['sendRawInput'],
-    answerPrompt: (async (target: { tmux: Pane }) => {
-      calls.sent.push(`${target.tmux.paneId}:answer`);
-      return { action: 'selected' };
-    }) as Deps['answerPrompt'],
-    submitCustomResponse: (async (target: { tmux: Pane }) => { calls.sent.push(`${target.tmux.paneId}:custom`); }) as Deps['submitCustomResponse'],
     // Never start the real Claude Code: without a list, the fallback aliases apply.
     claudeModels: {
       get: async () => ({ source: 'fallback', claudeVersion: null, fetchedAt: null, models: [] }),
@@ -85,15 +77,14 @@ async function fixture(t: test.TestContext, overrides: Partial<Deps> = {}) {
   return { calls, request, base };
 }
 
-test('the session list reads every pane once and parses the prompt from that one capture', async (t) => {
+test('session discovery never captures a screen', async (t) => {
   const { calls, request } = await fixture(t);
   const list = await request('/sessions');
   assert.equal(list.status, 200);
   assert.equal(list.body.discovery, 'ok');
   assert.deepEqual((list.body.sessions as Array<{ id: string }>).map((session) => session.id), [idA, idB]);
   assert.equal(calls.discover, 1);
-  assert.deepEqual(calls.captures, ['%1', '%2']);
-  assert.deepEqual(calls.prompts, [{ pane: '%1', reusedScreen: true }, { pane: '%2', reusedScreen: true }]);
+  assert.deepEqual(calls.captures, []);
 });
 
 test('a Codex pane is a terminal: no transcript, no structured action, raw input only', async (t) => {
@@ -108,7 +99,7 @@ test('a Codex pane is a terminal: no transcript, no structured action, raw input
   assert.equal(session.transcriptAvailable, false);
   assert.equal(activityLookups, 0);
   const body = { tmux: paneA, generation, message: 'hello', model: 'opus', promptId: 'screen-prompt', choices: [1] };
-  for (const endpoint of ['send', 'model', 'prompt', 'prompt/custom', 'files']) {
+  for (const endpoint of ['send', 'model', 'prompt', 'files']) {
     const refused = await request(`/sessions/${idA}/${endpoint}`, body);
     assert.equal(refused.status, 409, endpoint);
     assert.equal(refused.body.code, 'PANE_IS_TERMINAL_ONLY', endpoint);
@@ -139,13 +130,12 @@ test('files are scoped to the selected Claude pane and process generation', asyn
 
 test('refreshing one session never captures another pane', async (t) => {
   const { calls, request } = await fixture(t);
-  const detail = await request(`/sessions/${idA}/detail?limit=100`);
+  const detail = await request(`/sessions/${idA}/detail?limit=100&terminal=1`);
   assert.equal(detail.status, 200);
   assert.equal((detail.body.session as { id: string }).id, idA);
   assert.equal(detail.body.cliOutput, 'screen of %1');
   assert.equal(calls.discover, 1);
   assert.deepEqual(calls.captures, ['%1']);
-  assert.deepEqual(calls.prompts, [{ pane: '%1', reusedScreen: true }]);
 
   const missing = await request('/sessions/deadbeef-9-9-9/detail');
   assert.equal(missing.status, 404);
@@ -190,7 +180,7 @@ test('the detail page asks the transcript for one page only', async (t) => {
   assert.equal((tail.body.messages as unknown[]).length, 1);
   assert.equal(tail.body.hasMore, true);
   assert.equal(tail.body.cursorLost, false);
-  assert.equal(tail.body.cliOutput, 'screen of %1');
+  assert.equal(tail.body.cliOutput, undefined);
 
   const lost = await request(`/sessions/${idA}/detail?limit=1&before=gone`);
   assert.equal(lost.body.cursorLost, true);
@@ -203,8 +193,6 @@ test('the detail page asks the transcript for one page only', async (t) => {
 
 const actions: Array<[string, Record<string, unknown>, string]> = [
   ['send', { message: 'continue' }, 'text:continue'],
-  ['prompt', { promptId: 'p1', choices: [1] }, 'answer'],
-  ['prompt/custom', { promptId: 'p1', message: 'my answer' }, 'custom'],
   ['input', { keys: ['Enter'] }, 'raw'],
 ];
 
@@ -531,17 +519,7 @@ test('alias endpoint enforces target verification and session list applies alias
 });
 
 test('Claude model switching validates allowlist, enforces idle verified pane state, and surfaces active model', async (t) => {
-  let activePrompt: {
-    id: string;
-    kind: 'approval';
-    title: string;
-    question: string;
-    body: null;
-    options: Array<{ label: string }>;
-    multiSelect: false;
-    customOptionNumber: null;
-  } | null = null;
-
+  let waiting = false;
   const { calls, request } = await fixture(t, {
     discover: async () => ({
       ok: true,
@@ -553,7 +531,11 @@ test('Claude model switching validates allowlist, enforces idle verified pane st
       terminalOutcome: null,
       appSession: { session_id: 'app-sess-1' },
     })) as never,
-    readPrompt: (async () => activePrompt) as never,
+    assertFreshTarget: async () => createVerifiedTmuxActionTarget(paneA, generation, 'claude', 'work', 'native-1', 'observed'),
+    readClaudeStatus: async () => waiting ? {
+      status: 'waiting', waitingFor: 'permission prompt',
+      identity: { pid: 4242, ticks: '1', socket: 'socket', session: 'native-1', pane: '%1', stamp: 10 },
+    } : null,
     fetchHistoryPage: (async () => ({
       messages: [
         {
@@ -598,16 +580,9 @@ test('Claude model switching validates allowlist, enforces idle verified pane st
   assert.deepEqual(calls.sent, []);
 
   // While an interactive approval prompt is open, switching model is refused with 409.
-  activePrompt = {
-    id: 'p1',
-    kind: 'approval',
-    title: 'Allow command',
-    question: 'Run?',
-    body: null,
-    options: [{ label: 'Yes' }],
-    multiSelect: false,
-    customOptionNumber: null,
-  };
+  waiting = true;
+  const blockedSend = await request(`/sessions/${idA}/send`, { message: '1', tmux: paneA, generation });
+  assert.equal(blockedSend.status, 409);
   const blockedByPrompt = await request(`/sessions/${idA}/model`, {
     model: 'opus',
     tmux: paneA,
@@ -618,7 +593,7 @@ test('Claude model switching validates allowlist, enforces idle verified pane st
   assert.deepEqual(calls.sent, []);
 
   // Once idle, switching sends `/model opus` to the verified pane and updates detail.
-  activePrompt = null;
+  waiting = false;
   const switched = await request(`/sessions/${idA}/model`, {
     model: 'opus',
     tmux: paneA,
@@ -700,4 +675,15 @@ test('Claude model switching offers exactly the models the installed Claude Code
   transcript.timestamp = '2099-01-02T00:00:00.000Z';
   assert.equal(await detailModel(), 'claude-fable-5-2');
   assert.deepEqual(calls.sent, ['%1:text:/model fable', '%1:text:/model claude-opus-4-6']);
+});
+
+test('old menu ids, moved panes and replaced processes cannot send a prompt answer', async t => {
+  const { calls, request } = await fixture(t);
+  for (const body of [{ tmux: paneA, generation }, { tmux: paneB, generation },
+    { tmux: paneA, generation: { ...generation, pid: 55 } }]) {
+    const res = await request(`/sessions/${idA}/prompt`, { ...body, promptId: 'wait.old.menu', choices: [1] });
+    assert.equal(res.status, 409);
+  }
+  assert.deepEqual(calls.sent, []);
+  assert.deepEqual(calls.captures, []);
 });

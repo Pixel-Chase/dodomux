@@ -39,7 +39,7 @@ export type MobileUserImage = {
 /**
  * One question of a Claude Code AskUserQuestion call, read from the unclipped
  * tool input so the phone can show each option's description and preview
- * next to the question parsed from the screen.
+ * in a structured question card.
  */
 export type MobileAskQuestion = {
   question: string;
@@ -152,7 +152,7 @@ export function askQuestionsOf(toolName: string, rawInput: unknown): MobileAskQu
     if (!question || typeof question.question !== 'string' || !Array.isArray(question.options)) return [];
     const options = question.options.slice(0, ASK_OPTION_LIMIT).flatMap((rawOption) => {
       const option = asRecord(rawOption);
-      // Labels are matched against the screen, so they are never clipped.
+      // Labels form the submitted answers and must never be clipped.
       if (!option || typeof option.label !== 'string' || option.label.length > ASK_TEXT_LIMIT) return [];
       const description = typeof option.description === 'string' && option.description.trim()
         ? clip(option.description, ASK_TEXT_LIMIT).text
@@ -318,7 +318,7 @@ export function backgroundWaitCount(input: DodoSessionStatusInput): number {
   return Number.isInteger(count) && count > 0 ? count : 0;
 }
 
-/** Maps transcript activity (and a menu waiting on screen) to the mobile status chip. */
+/** Maps transcript activity (and a verified Claude wait) to the mobile status chip. */
 export function mapSessionStatus(input: DodoSessionStatusInput): DodoSessionStatus {
   if (input.pendingPrompt) return 'WAIT';
   if (backgroundWaitCount(input) > 0) return 'RUN';

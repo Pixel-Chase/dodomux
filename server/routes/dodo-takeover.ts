@@ -9,13 +9,11 @@ import {
   defaultDodoUploadRoot,
   discoverSessionSkills,
   dodoSessionId,
-  looksLikeInteractivePrompt,
   listWorkspaceFiles,
   mapSessionStatus,
   persistValidatedImages,
   readGitBranch,
   readUserTurnImage,
-  summarizeScreenTail,
   toMobileTurns,
   validateIncomingImages,
   type DodoSessionStatusInput,
@@ -24,23 +22,17 @@ import {
 } from '@/modules/dodo/index.js';
 import {
   allowedClaudeModelValues,
-  answerTmuxInteractivePrompt,
   assertFreshExternalTmuxTarget,
   captureTmuxPane,
   claudeModelCatalogService,
   hasVerifiedTranscriptBinding,
   getExternalCliSessionsDetailedFresh,
-  getTmuxInteractivePrompt,
   killTmuxPane,
   killTmuxSession,
   onTranscriptChanged,
   resolveExternalSessionActivity,
   runTmux,
   readClaudeStatus,
-  resolveClaudeMenu,
-  currentClaudeChannel,
-  answerClaudeChannel,
-  waitId,
   type ClaudeRuntimeStatus,
   isTmuxRawKey,
   sendTmuxRawInput,
@@ -50,7 +42,6 @@ import {
   sessionsService,
   sliceHistoryPage,
   stopAgentProcessInPane,
-  submitTmuxInteractiveCustomResponse,
   type ClaudeModelCatalogService,
   type TmuxRawKey,
 } from '@/modules/providers/index.js';
@@ -60,8 +51,9 @@ import type { NormalizedMessage } from '@/shared/types.js';
 import { AppError } from '@/shared/utils.js';
 
 import { isClaudeModelValue } from '../../shared/claude-models.js';
+import type { ClaudePrompt } from '../../shared/claude-prompt.js';
 
-import { enrichClaudePrompt, readOnlyPrompt } from './claude-prompt.js';
+import { answerClaudePrompt, claudePrompt, readOnlyPrompt } from './claude-prompt.js';
 
 /**
  * Mobile takeover API for Claude Code and Codex panes running in tmux. A
@@ -94,27 +86,6 @@ export type DodoProcessGeneration = {
 };
 
 /**
- * A menu the agent is waiting on in its terminal: a tool approval, a plan
- * confirmation, a question (single/multi choice, optionally free text), or
- * the review of a question form. Choices are 1-based option numbers; 0
- * cancels (usually Esc). The id is derived from
- * the screen, so an answer is refused once the menu on screen changes.
- */
-export type DodoPendingPrompt = {
-  id: string;
-  /** `review`: the summary step of a Claude question form; its body lists the answers. */
-  kind: 'approval' | 'plan' | 'question' | 'review';
-  title: string;
-  question: string;
-  body: string | null;
-  toolDetail?: string;
-  options: Array<{ label: string; description?: string; preview?: string }>;
-  multiSelect: boolean;
-  checkedChoiceNumbers: number[];
-  customOptionNumber: number | null;
-};
-
-/**
  * How the pane's conversation is known:
  * - `verified`: the pane is bound to its transcript by the process itself
  *   (runtime receipt, resume id, open file);
@@ -144,12 +115,8 @@ export type DodoTakeoverSession = {
   transcriptAvailable: boolean;
   transcript: DodoTranscriptState;
   hookPreview?: string;
-  pendingPrompt: DodoPendingPrompt | null;
-  /**
-   * `unrecognized-prompt`: the screen looks like the agent waits on a menu or
-   * yes/no question that no parser recognized. The phone then points the user
-   * to the raw terminal instead of leaving them stuck.
-   */
+  pendingPrompt: ClaudePrompt | null;
+  /** Claude is waiting without an actionable request. */
   attention: 'unrecognized-prompt' | null;
   /** Size of the tmux window holding the pane, for rendering the full terminal 1:1. */
   windowSize: {
@@ -270,15 +237,6 @@ export function parseRawInput(body: unknown): { text?: string; keys: TmuxRawKey[
   return { ...(text ? { text } : {}), keys: keyList };
 }
 
-/** Option numbers chosen on the phone: 1-based, 0 alone means cancel. */
-export function parseChoices(value: unknown): number[] | null {
-  if (!Array.isArray(value) || value.length === 0 || value.length > 32) return null;
-  if (!value.every((choice) => Number.isSafeInteger(choice) && choice >= 0 && choice <= 64)) return null;
-  const choices = value as number[];
-  if (choices.includes(0) && choices.length > 1) return null;
-  return [...new Set(choices)];
-}
-
 function clampInteger(value: unknown, fallback: number, min: number, max: number): number {
   const parsed = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : Number.NaN;
   if (!Number.isSafeInteger(parsed)) return fallback;
@@ -361,7 +319,7 @@ export function sessionTitle(
 
 type HostSessionEntry = {
   summary: DodoTakeoverSession;
-  rawScreen: string;
+  cliOutput?: string;
   /** App-facing session id of the verified transcript, never sent to clients. */
   appSessionId: string | null;
 };
@@ -377,7 +335,6 @@ export type DodoTakeoverDeps = {
   capturePane: typeof captureTmuxPane;
   readWindowSize: typeof readWindowSize;
   readGitBranch: typeof readGitBranch;
-  readPrompt: typeof getTmuxInteractivePrompt;
   readClaudeStatus: typeof readClaudeStatus;
   resolveActivity: typeof resolveExternalSessionActivity;
   fetchHistoryPage: typeof sessionsService.fetchHistoryPage;
@@ -391,8 +348,6 @@ export type DodoTakeoverDeps = {
   stopAgentProcess: typeof stopAgentProcessInPane;
   killPane: typeof killTmuxPane;
   killSession: typeof killTmuxSession;
-  answerPrompt: typeof answerTmuxInteractivePrompt;
-  submitCustomResponse: typeof submitTmuxInteractiveCustomResponse;
   claudeModels: ClaudeModelCatalogService;
   uploadRootDir: string;
 };
@@ -404,7 +359,6 @@ const defaultDeps: DodoTakeoverDeps = {
   capturePane: captureTmuxPane,
   readWindowSize,
   readGitBranch,
-  readPrompt: getTmuxInteractivePrompt,
   readClaudeStatus,
   resolveActivity: resolveExternalSessionActivity,
   fetchHistoryPage: (sessionId, options) => sessionsService.fetchHistoryPage(sessionId, options),
@@ -418,8 +372,6 @@ const defaultDeps: DodoTakeoverDeps = {
   stopAgentProcess: stopAgentProcessInPane,
   killPane: killTmuxPane,
   killSession: killTmuxSession,
-  answerPrompt: answerTmuxInteractivePrompt,
-  submitCustomResponse: submitTmuxInteractiveCustomResponse,
   claudeModels: claudeModelCatalogService,
   uploadRootDir: defaultDodoUploadRoot(),
 };
@@ -431,12 +383,8 @@ type HostSessionScan = {
   byId: Map<string, HostSessionEntry>;
 };
 
-/**
- * Discovers the agent panes and reads each one's screen, prompt and transcript
- * state. With `onlyId`, only that pane is verified and captured: refreshing
- * one session never touches the others.
- */
-async function scanHostSessions(deps: DodoTakeoverDeps, onlyId?: string): Promise<HostSessionScan> {
+/** Discovery never reads terminal output. Only an explicit terminal view requests a snapshot. */
+async function scanHostSessions(deps: DodoTakeoverDeps, onlyId?: string, terminal = false): Promise<HostSessionScan> {
   const detailed = await deps.discover();
 
   const byId = new Map<string, HostSessionEntry>();
@@ -452,61 +400,23 @@ async function scanHostSessions(deps: DodoTakeoverDeps, onlyId?: string): Promis
     const id = dodoSessionId(ext.tmux);
     if (onlyId !== undefined && id !== onlyId) continue;
 
-    let rawScreen = '';
-    let pendingPrompt: DodoPendingPrompt | null = null;
-    let screenHasPrompt = false;
+    let cliOutput: string | undefined;
     let live: ClaudeRuntimeStatus | null = null;
-    let hookPreview: string | undefined;
     let windowSize: DodoTakeoverSession['windowSize'] = null;
     try {
-      const verified = await deps.assertFreshTarget(ext.tmux, {
-        pid: ext.agentPid,
-        startedAtMs: ext.startedAtMs,
-      });
-      rawScreen = await deps.capturePane(verified);
-      windowSize = await deps.readWindowSize(verified.tmux);
-      // The prompt is parsed from the screen captured above, not a second capture.
-      const prompt = await deps.readPrompt(verified, undefined, rawScreen);
+      const verified = await deps.assertFreshTarget(ext.tmux, { pid: ext.agentPid, startedAtMs: ext.startedAtMs });
+      if (terminal && onlyId) cliOutput = await deps.capturePane(verified).catch(() => undefined);
       if (provider === 'claude' && verified.providerSessionId === ext.providerSessionId) {
         live = await deps.readClaudeStatus(verified);
       }
-      screenHasPrompt = Boolean(prompt);
-      if (prompt) {
-        pendingPrompt = {
-          id: prompt.id,
-          kind: prompt.kind,
-          title: prompt.title,
-          question: prompt.question,
-          body: prompt.body,
-          options: prompt.options,
-          multiSelect: prompt.multiSelect,
-          checkedChoiceNumbers: prompt.checkedChoiceNumbers ?? [],
-          customOptionNumber: prompt.customOptionNumber,
-        };
-      }
+      windowSize = await deps.readWindowSize(verified.tmux);
     } catch {
-      // Fall back cleanly if pane changed mid-scan
+      // A pane may disappear mid-scan. Never recover its prompt by guessing.
     }
-
-    if (live?.status === 'waiting') {
-      const input = claudeHooks.store.read(live.identity);
-      const channel = currentClaudeChannel(live);
-      if (channel && (!pendingPrompt || pendingPrompt.kind === 'approval')) {
-        pendingPrompt = {
-          id: channel.id, kind: 'approval', title: 'Bash', question: 'Bash', toolDetail: channel.command,
-          body: null, options: [{ label: 'Allow once' }, { label: 'Deny' }],
-          multiSelect: false, checkedChoiceNumbers: [], customOptionNumber: null,
-        };
-        screenHasPrompt = true;
-      } else if (input && pendingPrompt) {
-        pendingPrompt = enrichClaudePrompt(pendingPrompt, input);
-        pendingPrompt.id = waitId(live.identity, pendingPrompt.id);
-      } else if (input && onlyId) {
-        hookPreview = readOnlyPrompt(input);
-      }
-    }
-    const attention: DodoTakeoverSession['attention'] =
-      !screenHasPrompt && (live?.status === 'waiting' || (rawScreen && looksLikeInteractivePrompt(rawScreen))) ? 'unrecognized-prompt' : null;
+    const waiting = live?.status === 'waiting';
+    const input = live && waiting ? claudeHooks.store.read(live.identity) : null;
+    const pendingPrompt = live && waiting ? claudePrompt(live) : null;
+    const hookPreview = onlyId && !pendingPrompt && input ? readOnlyPrompt(input) : undefined;
 
     // Activity and the app session come from the transcript the pane's own
     // process names. A pane without one stays `unavailable`.
@@ -530,10 +440,11 @@ async function scanHostSessions(deps: DodoTakeoverDeps, onlyId?: string): Promis
       transcript = appSessionId ? 'verified' : 'unavailable';
     }
 
+    const attention = !pendingPrompt && (waiting || (!live && activity === 'asking_user')) ? 'unrecognized-prompt' : null;
     const paneAlias = typeof ext.alias === 'string' && ext.alias.trim() ? ext.alias.trim() : null;
     const branch = await deps.readGitBranch(ext.cwd).catch(() => '');
     const statusInput: DodoSessionStatusInput = {
-      pendingPrompt: screenHasPrompt || attention !== null,
+      pendingPrompt: waiting || attention !== null,
       activity: live?.status === 'busy' && terminalOutcome !== 'failed' ? 'running' : activity,
       terminalOutcome,
       backgroundTasks,
@@ -568,10 +479,11 @@ async function scanHostSessions(deps: DodoTakeoverDeps, onlyId?: string): Promis
       windowSize,
       updatedAt: new Date().toISOString(),
       latestSeq: 0,
-      summary: pendingPrompt ? pendingPrompt.title : summarizeScreenTail(rawScreen),
+      summary: pendingPrompt?.kind === 'question' ? pendingPrompt.questions[0].question.slice(0, 160)
+        : pendingPrompt?.title ?? input?.tool ?? '',
     };
 
-    byId.set(id, { summary, rawScreen, appSessionId });
+    byId.set(id, { summary, cliOutput, appSessionId });
   }
 
   return {
@@ -619,8 +531,7 @@ export function createDodoTakeoverRouter(overrides: Partial<DodoTakeoverDeps> = 
 
   const verifyConversation = async (req: express.Request) => {
     const target = await verifyActionTarget(req);
-    // Messages and prompt answers are typed for the agent whose screens
-    // DodoMux reads. A Codex pane takes raw terminal input only.
+    // A Codex pane takes raw terminal input only.
     if (target.kind !== 'claude') {
       throw new AppError('This pane is a terminal. Use the terminal, or the Codex tab for Codex tasks.', {
         code: 'PANE_IS_TERMINAL_ONLY', statusCode: 409,
@@ -630,6 +541,7 @@ export function createDodoTakeoverRouter(overrides: Partial<DodoTakeoverDeps> = 
   };
 
   router.get('/sessions', async (_req, res) => {
+    res.set('Cache-Control', 'no-store');
     try {
       if (!(await deps.isHostTmuxAvailable())) {
         return res.json({
@@ -644,7 +556,10 @@ export function createDodoTakeoverRouter(overrides: Partial<DodoTakeoverDeps> = 
         tmuxRuntime: 'host',
         // 'unavailable': the scan failed, so an empty list does not mean "no sessions".
         discovery: hostResult.ok ? 'ok' : 'unavailable',
-        sessions: hostResult.sessions,
+        // File changes, commands and complete forms belong only to the selected detail.
+        sessions: hostResult.sessions.map(session => session.pendingPrompt
+          ? { ...session, pendingPromptId: session.pendingPrompt.id, pendingPrompt: null }
+          : session),
         serverTime: new Date().toISOString(),
       });
     } catch (error) {
@@ -654,11 +569,12 @@ export function createDodoTakeoverRouter(overrides: Partial<DodoTakeoverDeps> = 
   });
 
   router.get('/sessions/:id/detail', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
     try {
       await requireHostTmux();
       const limit = clampInteger(req.query.limit, DEFAULT_PAGE_SIZE, 1, MAX_PAGE_SIZE);
       const before = typeof req.query.before === 'string' && req.query.before ? req.query.before : null;
-      const hostResult = await scanHostSessions(deps, req.params.id);
+      const hostResult = await scanHostSessions(deps, req.params.id, !before && req.query.terminal === '1');
       if (!hostResult.ok) throw discoveryUnavailableError();
       const item = hostResult.byId.get(req.params.id);
       if (!item) {
@@ -700,8 +616,7 @@ export function createDodoTakeoverRouter(overrides: Partial<DodoTakeoverDeps> = 
       res.json({
         session: sessionWithModel,
         ...page,
-        // The live screen only belongs to the newest page.
-        cliOutput: before ? undefined : item.rawScreen,
+        cliOutput: item.cliOutput,
       });
     } catch (error) {
       sendError(res, error, 'DETAIL_UNAVAILABLE', 'Failed to load session detail.');
@@ -820,19 +735,25 @@ export function createDodoTakeoverRouter(overrides: Partial<DodoTakeoverDeps> = 
       if (!text && validatedImages.length === 0) {
         return res.status(400).json({ error: 'Instruction message cannot be empty.', code: 'EMPTY_MESSAGE' });
       }
-      const verifiedTarget = await verifyConversation(req);
+      const verifySend = async () => {
+        const target = await verifyConversation(req);
+        if ((await deps.readClaudeStatus(target))?.status === 'waiting') {
+          throw new AppError('Claude is waiting for an answer.', { code: 'TMUX_INTERACTIVE_PROMPT_STALE', statusCode: 409 });
+        }
+        return target;
+      };
+      const verifiedTarget = await verifySend();
       if (validatedImages.length > 0) {
         const imagePaths = await persistValidatedImages(req.params.id, validatedImages, deps.uploadRootDir);
-        await deps.sendTurn(await verifyConversation(req), { message: text, imagePaths });
+        await deps.sendTurn(await verifySend(), { message: text, imagePaths });
       } else {
         await deps.sendText(verifiedTarget, text);
       }
-      const freshScreen = await deps.capturePane(verifiedTarget);
       broadcastDodoEvent(req.app.locals.wss, {
         event: 'session_updated',
         sessionId: req.params.id,
       });
-      res.json({ ok: true, cliOutput: freshScreen });
+      res.json({ ok: true });
     } catch (error) {
       sendError(res, error, 'SEND_REJECTED', 'Failed to send to tmux pane.');
     }
@@ -878,58 +799,29 @@ export function createDodoTakeoverRouter(overrides: Partial<DodoTakeoverDeps> = 
         const oldestKey = switchedModels.keys().next().value;
         if (oldestKey) switchedModels.delete(oldestKey);
       }
-      const freshScreen = await deps.capturePane(verifiedTarget);
       broadcastDodoEvent(req.app.locals.wss, {
         event: 'session_updated',
         sessionId: req.params.id,
       });
-      res.json({ ok: true, model: rawModel, cliOutput: freshScreen });
+      res.json({ ok: true, model: rawModel });
     } catch (error) {
       sendError(res, error, 'MODEL_SWITCH_REJECTED', 'Could not switch Claude model.');
     }
   });
 
-  // Answer the menu currently on screen: approvals, plan confirmations and questions.
+  // Only the original live Claude request can receive a decision. No key fallback.
   router.post('/sessions/:id/prompt', async (req, res) => {
     try {
-      const promptId = typeof req.body?.promptId === 'string' ? req.body.promptId : '';
-      const choices = parseChoices(req.body?.choices);
-      if (!promptId || !choices) {
-        return res.status(400).json({
-          error: 'promptId and choices (option numbers, 0 = cancel) are required.',
-          code: 'INVALID_PROMPT_INPUT',
-        });
+      const target = await verifyConversation(req);
+      const id = req.body?.promptId;
+      if (typeof id !== 'string' || !id) {
+        return res.status(400).json({ code: 'INVALID_PROMPT_INPUT' });
       }
-      const verifiedTarget = await verifyConversation(req);
-      if (promptId.startsWith('channel.')) {
-        const result = await answerClaudeChannel(verifiedTarget, promptId, choices);
-        broadcastDodoEvent(req.app.locals.wss, { event: 'session_updated', sessionId: req.params.id });
-        return res.json({ ok: true, action: result.action });
-      }
-      const result = await deps.answerPrompt(verifiedTarget, await resolveClaudeMenu(verifiedTarget, promptId), choices);
-      const freshScreen = await deps.capturePane(verifiedTarget);
+      answerClaudePrompt(await deps.readClaudeStatus(target), id, req.body);
       broadcastDodoEvent(req.app.locals.wss, { event: 'session_updated', sessionId: req.params.id });
-      res.json({ ok: true, action: result.action, cliOutput: freshScreen });
+      res.json({ ok: true });
     } catch (error) {
       sendError(res, error, 'PROMPT_REJECTED', 'Could not answer the prompt.');
-    }
-  });
-
-  // Free-text answer after choosing the prompt's "type your own" option.
-  router.post('/sessions/:id/prompt/custom', async (req, res) => {
-    try {
-      const promptId = typeof req.body?.promptId === 'string' ? req.body.promptId : '';
-      const message = typeof req.body?.message === 'string' ? req.body.message : '';
-      if (!promptId || !message.trim()) {
-        return res.status(400).json({ error: 'promptId and message are required.', code: 'INVALID_PROMPT_INPUT' });
-      }
-      const verifiedTarget = await verifyConversation(req);
-      await deps.submitCustomResponse(verifiedTarget, await resolveClaudeMenu(verifiedTarget, promptId), message);
-      const freshScreen = await deps.capturePane(verifiedTarget);
-      broadcastDodoEvent(req.app.locals.wss, { event: 'session_updated', sessionId: req.params.id });
-      res.json({ ok: true, cliOutput: freshScreen });
-    } catch (error) {
-      sendError(res, error, 'PROMPT_REJECTED', 'Could not send the answer.');
     }
   });
 

@@ -129,6 +129,8 @@ systemd=true
 
 ## 升级
 
+升级后，如已在 2.7.0 开启只读 Hook，请前往「设置 → Claude Code 接入 → 结构化提问与审批」确认「启用手机作答」。未开启时仍可以在终端回答。详见[结构化提问与审批](CLAUDE-EVENTS.md)。
+
 直接运行内置更新命令即可：
 
 ```bash
@@ -145,6 +147,8 @@ curl -fsSL https://github.com/Pixel-Chase/dodomux/releases/latest/download/insta
 新版本解压到新目录，`current` 原子切换，已安装的服务会自动重启。**tmux 中正在运行的 Agent 会话不受影响**。旧版本目录会保留，用于回滚。
 
 ## 回滚
+
+回滚到 2.7.0 或更早版本前，先在当前版本的设置里关闭「结构化提问与审批」，以便清理旧版无法识别的回传命令。
 
 ```bash
 dodo update <旧版本号>

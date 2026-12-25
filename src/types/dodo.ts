@@ -1,3 +1,5 @@
+import type { ClaudePrompt } from '../../shared/claude-prompt';
+
 export type SessionStatus = 'RUN' | 'WAIT' | 'READY' | 'ERROR';
 
 export type ProviderKind = 'claude' | 'codex';
@@ -13,21 +15,6 @@ export type TmuxCoordinate = {
 export type ProcessGeneration = {
   pid: number;
   startedAtMs: number;
-};
-
-/** A menu the agent is waiting on: approval, plan confirmation, question, or a question form's review. */
-export type PendingPrompt = {
-  id: string;
-  /** `review`: the last step of a question form; `body` lists the answers given. */
-  kind: 'approval' | 'plan' | 'question' | 'review';
-  title: string;
-  question: string;
-  body: string | null;
-  toolDetail?: string;
-  options: Array<{ label: string; description?: string; preview?: string }>;
-  multiSelect: boolean;
-  checkedChoiceNumbers: number[];
-  customOptionNumber: number | null;
 };
 
 export type TranscriptState = 'verified' | 'unavailable';
@@ -156,8 +143,9 @@ export type DodoSession = {
   transcriptAvailable: boolean;
   transcript: TranscriptState;
   hookPreview?: string;
-  pendingPrompt: PendingPrompt | null;
-  /** The screen looks like a menu or question DodoMux did not recognize. */
+  pendingPrompt: ClaudePrompt | null;
+  pendingPromptId?: string;
+  /** Claude is waiting without a live decision channel. */
   attention: 'unrecognized-prompt' | null;
   windowSize: {
     cols: number;

@@ -14,7 +14,7 @@ export type ClaudeHookTarget = {
   pid: number; ticks: string; session: string; pane: string; socket: string; stamp: number;
 };
 export type ClaudeHookInput = {
-  tool: string; questions?: unknown; plan?: string; command?: string; file?: string;
+  tool: string; questions?: unknown; plan?: string; command?: string; file?: string; change?: string;
 };
 
 function parseInput(packet: Record<string, unknown>): ClaudeHookInput | null {
@@ -22,7 +22,10 @@ function parseInput(packet: Record<string, unknown>): ClaudeHookInput | null {
   if (tool === 'AskUserQuestion' && Array.isArray(questions)) return { tool, questions };
   if (tool === 'ExitPlanMode' && typeof plan === 'string' && plan.length <= 64000) return { tool, plan };
   if (tool === 'Bash' && typeof command === 'string' && command.length <= 16000) return { tool, command };
-  if ((tool === 'Write' || tool === 'Edit') && typeof file === 'string' && file.length <= 4096) return { tool, file };
+  if ((tool === 'Write' || tool === 'Edit') && typeof file === 'string' && file.length <= 4096) {
+    const change = packet.change;
+    return { tool, file, ...(typeof change === 'string' && change.length <= 64000 ? { change } : {}) };
+  }
   return null;
 }
 
@@ -30,12 +33,17 @@ const ownerKey = (target: ClaudeHookTarget) =>
   JSON.stringify([target.pid, target.ticks, target.session, target.socket, target.pane]);
 const key = (target: ClaudeHookTarget) => ownerKey(target) + ':' + target.stamp;
 
-// Hooks carry display hints only. Callers supply fresh receipt and pane
-// evidence, including the CLI's own timestamp for this particular wait.
+export type ClaudeHookDecision = { behavior: 'allow'; answers?: Record<string, string> }
+  | { behavior: 'deny'; message?: string };
+
+// A decision goes back to exactly one live invocation. An observation from
+// the old, read-only registration can never turn into a writable request.
 export class ClaudeHookStore {
-  private readonly prompts = new Map<string, { input: ClaudeHookInput; expires: number; timer: NodeJS.Timeout }>();
+  private readonly prompts = new Map<string, { input: ClaudeHookInput; reply?: { id: string; client: Socket }; expires: number; timer: NodeJS.Timeout }>();
   private forget(k: string) {
-    clearTimeout(this.prompts.get(k)?.timer);
+    const entry = this.prompts.get(k);
+    clearTimeout(entry?.timer);
+    entry?.reply?.client.destroy();
     this.prompts.delete(k);
   }
 
@@ -77,12 +85,28 @@ export class ClaudeHookStore {
     }
     if (packet.event === 'PermissionRequest' && packet.status === 'waiting') {
       const input = parseInput(packet);
-      if (input) {
-        const k = key(target);
+      const k = key(target);
+      const previous = this.prompts.get(k);
+      if (previous) {
+        // Multiple requests sharing one receipt cannot be distinguished safely.
         this.forget(k);
+        this.channels.get(k)?.client.destroy();
+      }
+      if (input && !previous) {
         if (this.prompts.size >= 128) this.forget(this.prompts.keys().next().value!);
-        const ttl = 30 * 60_000;
-        this.prompts.set(k, { input, expires: Date.now() + ttl, timer: setTimeout(() => this.forget(k), ttl).unref() });
+        const reply = client && packet.respond === true ? { id: 'hook.' + randomUUID(), client } : undefined;
+        const ttl = reply ? 600_000 : 30 * 60_000;
+        this.prompts.set(k, { input, reply, expires: Date.now() + ttl, timer: setTimeout(() => this.forget(k), ttl).unref() });
+        if (reply) {
+          reply.client.setTimeout(ttl);
+          reply.client.once('close', () => {
+            if (this.prompts.get(k)?.reply !== reply) return;
+            this.forget(k);
+            for (const listener of this.listeners) listener(target.session);
+          });
+          for (const listener of this.listeners) listener(target.session);
+          return true;
+        }
       }
     } else if (packet.event === 'Stop' || packet.event === 'SessionEnd' || packet.event === 'UserPromptSubmit') {
       const prefix = ownerKey(target) + ':';
@@ -97,11 +121,29 @@ export class ClaudeHookStore {
     return entry && entry.expires > Date.now() ? entry.input : null;
   }
 
+  request(target: ClaudeHookTarget) {
+    const reply = this.prompts.get(key(target))?.reply;
+    const input = this.read(target);
+    if (!reply || !input || reply.client.destroyed || !reply.client.writable || reply.client.readableEnded) return null;
+    return { id: reply.id, input };
+  }
+
+  respond(target: ClaudeHookTarget, id: string, decision: ClaudeHookDecision) {
+    const k = key(target);
+    const entry = this.prompts.get(k);
+    if (!entry?.reply || this.request(target)?.id !== id) return false;
+    this.prompts.delete(k);
+    clearTimeout(entry.timer);
+    this.channels.get(k)?.client.destroy();
+    entry.reply.client.end(JSON.stringify(decision));
+    return true;
+  }
+
   channel(target: ClaudeHookTarget) {
     const channel = this.channels.get(key(target));
     const input = this.read(target);
     // A masked, shortened or whitespace-folded preview is not proof.
-    if (!channel || channel.client.destroyed || !channel.client.writable ||
+    if (this.prompts.get(key(target))?.reply || !channel || channel.client.destroyed || !channel.client.writable ||
         input?.tool !== 'Bash' || input.command !== channel.command) return null;
     return { id: channel.id, command: channel.command };
   }
@@ -128,9 +170,11 @@ export function createClaudeHooks(home = homedir(), config = process.env.CLAUDE_
   const script = join(dir, 'bridge.mjs');
   const endpoint = join(dir, randomUUID().slice(0, 12) + '.sock');
   const command = shQuote(wrapper);
+  const respondCommand = command + ' --respond';
   const store = new ClaudeHookStore();
   const clients = new Set<Socket>();
   let server: Server | undefined;
+  let allowReplies = false;
 
   function accept(client: Socket) {
     clients.add(client);
@@ -145,13 +189,17 @@ export function createClaudeHooks(home = homedir(), config = process.env.CLAUDE_
       if (!data.includes('\n')) return;
       client.removeAllListeners('data');
       try {
-        if (store.receive(JSON.parse(data), client)) return;
+        const packet = JSON.parse(data);
+        // A still-running CLI can retain an older --respond registration.
+        if (packet?.respond === true && !allowReplies) return client.end();
+        if (store.receive(packet, client)) return;
       } catch { /* discard malformed local input */ }
       client.end();
     });
   }
 
   function close() {
+    allowReplies = false;
     server?.close();
     server = undefined;
     for (const socket of clients) socket.destroy();
@@ -177,12 +225,12 @@ export function createClaudeHooks(home = homedir(), config = process.env.CLAUDE_
     await writeFileAtomic(script, await fs.readFile(new URL('./claude-event-bridge.js', import.meta.url), 'utf8'), 0o600);
     await writeFileAtomic(wrapper, [
       '#!/bin/sh', 'test -S ' + shQuote(endpoint) + ' || exit 0',
-      [process.execPath, script, endpoint].map(shQuote).join(' ') + ' "$@"', 'exit 0', '',
+      'exec ' + [process.execPath, script, endpoint].map(shQuote).join(' ') + ' "$@"', '',
     ].join('\n'), 0o700);
   }
 
   function own(hook: unknown) {
-    return isRecord(hook) && hook.type === 'command' && hook.command === command;
+    return isRecord(hook) && hook.type === 'command' && (hook.command === command || hook.command === respondCommand);
   }
   function groups(hooks: Record<string, unknown>, event: string): unknown[] {
     const list = hooks[event];
@@ -195,18 +243,23 @@ export function createClaudeHooks(home = homedir(), config = process.env.CLAUDE_
     if (isRecord(settings.hooks)) return settings.hooks;
     throw new ClaudeQuotaError('CLAUDE_SETTINGS_UNREADABLE', 'Invalid Claude hooks.');
   }
-  async function installed() {
+  async function registration() {
     const hooks = hooksOf((await readClaudeSettings(settingsFile)).value);
-    return events.some(event => groups(hooks, event).some(group =>
+    const enabled = events.some(event => groups(hooks, event).some(group =>
       isRecord(group) && Array.isArray(group.hooks) && group.hooks.some(own)));
+    const respond = groups(hooks, 'PermissionRequest').some(group => isRecord(group) && Array.isArray(group.hooks) &&
+      group.hooks.some(h => isRecord(h) && own(h) && h.command === respondCommand));
+    return { enabled, respond };
   }
   return {
-    store, close,
-    enabled: installed,
+    store, close, registration,
+    enabled: async () => (await registration()).enabled,
     repair: () => serialized(async () => {
-      if (await installed()) await prepare();
+      const { enabled, respond } = await registration();
+      if (enabled) await prepare();
+      allowReplies = respond;
     }),
-    setEnabled: (enabled: boolean) => serialized(async () => {
+    setEnabled: (enabled: boolean, respond = false) => serialized(async () => {
       const settings = await readClaudeSettings(settingsFile);
       const hooks = hooksOf(settings.value);
       let changed = false;
@@ -217,7 +270,10 @@ export function createClaudeHooks(home = homedir(), config = process.env.CLAUDE_
           const others = group.hooks.filter(h => !own(h));
           return others.length ? [{ ...group, hooks: others }] : [];
         });
-        if (enabled) remaining.push({ hooks: [{ type: 'command', command, timeout: 2 }] });
+        if (enabled) {
+          const interactive = respond && event === 'PermissionRequest';
+          remaining.push({ hooks: [{ type: 'command', command: interactive ? respondCommand : command, timeout: interactive ? 615 : 2 }] });
+        }
         if (remaining.length) hooks[event] = remaining;
         else if (groups(hooks, event).length) delete hooks[event];
       }
@@ -227,6 +283,8 @@ export function createClaudeHooks(home = homedir(), config = process.env.CLAUDE_
         try {
           if (enabled) await prepare();
           await writeSettings(settingsFile, settings);
+          allowReplies = enabled && respond;
+          store.clear();
         } catch (error) {
           if (enabled && !changed) close();
           throw error;

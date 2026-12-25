@@ -2,7 +2,6 @@ export { hasVerifiedTranscriptBinding } from './services/external-cli-sessions/c
 export { sessionsService, sliceHistoryPage, type HistoryPage } from './services/sessions.service.js';
 export { getCachedHostDiscoverySnapshot } from './services/host-discovery-snapshot.service.js';
 export { isTmuxViewSessionName, tmuxViewSessionName } from './services/tmux-view-session.js';
-export { answerTmuxInteractivePrompt, getTmuxInteractivePrompt, submitTmuxInteractiveCustomResponse } from './services/tmux-interactive-prompt.service.js';
 export { sessionSynchronizerService } from './services/session-synchronizer.service.js';
 
 export { initializeSessionsWatcher } from './services/sessions-watcher.service.js';
@@ -87,21 +86,6 @@ export {
   createPaneOutputStream,
   type PaneSubscriptionKey,
 } from './services/pane-output-stream.service.js';
-export {
-  TMUX_OUTPUT_CLEAR_CONFIRM_MS,
-  TMUX_OUTPUT_FALLBACK_MS,
-  TMUX_OUTPUT_MAX_WAIT_MS,
-  TMUX_OUTPUT_QUIET_MS,
-  createTmuxControlObserver,
-  createTmuxOutputActivityMonitor,
-  tmuxControlOutputPaneId,
-  tmuxOutputActivityFinished,
-  type TmuxControlObserver,
-  type TmuxControlObserverFactory,
-  type TmuxOutputActivityState,
-  type TmuxOutputActivityTarget,
-  type TmuxOutputActivityTransition,
-  type TmuxOutputActivityMonitorOptions,
-} from './services/tmux-output-activity-monitor.service.js';
+export { watchClaudeActivity, type ClaudeActivityTarget } from './services/claude-activity-monitor.service.js';
 export { observeTmuxInputActivity } from './services/tmux-input-occurrence.service.js';
-export { readClaudeStatus, resolveClaudeMenu, waitId, currentClaudeChannel, answerClaudeChannel, type ClaudeRuntimeStatus } from './services/claude-runtime-status.js';
+export { readClaudeStatus, type ClaudeRuntimeStatus } from './services/claude-runtime-status.js';

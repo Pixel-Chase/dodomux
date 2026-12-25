@@ -71,12 +71,11 @@ test('real hook + MCP stdio replay: only an exact outstanding command can be ans
     assertFreshTarget: async () => createVerifiedTmuxActionTarget(tmux, generation, 'claude', 'demo', sessionId, 'observed'),
     discover: async () => ({ ok: true, sessions: [{ kind: 'claude', tmuxName: 'demo', agentPid: pid,
       startedAtMs: generation.startedAtMs, tmux, providerSessionId: sessionId, binding: 'observed' }] }),
-    capturePane: async () => 'unrecognized',
+    capturePane: async () => { keys++; return ''; },
     readWindowSize: async () => null,
     readGitBranch: async () => '',
-    readPrompt: async () => null,
     resolveActivity: async () => { throw new Error('no transcript yet'); },
-    answerPrompt: async () => { keys++; return { action: 'selected' }; },
+    sendText: async () => { keys++; },
   }));
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -85,9 +84,9 @@ test('real hook + MCP stdio replay: only an exact outstanding command can be ans
   assert.ok(addr && typeof addr !== 'string');
   const url = 'http://127.0.0.1:' + addr.port + '/sessions/' + dodoSessionId(tmux);
   const detail = async () => (await (await fetch(url + '/detail')).json()).session;
-  const answer = async (promptId: string, choices: number[]) => (await fetch(url + '/prompt', {
+  const answer = async (promptId: string, behavior: string, answers?: unknown) => (await fetch(url + '/prompt', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ tmux, generation, promptId, choices }),
+    body: JSON.stringify({ tmux, generation, promptId, behavior, answers }),
   })).status;
   await observe();
   assert.equal((await detail()).hookPreview, 'echo demo');
@@ -99,10 +98,14 @@ test('real hook + MCP stdio replay: only an exact outstanding command can be ans
   await observe();
   const prompt = (await detail()).pendingPrompt;
   assert.equal(prompt.toolDetail, 'echo demo');
+  const list = await (await fetch(url.slice(0, url.lastIndexOf('/')))).json();
+  assert.equal(list.sessions[0].pendingPrompt, null);
+  assert.equal(list.sessions[0].pendingPromptId, prompt.id);
+  assert.ok(!JSON.stringify(list).includes('echo demo'));
   assert.match(prompt.id, /^channel\./);
-  assert.equal(await answer(prompt.id, [0]), 409);
-  assert.equal(await answer(prompt.id, [1]), 200);
-  assert.equal(await answer(prompt.id, [1]), 409);
+  assert.equal(await answer(prompt.id, 'invalid'), 400);
+  assert.equal(await answer(prompt.id, 'allow'), 200);
+  assert.equal(await answer(prompt.id, 'allow'), 409);
   assert.deepEqual(JSON.parse((await lines.next()).value!).params, { request_id: 'bcdef', behavior: 'allow' });
 
   receipt.statusUpdatedAt++;
@@ -112,11 +115,74 @@ test('real hook + MCP stdio replay: only an exact outstanding command can be ans
   const old = (await detail()).pendingPrompt;
   receipt.statusUpdatedAt++;
   await save();
-  assert.equal(await answer(old.id, [1]), 409, 'local answer or new waiting period invalidates old request');
+  assert.equal(await answer(old.id, 'allow'), 409, 'local answer or new waiting period invalidates old request');
   await observe();
   await request('defgh');
   const next = (await detail()).pendingPrompt;
-  assert.equal(await answer(next.id, [2]), 200);
+  assert.equal(await answer(next.id, 'deny'), 200);
   assert.deepEqual(JSON.parse((await lines.next()).value!).params, { request_id: 'defgh', behavior: 'deny' });
+  // Real command hook over its own live socket. No Channels or terminal output needed.
+  const cached = spawn(wrapper, ['--respond'], { env });
+  let cachedOutput = '';
+  cached.stdout.on('data', chunk => { cachedOutput += chunk; });
+  cached.stdin.end(JSON.stringify({ session_id: sessionId, hook_event_name: 'PermissionRequest',
+    tool_name: 'Bash', tool_input: { command: 'echo demo' } }));
+  await once(cached, 'close');
+  assert.equal(cachedOutput, '', 'a stale registration cannot enable interactive replies');
+  assert.equal((await detail()).pendingPrompt, null);
+  await hooks.setEnabled(true, true);
+  const ask = async (question = 'Which?', label = 'SQLite') => {
+    const before = events;
+    const child = spawn(wrapper, ['--respond'], { env });
+    let output = '';
+    child.stdout.on('data', chunk => { output += chunk; });
+    const finished = once(child, 'close').then(() => output);
+    child.stdin.end(JSON.stringify({ session_id: sessionId, hook_event_name: 'PermissionRequest',
+      tool_name: 'AskUserQuestion', tool_input: { questions: [{ question, options: [{ label }, { label: 'Other' }] }] } }));
+    await waitEvent(before);
+    return { child, finished };
+  };
+  receipt.waitingFor = 'input needed';
+  receipt.statusUpdatedAt++;
+  await save();
+  // Claude may start the hook before the busy receipt becomes waiting.
+  receipt.status = 'busy';
+  await save();
+  const pending = ask();
+  await new Promise(resolve => setTimeout(resolve, 160));
+  receipt.status = 'waiting';
+  receipt.statusUpdatedAt++;
+  await save();
+  const first = await pending;
+  const form = (await detail()).pendingPrompt;
+  assert.equal(form.questions[0].question, 'Which?');
+  assert.equal(await answer(form.id, 'allow', [[9]]), 400);
+  assert.equal(await answer(form.id, 'allow', [[0]]), 200);
+  assert.equal(await answer(form.id, 'allow', [[1]]), 409);
+  const output = JSON.parse(await first.finished).hookSpecificOutput;
+  assert.equal(output.hookEventName, 'PermissionRequest');
+  assert.deepEqual(output.decision.updatedInput.answers, { 'Which?': 'SQLite' });
+  assert.equal(output.decision.updatedInput.questions[0].options.length, 2);
+  receipt.statusUpdatedAt++;
+  await save();
+  const second = await ask();
+  const stale = (await detail()).pendingPrompt;
+  receipt.statusUpdatedAt++;
+  await save();
+  assert.equal(await answer(stale.id, 'allow', [[0]]), 409);
+  second.child.kill();
+  await second.finished;
+  const abandoned = await ask();
+  const disconnected = (await detail()).pendingPrompt;
+  abandoned.child.kill();
+  await abandoned.finished;
+  assert.equal(await answer(disconnected.id, 'allow', [[0]]), 409);
+  receipt.statusUpdatedAt++;
+  await save();
+  const oversized = await ask('x'.repeat(1300));
+  assert.equal((await detail()).pendingPrompt, null);
+  hooks.close();
+  assert.equal(await oversized.finished, '');
+  assert.equal((await detail()).attention, 'unrecognized-prompt');
   assert.equal(keys, 0);
 });

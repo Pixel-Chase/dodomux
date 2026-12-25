@@ -25,7 +25,7 @@ import {
   type HostDiscoveryPane,
   type HostDiscoveryPaneSnapshot,
 } from './host-discovery-snapshot.service.js';
-import { getCachedTmuxInteractiveActivity } from './tmux-interactive-prompt.service.js';
+import { readClaudeStatus, type ClaudeRuntimeStatus } from './claude-runtime-status.js';
 
 export const C_SCAN_MS = 1_000;
 export const C_SCAN_IDLE_MS = 10_000;
@@ -53,6 +53,7 @@ export type DiscoveryRow = Readonly<{
   binding?: ExternalSessionBinding;
   connectionIssue?: ProviderConnectionIssue;
   activity: ExternalSessionDisplayActivity;
+  runtime?: ClaudeRuntimeStatus['status'];
   /** Server-authoritative proof that tmux actions may target this row (reported only by lanes that know it). */
   tmuxActionable?: boolean;
   cwd: string | null;
@@ -84,6 +85,7 @@ export type DiscoveryCollectorOptions = {
   now?: () => number;
   setTimer?: (callback: () => void, ms: number) => ReturnType<typeof setInterval>;
   clearTimer?: (timer: ReturnType<typeof setInterval>) => void;
+  readStatus?: typeof readClaudeStatus;
   scanExternal?: () => Promise<ExternalCliSessionsDetailedResult>;
   scanHost?: (() => Promise<HostDiscoveryPaneSnapshot>) | null;
   isProcessAlive?: (pid: number) => Promise<boolean>;
@@ -141,6 +143,7 @@ function sameRow(a: DiscoveryRow, b: DiscoveryRow): boolean {
     && a.binding === b.binding
     && a.connectionIssue === b.connectionIssue
     && a.activity === b.activity
+    && a.runtime === b.runtime
     && a.tmuxActionable === b.tmuxActionable
     && a.cwd === b.cwd
     && a.presence === b.presence
@@ -226,6 +229,11 @@ export function createDiscoveryCollector(options: DiscoveryCollectorOptions = {}
       const process = session.agentPid === undefined || session.startedAtMs === undefined
         ? null
         : { pid: session.agentPid, startedAtMs: session.startedAtMs };
+      const live = process && session.kind === 'claude' && !session.connectionIssue && hasVerifiedTranscriptBinding(session)
+        ? await (options.readStatus ?? readClaudeStatus)({
+          kind: session.kind, process, tmux: session.tmux, providerSessionId: session.providerSessionId!,
+          binding: session.binding,
+        }).catch(() => null) : null;
       const transcriptActivity = toExternalSessionDisplayActivity(
         await resolveExternalSessionActivity(session),
       );
@@ -241,9 +249,9 @@ export function createDiscoveryCollector(options: DiscoveryCollectorOptions = {}
         ...(session.alias ? { alias: session.alias } : {}),
         ...(session.binding ? { binding: session.binding } : {}),
         ...(session.connectionIssue ? { connectionIssue: session.connectionIssue } : {}),
-        activity: process
-          ? getCachedTmuxInteractiveActivity({ tmux: session.tmux, process }) ?? transcriptActivity
-          : transcriptActivity,
+        ...(live ? { runtime: live.status } : {}),
+        activity: live?.status === 'waiting' ? 'asking_user'
+          : live?.status === 'busy' && transcriptActivity !== 'error' ? 'running' : transcriptActivity,
         cwd: session.cwd ?? null,
         lastSeenRevision: revision,
         presence: 'present' as const,
