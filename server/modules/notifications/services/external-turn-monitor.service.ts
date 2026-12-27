@@ -12,8 +12,9 @@ import {
   type ExternalSessionActivityResolutionResult,
   hasVerifiedTranscriptBinding,
   observeTmuxInputActivity,
+  readClaudeStatus,
 } from '@/modules/providers/index.js';
-import { dodoSessionHref } from '@/modules/dodo/index.js';
+import { backgroundWaitCount, dodoSessionHref } from '@/modules/dodo/index.js';
 
 import {
   renderCompletionBody,
@@ -99,6 +100,7 @@ type ListGenerationTargets = () => Array<{ id: number; identityKey: string }>;
 type MonitorDeps = {
   getDetailed: () => Promise<ExternalCliSessionsDetailedResult>;
   resolve: (session: ExternalCliSession) => Promise<ExternalSessionActivityResolutionResult>;
+  readStatus?: typeof readClaudeStatus;
   getUserId: () => number | null;
   resolveTargets?: ResolveTargets;
   observeGeneration?: ObserveGeneration;
@@ -394,7 +396,14 @@ export function createExternalTurnMonitor(deps: MonitorDeps) {
           }
           continue;
         }
-        if (outcome === 'reply_ready') {
+        if (outcome === 'reply_ready' && activity === 'waiting_user') {
+          if (session.kind !== 'claude' || session.connectionIssue || !session.agentPid || !session.startedAtMs ||
+              !session.providerSessionId || backgroundWaitCount({ ...result, waiting: false }) > 0) continue;
+          const live = await (deps.readStatus ?? readClaudeStatus)({
+            kind: session.kind, tmux: session.tmux, binding: session.binding, providerSessionId: session.providerSessionId,
+            process: { pid: session.agentPid, startedAtMs: session.startedAtMs },
+          });
+          if (live && live.status !== 'idle') continue;
           lastActivities.set(identityKey, activity);
           try {
             const decision = createTerminalDecision({

@@ -18,7 +18,7 @@ export type ExternalSessionActivityEvidence = {
   activity: ExternalSessionActivity;
   terminalOutcome: ExternalSessionTerminalOutcome;
   /**
-   * Background tasks (shell commands, Monitor watches) started since the
+   * Background tasks (shell commands, agents, Monitor watches) started since the
    * latest human prompt that have not ended. Claude Code wakes the agent when
    * each one ends, so an ended turn with pending tasks is not finished work.
    * Absent when there are none.
@@ -143,6 +143,7 @@ type FileTail = {
 };
 
 const FILE_TAIL_BYTES = 128 * 1024;
+const BACKGROUND_TASK_TAIL_BYTES = 512 * 1024;
 const fileActivityCache = new Map<string, {
   size: number;
   mtimeMs: number;
@@ -312,7 +313,6 @@ const isHumanPrompt = (record: JsonRecord, message: JsonRecord | null): boolean 
   });
 };
 
-/** The background task a tool result started: a backgrounded shell command or a Monitor watch. */
 const startedTaskId = (
   record: JsonRecord,
   message: JsonRecord | null,
@@ -322,6 +322,11 @@ const startedTaskId = (
   if (!result) return null;
   const shellTaskId = readString(result.backgroundTaskId);
   if (shellTaskId) return shellTaskId;
+  if (result.isAsync === true && result.status === 'async_launched') return readString(result.agentId);
+  if (result.success === true) {
+    const resumed = readString(result.resumedAgentId) ?? readString(result.revivedAgentId);
+    if (resumed) return resumed;
+  }
   // Other tools (the task list among them) also return a `taskId`.
   const monitorTaskId = readString(result.taskId);
   if (!monitorTaskId || result.persistent === true) return null;
@@ -386,6 +391,9 @@ const parseClaudeTurnEvidence = (records: JsonRecord[]): TurnEvidence => {
       }
       return evidence('unknown', 'unknown');
     }
+    if (type === 'queue-operation' && record.operation === 'enqueue' && endedTaskIds(record, message).length > 0) {
+      return evidence('running', 'none');
+    }
     if (
       type === 'system'
       && readString(record.subtype)?.toLowerCase() === 'turn_duration'
@@ -421,7 +429,10 @@ export function parseExternalJsonlActivityEvidence(
   tailText: string,
   options: ExternalSessionActivityParseOptions = {},
 ): ExternalSessionParsedActivityEvidence {
-  const records = parseJsonLines(tailText);
+  return activityFromRecords(parseJsonLines(tailText), options);
+}
+
+function activityFromRecords(records: JsonRecord[], options: ExternalSessionActivityParseOptions): ExternalSessionParsedActivityEvidence {
   const backgroundTasks = countPendingBackgroundTasks(records, options.agentStartedAtMs);
   return {
     ...parseClaudeTurnEvidence(records),
@@ -436,11 +447,11 @@ export function parseExternalJsonlActivity(
   return parseExternalJsonlActivityEvidence(kind, tailText).activity;
 }
 
-async function readFileTail(filePath: string): Promise<FileTail> {
+async function readFileTail(filePath: string, maxBytes = FILE_TAIL_BYTES): Promise<FileTail> {
   recordHostCommand('read', ['transcript']);
   const fileStat = await stat(filePath);
   const size = fileStat.size;
-  const start = Math.max(0, size - FILE_TAIL_BYTES);
+  const start = Math.max(0, size - maxBytes);
   const length = size - start;
   if (length === 0) {
     return {
@@ -574,13 +585,24 @@ async function readJsonlActivityEvidence(
 ): Promise<ExternalSessionActivityEvidenceReadResult> {
   try {
     const tail = await readFileTail(filePath);
+    const records = parseJsonLines(tail.text);
+    const parsed = activityFromRecords(records, options);
+    if (tail.size > FILE_TAIL_BYTES && parsed.terminalOutcome === 'reply_ready' &&
+        !records.some(record => record.type === 'user' && isHumanPrompt(record, asRecord(record.message)))) {
+      const expanded = await readFileTail(filePath, BACKGROUND_TASK_TAIL_BYTES);
+      if (expanded.size !== tail.size || expanded.mtimeMs !== tail.mtimeMs) {
+        return { status: 'unavailable', activity: 'unknown', reasonCode: 'transcript_read_unavailable' };
+      }
+      const pending = countPendingBackgroundTasks(parseJsonLines(expanded.text), options.agentStartedAtMs);
+      if (pending > 0) parsed.backgroundTasks = pending;
+    }
     return {
       status: 'resolved',
       evidence: opaqueEvidence(
         kind,
         providerSessionId,
         fileTailEvidenceDigest(tail),
-        parseExternalJsonlActivityEvidence(kind, tail.text, options),
+        parsed,
       ),
     };
   } catch {

@@ -62,6 +62,12 @@ one through `index.ts` only.
   A pane switches only to a value of that list, typed as `/model <value>`.
 - When Claude waits for input, the phone shows `WAIT` and opens the verified
   terminal on request. Questions, plans and approvals are handled in that pane.
+- Claude can end a reply while background commands, non-persistent Monitor
+  watches or asynchronous agents are still working. Completion notifications
+  wait for the current prompt's tasks and a final reply. A verified busy or
+  waiting receipt defers the decision without consuming the reply cursor.
+  For long turns the activity reader checks up to 512 KiB for pending tasks
+  while keeping the normal 128 KiB evidence cursor.
 
 ## Providers
 
