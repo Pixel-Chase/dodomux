@@ -33,7 +33,7 @@ import { clearAllComposerDrafts } from './utils/composerDraftStore';
 import { discoveryNoticeFor, INITIAL_DISCOVERY_HEALTH, nextDiscoveryHealth } from './utils/discoveryHealth';
 import { resolveApiError } from './utils/apiError';
 import { apiFetch } from './utils/dodoApi';
-import { disablePush, enablePush, isPushActive, syncExistingPush } from './utils/pushSubscription';
+import { disablePush, enablePush, getPushEndpoint, readPushDevice, syncExistingPush, type PushState } from './utils/pushSubscription';
 import { sessionIdFromPath } from './utils/sessionLink';
 import { keepSelectedTarget, selectionState, snapshotTarget, type SelectedTarget } from './utils/sessionSelection';
 
@@ -121,7 +121,9 @@ export const App: React.FC = () => {
   const [claudeModelCatalog, setClaudeModelCatalog] = useState<ClaudeModelCatalog | null>(null);
   const [claudeModelsLoading, setClaudeModelsLoading] = useState(false);
 
-  const [pushEnabled, setPushEnabled] = useState(false);
+  const [pushState, setPushState] = useState<PushState | null>(null);
+  const pushEnabled = pushState !== null;
+  const pushDeviceState = pushState?.device;
   const pushBusyRef = useRef(false);
   const pushSyncRef = useRef<AbortController | null>(null);
   const [foregroundPushNotice, setForegroundPushNotice] = useState<string | null>(null);
@@ -148,7 +150,6 @@ export const App: React.FC = () => {
   const {
     watchBySessionId,
     globalPaused,
-    device: pushDeviceState,
     refreshWatchStatus,
     toggleWatch,
   } = useSessionNotificationWatch({
@@ -675,49 +676,55 @@ export const App: React.FC = () => {
     }
   };
 
-  // The switch shows whether this browser actually holds a push subscription.
+  const checkPush = useCallback(async () => {
+    if (pushBusyRef.current || document.hidden) return;
+    pushSyncRef.current?.abort();
+    const controller = new AbortController();
+    pushSyncRef.current = controller;
+    const { signal } = controller;
+    try {
+      const registration = await pushRegistration();
+      const endpoint = registration && await getPushEndpoint(registration, Notification.permission);
+      if (signal.aborted) return;
+      if (!registration || !endpoint) {
+        setPushState(null);
+        return;
+      }
+      setPushState(previous => previous?.endpoint === endpoint ? previous : { endpoint, device: null });
+      const device = await readPushDevice(apiFetch, endpoint, signal);
+      if (signal.aborted) return;
+      setPushState({ endpoint, device });
+      if (!device.setupRequired && device.reason === 'endpoint_not_registered') {
+        const synced = await syncExistingPush(registration, apiFetch, Notification.permission, signal, endpoint);
+        if (signal.aborted) return;
+        if (synced) setPushState(synced);
+      }
+      setPushError(null);
+    } catch (err) {
+      if (!signal.aborted) setPushError(resolveApiError(err, tRef.current, 'settings.err.change'));
+    }
+  }, []);
+
+  const inSettings = route.name === 'settings';
   useEffect(() => {
-    if (!authStatus?.isAuthenticated) return;
-    let sequence = 0;
-    const check = () => {
-      if (pushBusyRef.current || document.hidden) return;
-      const current = ++sequence;
-      void pushRegistration()
-        .then((registration) => (registration ? isPushActive(registration, Notification.permission) : false))
-        .then((active) => {
-          if (current === sequence && !pushBusyRef.current) setPushEnabled(active);
-        })
-        .catch(() => undefined);
-    };
+    if (!authStatus?.isAuthenticated) {
+      setPushState(null);
+      return;
+    }
     const resume = () => {
       if (document.hidden || pushBusyRef.current) return;
-      check();
+      void checkPush();
       void refreshWatchStatus();
     };
-    check();
+    void checkPush();
     document.addEventListener('visibilitychange', resume);
     window.addEventListener('online', resume);
     return () => {
-      sequence++;
+      pushSyncRef.current?.abort();
       document.removeEventListener('visibilitychange', resume);
       window.removeEventListener('online', resume);
     };
-  }, [authStatus?.isAuthenticated, refreshWatchStatus]);
-
-  useEffect(() => {
-    if (!authStatus?.isAuthenticated || !pushEnabled || pushBusyRef.current || document.hidden ||
-        pushDeviceState?.setupRequired !== false || pushDeviceState.reason !== 'endpoint_not_registered') return;
-    const controller = new AbortController();
-    pushSyncRef.current = controller;
-    void pushRegistration().then(async registration => {
-      if (!registration) return;
-      const synced = await syncExistingPush(registration, apiFetch, Notification.permission, controller.signal);
-      if (synced && !controller.signal.aborted) await refreshWatchStatus();
-    }).catch(err => {
-      if (!controller.signal.aborted) setPushError(resolveApiError(err, tRef.current, 'settings.err.change'));
-    });
-    return () => controller.abort();
-  }, [authStatus?.isAuthenticated, pushEnabled, pushDeviceState, refreshWatchStatus]);
+  }, [authStatus?.isAuthenticated, checkPush, refreshWatchStatus, inSettings]);
 
   const handleTogglePush = async () => {
     if (pushBusyRef.current) return;
@@ -745,18 +752,17 @@ export const App: React.FC = () => {
         return;
       }
       if (turningOn) {
-        await enablePush(registration, apiFetch);
-        setPushEnabled(true);
+        setPushState(await enablePush(registration, apiFetch));
       } else {
         await disablePush(registration, apiFetch);
-        setPushEnabled(false);
+        setPushState(null);
       }
       void refreshWatchStatus();
     } catch (err) {
       setPushError(resolveApiError(err, tRef.current, 'settings.err.change'));
-      // Show whatever state the browser ended up in.
       const registration = await pushRegistration().catch(() => undefined);
-      setPushEnabled(registration ? await isPushActive(registration, Notification.permission).catch(() => false) : false);
+      const endpoint = registration && await getPushEndpoint(registration, Notification.permission).catch(() => null);
+      setPushState(previous => !endpoint ? null : previous?.endpoint === endpoint ? previous : { endpoint, device: null });
     } finally {
       pushBusyRef.current = false;
     }
@@ -773,9 +779,8 @@ export const App: React.FC = () => {
         setPushError(tRef.current('settings.perm.unsupported'));
         return false;
       }
-      await enablePush(registration, apiFetch, pushDeviceState?.setupRequired ? 'subscribe' : 'register');
-      setPushEnabled(true);
-      await refreshWatchStatus();
+      setPushState(await enablePush(registration, apiFetch, pushDeviceState?.setupRequired ? 'subscribe' : 'register'));
+      void refreshWatchStatus();
       return true;
     } catch (err) {
       setPushError(resolveApiError(err, tRef.current, 'settings.err.change'));
@@ -794,7 +799,7 @@ export const App: React.FC = () => {
     try {
       const registration = await pushRegistration();
       if (registration) await disablePush(registration, apiFetch);
-      setPushEnabled(false);
+      setPushState(null);
     } catch {
       // Logging out still proceeds.
     }
