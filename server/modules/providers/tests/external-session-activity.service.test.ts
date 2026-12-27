@@ -13,6 +13,7 @@ import {
   parseExternalJsonlActivity,
   parseExternalJsonlActivityEvidence,
   readExternalSessionActivityDetailed,
+  readExternalSessionActivityEvidenceDetailed,
   resolveExternalSessionActivity,
   toExternalSessionDisplayActivity,
 } from '@/modules/providers/services/external-session-activity.service.js';
@@ -239,7 +240,52 @@ test('an ended Claude turn reports the background shell it still waits on', () =
   ]).backgroundTasks, 1);
 });
 
-test('only Monitor watches and backgrounded shells count as Claude background tasks', () => {
+test('Claude waits for asynchronous agents and successfully resumed agents, not finished or failed ones', () => {
+  const launched = [
+    humanPrompt('check this'),
+    toolCall('launch', 'Agent'),
+    toolResult('launch', { isAsync: true, status: 'async_launched', agentId: 'worker' }),
+    ...endTurn('Working.'),
+  ];
+  assert.equal(parseLines(launched).backgroundTasks, 1);
+  const finished = [...launched, line({ type: 'user', origin: { kind: 'task-notification' },
+    message: { role: 'user', content: taskNotice('worker', 'completed') } })];
+  assert.equal(parseLines(finished).backgroundTasks, undefined);
+  const resumed = [...finished, toolCall('send', 'SendMessage', { to: 'worker' }),
+    toolResult('send', { success: true, resumedAgentId: 'worker', revivedAgentId: 'worker' }), ...endTurn('Checking again.')];
+  assert.equal(parseLines(resumed).backgroundTasks, 1);
+  assert.equal(parseLines([...resumed, toolCall('stop', 'TaskStop', { task_id: 'worker' })]).backgroundTasks, undefined);
+  assert.equal(parseLines([...resumed, humanPrompt('unrelated')]).backgroundTasks, undefined);
+  for (const result of [{ status: 'completed', agentId: 'worker' }, { success: false, resumedAgentId: 'worker' }]) {
+    assert.equal(parseLines([...finished, toolResult('send', result)]).backgroundTasks, undefined);
+  }
+});
+
+test('an enqueued task result cannot turn the previous intermediate reply into a completion', () => {
+  const queued = [humanPrompt('start'), ...backgroundShell('shell', 'task'), ...endTurn('Waiting.'),
+    line({ type: 'queue-operation', operation: 'enqueue', content: taskNotice('task', 'completed') })];
+  assert.deepEqual(parseLines(queued), { activity: 'running', terminalOutcome: 'none' });
+  assert.deepEqual(parseLines([...queued, ...endTurn('Final.')]), { activity: 'waiting_user', terminalOutcome: 'reply_ready' });
+});
+
+test('a large tool response cannot hide a pending task from the reply check', async context => {
+  const dir = await mkdtemp(join(tmpdir(), 'dodo-background-'));
+  context.after(() => rm(dir, { recursive: true, force: true }));
+  const jsonlPath = join(dir, 'activity.jsonl');
+  const lines = [humanPrompt('start'), ...backgroundShell('shell', 'task'),
+    toolResult('large', { stdout: 'a'.repeat(300_000) }), ...endTurn('Waiting.')];
+  const read = async () => {
+    await writeFile(jsonlPath, lines.join('\n') + '\n');
+    const result = await readExternalSessionActivityEvidenceDetailed({ kind: 'claude', providerSessionId: 'native', jsonlPath });
+    assert.equal(result.status, 'resolved');
+    return result.evidence;
+  };
+  assert.equal((await read()).backgroundTasks, 1);
+  lines.push(humanPrompt('new'), ...endTurn('Done.'));
+  assert.equal((await read()).backgroundTasks, undefined);
+});
+
+test('only non-persistent Monitor watches count among tool results with a taskId', () => {
   const monitor = (persistent: boolean) => [
     humanPrompt('watch the deploy'),
     toolCall('toolu_monitor', 'Monitor', { description: 'deploy', timeout_ms: 900000, command: 'poll' }),

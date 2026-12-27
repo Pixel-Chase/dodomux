@@ -20,6 +20,7 @@ const resolved = (activity: Activity, terminalOutcome: 'reply_ready' | 'failed' 
 });
 
 function harness() {
+  let runtime: 'idle' | 'busy' | 'waiting' | null = null;
   let sessions: any[] = [session(), session({ kind: 'cursor', agentPid: undefined })];
   let detailedOk = true;
   let answer: any = resolved('waiting_user', 'reply_ready');
@@ -47,6 +48,7 @@ function harness() {
   const monitor = createExternalTurnMonitor({
     getDetailed: async () => ({ ok: detailedOk, sessions }), getUserId: () => 1,
     resolve: async () => answer,
+    readStatus: async () => runtime && { status: runtime },
     resolveTargets: ((detailed: any) => detailed.sessions.filter((item: any) => completionExternalGenerationIdentityFromSession(item) !== null).map((item: any) => ({
       generationIdentityKey: completionExternalGenerationIdentityKey(completionExternalGenerationIdentityFromSession(item)!),
       generationTargetId: item.generationTargetId ?? 17,
@@ -104,6 +106,7 @@ function harness() {
     setDetailedOk: (value: boolean) => { detailedOk = value; },
     setStaleCandidates: (value: any[]) => { staleCandidates = value; },
     setAnswer: (value: any) => { answer = value; },
+    setRuntime: (value: 'idle' | 'busy' | 'waiting' | null) => { runtime = value; },
     setThrowObserve: (value: boolean) => { throwObserve = value; }, primary,
   };
 }
@@ -158,6 +161,62 @@ test('external monitor silently persists a startup reply-ready baseline, then cr
   assert.equal(h.decisions.length, 3);
   assert.deepEqual(h.terminalResults, [[1], [1]]);
   assert.equal(h.wakes.length, 1);
+});
+
+test('intermediate replies waiting for background work leave the turn armed until the final reply', async () => {
+  const scenario = harness();
+  scenario.setAnswer(resolved('running', 'none', 'begin'));
+  await scenario.monitor.tick();
+  for (const count of [2, 1]) {
+    scenario.setAnswer({ ...resolved('waiting_user', 'reply_ready', 'partial-' + count), backgroundTasks: count });
+    await scenario.monitor.tick();
+  }
+  assert.equal(scenario.decisions.length, 0);
+  scenario.setAnswer(resolved('waiting_user', 'reply_ready', 'final'));
+  await scenario.monitor.tick();
+  await scenario.monitor.tick();
+  assert.equal(scenario.decisions[0].evidenceCursor, 'final');
+  assert.equal(scenario.wakes.length, 1);
+});
+
+test('a busy or waiting receipt blocks completion without consuming the reply cursor', async () => {
+  const scenario = harness();
+  scenario.setAnswer(resolved('running', 'none', 'begin'));
+  await scenario.monitor.tick();
+  scenario.setAnswer(resolved('waiting_user', 'reply_ready', 'reply'));
+  for (const state of ['busy', 'waiting'] as const) {
+    scenario.setRuntime(state);
+    await scenario.monitor.tick();
+    assert.equal(scenario.decisions.length, 0);
+  }
+  scenario.setRuntime('idle');
+  await scenario.monitor.tick();
+  assert.equal(scenario.wakes.length, 1);
+});
+
+test('busy receipt over an old reply cannot arm a new completion on startup', async () => {
+  const scenario = harness();
+  scenario.setRuntime('busy');
+  await scenario.monitor.tick();
+  assert.equal(scenario.decisions.length, 0);
+  scenario.setRuntime('idle');
+  await scenario.monitor.tick();
+  assert.equal(scenario.wakes.length, 0);
+});
+
+test('loss of the verified session during a background wait cannot complete the old turn', async () => {
+  const scenario = harness();
+  scenario.setAnswer(resolved('running', 'none', 'begin'));
+  await scenario.monitor.tick();
+  scenario.setAnswer({ ...resolved('waiting_user', 'reply_ready', 'partial'), backgroundTasks: 1 });
+  await scenario.monitor.tick();
+  scenario.setSessions([session({ binding: undefined })]);
+  await scenario.monitor.tick();
+  scenario.setSessions([session({ providerSessionId: 'new-session' })]);
+  scenario.setAnswer(resolved('waiting_user', 'reply_ready', 'new-baseline'));
+  await scenario.monitor.tick();
+  assert.equal(scenario.wakes.length, 0);
+  assert.equal(scenario.decisions.length, 1);
 });
 
 test('external completion deep-links to the pane, whether or not a transcript is mapped', async () => {
