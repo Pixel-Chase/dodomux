@@ -1,3 +1,5 @@
+import type { CompletionNotificationDevice, CompletionNotificationStatus } from '../../shared/completion-notifications';
+
 /**
  * Web Push on this device. The browser's own push subscription is the source
  * of truth for the switch: it is on only while the browser holds a
@@ -37,13 +39,27 @@ function sameKey(current: ArrayBuffer | null | undefined, expected: Uint8Array):
   return bytes.length === expected.length && bytes.every((value, index) => value === expected[index]);
 }
 
-/** Whether this device currently receives push notifications. */
-export async function isPushActive(
-  registration: PushRegistrationLike,
-  permission: NotificationPermission,
-): Promise<boolean> {
-  if (permission !== 'granted') return false;
-  return (await registration.pushManager.getSubscription()) !== null;
+export type PushState = { endpoint: string; device: CompletionNotificationDevice | null };
+
+export async function getPushEndpoint(registration: PushRegistrationLike, permission: NotificationPermission) {
+  if (permission !== 'granted') return null;
+  return (await registration.pushManager.getSubscription())?.endpoint ?? null;
+}
+
+export async function readPushDevice(api: PushApi, endpoint: string, signal: AbortSignal): Promise<CompletionNotificationDevice> {
+  const { device } = await api<CompletionNotificationStatus>('/api/settings/completion-notifications/status', {
+    method: 'POST', body: JSON.stringify({ deviceEndpoint: endpoint, descriptors: [] }), signal,
+  });
+  if (!device || device.reason === 'device_endpoint_missing') throw new Error('Push registration could not be checked.');
+  return device;
+}
+
+async function registerPush(subscription: SubscriptionLike, api: PushApi, mode: 'subscribe' | 'register', signal?: AbortSignal) {
+  const result = await api<{ success: boolean; device: CompletionNotificationDevice }>('/api/settings/push/' + mode, {
+    method: 'POST', body: JSON.stringify(subscription.toJSON()), signal,
+  });
+  if (!result.success || !result.device?.registered) throw new Error('Push registration was not confirmed.');
+  return { endpoint: subscription.endpoint, device: result.device };
 }
 
 export async function syncExistingPush(
@@ -51,19 +67,15 @@ export async function syncExistingPush(
   api: PushApi,
   permission: NotificationPermission,
   signal: AbortSignal,
-): Promise<boolean> {
-  if (permission !== 'granted' || signal.aborted) return false;
+  endpoint: string,
+): Promise<PushState | null> {
+  if (permission !== 'granted' || signal.aborted) return null;
   const { publicKey } = await api<{ publicKey: string }>('/api/settings/push/vapid-public-key', { signal });
   const subscription = await registration.pushManager.getSubscription();
-  if (!subscription || signal.aborted || !sameKey(subscription.options?.applicationServerKey, urlBase64ToUint8Array(publicKey))) {
-    return false;
+  if (subscription?.endpoint !== endpoint || signal.aborted || !sameKey(subscription.options?.applicationServerKey, urlBase64ToUint8Array(publicKey))) {
+    return null;
   }
-  await api('/api/settings/push/register', {
-    method: 'POST',
-    body: JSON.stringify(subscription.toJSON()),
-    signal,
-  });
-  return true;
+  return registerPush(subscription, api, 'register', signal);
 }
 
 /**
@@ -71,7 +83,7 @@ export async function syncExistingPush(
  * for another server key (for example after the server's keys were reset)
  * is replaced, because the push service would reject the server's messages.
  */
-export async function enablePush(registration: PushRegistrationLike, api: PushApi, mode: 'subscribe' | 'register' = 'subscribe'): Promise<void> {
+export async function enablePush(registration: PushRegistrationLike, api: PushApi, mode: 'subscribe' | 'register' = 'subscribe'): Promise<PushState> {
   const { publicKey } = await api<{ publicKey: string }>('/api/settings/push/vapid-public-key');
   const serverKey = urlBase64ToUint8Array(publicKey);
   let subscription = await registration.pushManager.getSubscription();
@@ -83,10 +95,7 @@ export async function enablePush(registration: PushRegistrationLike, api: PushAp
     userVisibleOnly: true,
     applicationServerKey: serverKey,
   });
-  await api('/api/settings/push/' + mode, {
-    method: 'POST',
-    body: JSON.stringify(subscription.toJSON()),
-  });
+  return registerPush(subscription, api, mode);
 }
 
 /**

@@ -526,7 +526,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             )}
           </div>
 
-          {pushEnabled && pushDevice !== null && !pushDevice.registered && (
+          {pushEnabled && pushDevice?.reason === 'endpoint_not_registered' && (
             <div className="space-y-3 rounded-2xl border border-pending/30 bg-surface p-4">
               <div className="flex items-start gap-3">
                 <div className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-pending/15 text-pending">

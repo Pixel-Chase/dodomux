@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type {
-  CompletionNotificationDevice,
   CompletionNotificationMutationSuccess,
   CompletionNotificationStatus,
   CompletionNotificationStatusItem,
@@ -115,19 +114,6 @@ function makeMutationId(): string {
   return `watch-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-async function currentDeviceEndpoint(): Promise<string | undefined> {
-  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator) || !('PushManager' in window)) {
-    return undefined;
-  }
-  try {
-    const registration = await navigator.serviceWorker.getRegistration();
-    const subscription = await registration?.pushManager.getSubscription();
-    return subscription?.endpoint;
-  } catch {
-    return undefined;
-  }
-}
-
 export function useSessionNotificationWatch(options: {
   enabled: boolean;
   sessions: readonly DodoSession[];
@@ -135,7 +121,6 @@ export function useSessionNotificationWatch(options: {
   const { enabled, sessions } = options;
   const [bySessionId, setBySessionId] = useState<Record<string, SessionWatchEntry>>({});
   const [globalPaused, setGlobalPaused] = useState(false);
-  const [device, setDevice] = useState<CompletionNotificationDevice | null>(null);
   const bySessionIdRef = useRef(bySessionId);
   bySessionIdRef.current = bySessionId;
   const requestSeqRef = useRef(0);
@@ -162,17 +147,12 @@ export function useSessionNotificationWatch(options: {
     let next: Record<string, SessionWatchEntry> | null = null;
 
     try {
-      const deviceEndpoint = await currentDeviceEndpoint();
       const res = await apiFetch<CompletionNotificationStatus>('/api/settings/completion-notifications/status', {
         method: 'POST',
-        body: JSON.stringify({
-          descriptors,
-          ...(deviceEndpoint ? { deviceEndpoint } : {}),
-        }),
+        body: JSON.stringify({ descriptors }),
       });
       if (seq !== requestSeqRef.current) return;
       setGlobalPaused(Boolean(res.globalPaused));
-      setDevice(res.device ?? null);
       next = mapWatchTargetsToSessions(currentSessions, orderedKeys, res.targets);
       setBySessionId(next);
     } catch {
@@ -204,7 +184,6 @@ export function useSessionNotificationWatch(options: {
       if (retry.timer !== null) window.clearTimeout(retry.timer);
       retry.timer = null;
       setBySessionId({});
-      setDevice(null);
       return;
     }
     void refresh();
@@ -229,7 +208,6 @@ export function useSessionNotificationWatch(options: {
     }));
 
     const attemptMutation = async (alias: string, expectedRevision: number) => {
-      const deviceEndpoint = await currentDeviceEndpoint();
       return apiFetch<CompletionNotificationMutationSuccess>('/api/settings/completion-notifications', {
         method: 'PUT',
         body: JSON.stringify({
@@ -237,7 +215,6 @@ export function useSessionNotificationWatch(options: {
           expectedRevision,
           mutationId: makeMutationId(),
           watched: desired,
-          ...(deviceEndpoint ? { deviceEndpoint } : {}),
         }),
       });
     };
@@ -263,7 +240,6 @@ export function useSessionNotificationWatch(options: {
       }
 
       setGlobalPaused(Boolean(result.globalPaused));
-      setDevice(result.device ?? null);
       setBySessionId((prev) => ({
         ...prev,
         [sessionId]: {
@@ -288,7 +264,6 @@ export function useSessionNotificationWatch(options: {
   return {
     watchBySessionId: bySessionId,
     globalPaused,
-    device,
     refreshWatchStatus: refresh,
     toggleWatch,
   };

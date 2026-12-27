@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import {
   disablePush,
   enablePush,
-  isPushActive,
+  getPushEndpoint,
+  readPushDevice,
   syncExistingPush,
   urlBase64ToUint8Array,
   type PushApi,
@@ -41,26 +42,52 @@ function fakeDevice(options: { existingKey?: Uint8Array; unsubscribeResult?: boo
   return { registration, log, current: () => current };
 }
 
+const registered = { supported: true, registered: true, setupRequired: false, reason: null };
+const endpoint = 'https://push.example/old';
+
 function fakeApi(log: string[], failPaths: string[] = []): PushApi {
   return (async (path: string, init?: RequestInit) => {
     log.push(`api ${path}${init?.body ? ` ${init.body}` : ''}`);
     if (failPaths.includes(path)) throw new Error('offline');
     if (path.endsWith('vapid-public-key')) return { publicKey: SERVER_KEY };
-    return { success: true };
+    return { success: true, device: registered };
   }) as PushApi;
 }
 
+test('device status checks only the current endpoint without requiring pane discovery', async () => {
+  const log: string[] = [];
+  const device = await readPushDevice(fakeApi(log), endpoint, new AbortController().signal);
+  assert.deepEqual(device, registered);
+  assert.deepEqual(log, ['api /api/settings/completion-notifications/status {"deviceEndpoint":"https://push.example/old","descriptors":[]}']);
+});
+
+test('resync does not claim success without a confirmed registration', async () => {
+  const device = fakeDevice({ existingKey: urlBase64ToUint8Array(SERVER_KEY) });
+  const api = (async (path: string) => path.endsWith('vapid-public-key') ? { publicKey: SERVER_KEY } : {
+    success: true, device: { ...registered, registered: false, reason: 'endpoint_not_registered' },
+  }) as PushApi;
+  await assert.rejects(enablePush(device.registration, api, 'register'), /not confirmed/);
+});
+
+test('automatic sync discards a check for a previously selected endpoint', async () => {
+  const device = fakeDevice({ existingKey: urlBase64ToUint8Array(SERVER_KEY) });
+  const synced = await syncExistingPush(device.registration, fakeApi(device.log), 'granted', new AbortController().signal, 'https://push.example/stale');
+  assert.equal(synced, null);
+  assert.deepEqual(device.log, ['api /api/settings/push/vapid-public-key']);
+});
+
 test('the switch reflects the browser subscription and the permission', async () => {
   const subscribed = fakeDevice({ existingKey: urlBase64ToUint8Array(SERVER_KEY) });
-  assert.equal(await isPushActive(subscribed.registration, 'granted'), true);
-  assert.equal(await isPushActive(subscribed.registration, 'denied'), false);
-  assert.equal(await isPushActive(fakeDevice().registration, 'granted'), false);
+  assert.equal(await getPushEndpoint(subscribed.registration, 'granted'), endpoint);
+  assert.equal(await getPushEndpoint(subscribed.registration, 'denied'), null);
+  assert.equal(await getPushEndpoint(fakeDevice().registration, 'granted'), null);
 });
 
 test('sync restores an existing endpoint without subscribing or changing notification preferences', async () => {
   const device = fakeDevice({ existingKey: urlBase64ToUint8Array(SERVER_KEY) });
   const controller = new AbortController();
-  assert.equal(await syncExistingPush(device.registration, fakeApi(device.log), 'granted', controller.signal), true);
+  const synced = await syncExistingPush(device.registration, fakeApi(device.log), 'granted', controller.signal, endpoint);
+  assert.deepEqual(synced, { endpoint, device: registered });
   assert.deepEqual(device.log, [
     'api /api/settings/push/vapid-public-key',
     'api /api/settings/push/register {"endpoint":"https://push.example/old","keys":{"p256dh":"p","auth":"a"}}',
@@ -70,14 +97,14 @@ test('sync restores an existing endpoint without subscribing or changing notific
 test('sync never recreates a missing subscription, changes its key, or overrides revoked permission', async () => {
   const controller = new AbortController();
   for (const device of [fakeDevice(), fakeDevice({ existingKey: new Uint8Array([1]) })]) {
-    assert.equal(await syncExistingPush(device.registration, fakeApi(device.log), 'granted', controller.signal), false);
+    assert.equal(await syncExistingPush(device.registration, fakeApi(device.log), 'granted', controller.signal, endpoint), null);
     assert.deepEqual(device.log, ['api /api/settings/push/vapid-public-key']);
   }
   const device = fakeDevice({ existingKey: urlBase64ToUint8Array(SERVER_KEY) });
-  assert.equal(await syncExistingPush(device.registration, fakeApi(device.log), 'denied', controller.signal), false);
-  const pending = syncExistingPush(device.registration, fakeApi(device.log), 'granted', controller.signal);
+  assert.equal(await syncExistingPush(device.registration, fakeApi(device.log), 'denied', controller.signal, endpoint), null);
+  const pending = syncExistingPush(device.registration, fakeApi(device.log), 'granted', controller.signal, endpoint);
   controller.abort();
-  assert.equal(await pending, false);
+  assert.equal(await pending, null);
   assert.deepEqual(device.log, ['api /api/settings/push/vapid-public-key']);
 });
 
@@ -89,7 +116,7 @@ test('turning push off unregisters the endpoint on the server and in the browser
     'browser-unsubscribe https://push.example/old',
   ]);
   assert.equal(device.current(), null);
-  assert.equal(await isPushActive(device.registration, 'granted'), false);
+  assert.equal(await getPushEndpoint(device.registration, 'granted'), null);
 });
 
 test('turning push off still drops the browser subscription when the server is unreachable', async () => {
@@ -105,7 +132,8 @@ test('turning push off reports a browser that keeps the subscription', async () 
 
 test('turning push on subscribes once and registers the subscription', async () => {
   const device = fakeDevice();
-  await enablePush(device.registration, fakeApi(device.log));
+  const enabled = await enablePush(device.registration, fakeApi(device.log));
+  assert.deepEqual(enabled, { endpoint: 'https://push.example/new', device: registered });
   assert.deepEqual(device.log, [
     'api /api/settings/push/vapid-public-key',
     'browser-subscribe',
@@ -127,7 +155,8 @@ test('a subscription made for another server key is replaced', async () => {
 
 test('manual resync leaves the global notification policy alone', async () => {
   const device = fakeDevice({ existingKey: urlBase64ToUint8Array(SERVER_KEY) });
-  await enablePush(device.registration, fakeApi(device.log), 'register');
+  const synced = await enablePush(device.registration, fakeApi(device.log), 'register');
+  assert.deepEqual(synced, { endpoint, device: registered });
   assert.deepEqual(device.log, [
     'api /api/settings/push/vapid-public-key',
     'api /api/settings/push/register {"endpoint":"https://push.example/old","keys":{"p256dh":"p","auth":"a"}}',
