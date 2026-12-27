@@ -49,7 +49,9 @@ test('terminal decisions fan out owners once and enforce delivery claims, pause,
     const paused = claims.find((claim) => claim.id !== retry.id)!;
     assert.equal(outbox.prepareSend(paused.id, paused.claimToken), false);
     assert.equal(outbox.getDeliveryState(paused.id), 'paused_global');
-    assert.equal(outbox.endpointGone(retry.id, retry.claimToken), true);
+    assert.equal(outbox.endpointGone(retry.id, 'stale-token', 404), false);
+    assert.equal(outbox.endpointGone(retry.id, retry.claimToken, 410), true);
+    assert.equal(get<Row>(db, 'SELECT error_class FROM completion_notification_deliveries WHERE id = ?', retry.id)?.error_class, 'http_410');
     assert.equal(get<Row>(db, "SELECT * FROM push_subscriptions WHERE endpoint = 'https://push/shared'"), undefined);
     assert.equal(outbox.getDeliveryState(retry.id), 'endpoint_removed');
   });

@@ -5,6 +5,30 @@ import { serviceWorkerRuntime } from './tests/support/service-worker-runtime.js'
 
 const PANE_LINK = '/session/1de8dfba-5-3-12';
 
+test('a visible matching session gets a system notification before the foreground refresh', async () => {
+  const runtime = await serviceWorkerRuntime();
+  const counts: number[] = [];
+  runtime.clients.push({
+    url: 'https://dodomux.test' + PANE_LINK,
+    visibilityState: 'visible',
+    focus: async () => {},
+    postMessage: () => {
+      counts.push(runtime.notifications.length);
+      throw new Error('window closed');
+    },
+  });
+  await runtime.push({ title: 'Ready', navigation: { href: PANE_LINK } });
+  assert.deepEqual(counts, [1]);
+  assert.deepEqual(runtime.notifications.map(({ title }) => title), ['Ready']);
+});
+
+test('a push without a usable payload is still visible', async () => {
+  const runtime = await serviceWorkerRuntime();
+  await runtime.push(undefined);
+  await runtime.push(null);
+  assert.deepEqual(runtime.notifications.map(({ title }) => title), ['DodoMux', 'DodoMux']);
+});
+
 test('a push keeps the server-provided pane link and tag', async () => {
   const runtime = await serviceWorkerRuntime();
 

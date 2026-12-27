@@ -98,8 +98,8 @@ test('a Codex pane is a terminal: no transcript, no structured action, raw input
   assert.equal(session.transcript, 'unavailable');
   assert.equal(session.transcriptAvailable, false);
   assert.equal(activityLookups, 0);
-  const body = { tmux: paneA, generation, message: 'hello', model: 'opus', promptId: 'screen-prompt', choices: [1] };
-  for (const endpoint of ['send', 'model', 'prompt', 'files']) {
+  const body = { tmux: paneA, generation, message: 'hello', model: 'opus' };
+  for (const endpoint of ['send', 'model', 'files']) {
     const refused = await request(`/sessions/${idA}/${endpoint}`, body);
     assert.equal(refused.status, 409, endpoint);
     assert.equal(refused.body.code, 'PANE_IS_TERMINAL_ONLY', endpoint);
@@ -532,10 +532,7 @@ test('Claude model switching validates allowlist, enforces idle verified pane st
       appSession: { session_id: 'app-sess-1' },
     })) as never,
     assertFreshTarget: async () => createVerifiedTmuxActionTarget(paneA, generation, 'claude', 'work', 'native-1', 'observed'),
-    readClaudeStatus: async () => waiting ? {
-      status: 'waiting', waitingFor: 'permission prompt',
-      identity: { pid: 4242, ticks: '1', socket: 'socket', session: 'native-1', pane: '%1', stamp: 10 },
-    } : null,
+    readClaudeStatus: async () => waiting ? { status: 'waiting' } : null,
     fetchHistoryPage: (async () => ({
       messages: [
         {
@@ -581,6 +578,8 @@ test('Claude model switching validates allowlist, enforces idle verified pane st
 
   // While an interactive approval prompt is open, switching model is refused with 409.
   waiting = true;
+  const detail = await request(`/sessions/${idA}/detail`);
+  assert.equal((detail.body.session as { status: string }).status, 'WAIT');
   const blockedSend = await request(`/sessions/${idA}/send`, { message: '1', tmux: paneA, generation });
   assert.equal(blockedSend.status, 409);
   const blockedByPrompt = await request(`/sessions/${idA}/model`, {
@@ -677,13 +676,12 @@ test('Claude model switching offers exactly the models the installed Claude Code
   assert.deepEqual(calls.sent, ['%1:text:/model fable', '%1:text:/model claude-opus-4-6']);
 });
 
-test('old menu ids, moved panes and replaced processes cannot send a prompt answer', async t => {
-  const { calls, request } = await fixture(t);
-  for (const body of [{ tmux: paneA, generation }, { tmux: paneB, generation },
-    { tmux: paneA, generation: { ...generation, pid: 55 } }]) {
-    const res = await request(`/sessions/${idA}/prompt`, { ...body, promptId: 'wait.old.menu', choices: [1] });
-    assert.equal(res.status, 409);
-  }
+test('retired Claude replies never forward a stale decision to tmux', async t => {
+  const { calls, base } = await fixture(t);
+  const response = await fetch(`${base}/sessions/${idA}/prompt`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ tmux: paneA, generation, promptId: 'hook.old', behavior: 'allow' }),
+  });
+  assert.equal(response.status, 404);
   assert.deepEqual(calls.sent, []);
-  assert.deepEqual(calls.captures, []);
 });

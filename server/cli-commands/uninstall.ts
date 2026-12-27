@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline/promises';
 
-import { claudeHooks, claudeQuotaIntegration } from '../modules/status/index.js';
+import { claudeQuotaIntegration, removeLegacyClaudeHooks } from '../modules/status/index.js';
 
 import { dataDir, LAUNCHER_MARKER, launcherPath, resolveEnvFilePath, resolveInstallRoot } from './paths.js';
 import { uninstallService } from './service.js';
@@ -66,8 +66,7 @@ export async function runUninstall(options: { purge?: boolean; yes?: boolean }, 
   }
 
   try {
-    if (await claudeHooks.enabled()) {
-      await claudeHooks.setEnabled(false);
+    if (await removeLegacyClaudeHooks()) {
       removed.push('Claude event hooks');
     }
   } catch {

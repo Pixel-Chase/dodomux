@@ -239,9 +239,11 @@ function sendWebPushPayload(
       failed += 1;
       const statusCode = result.reason?.statusCode;
       if (statusCode === 410 || statusCode === 404) {
-        pushSubscriptionsDb.removeSubscriptionForUser(userId, subscriptions[index].endpoint);
+        if (pushSubscriptionsDb.removeSubscriptionForUser(userId, subscriptions[index].endpoint)) {
+          console.warn('[Web Push] Subscription removed: HTTP', statusCode);
+        }
       } else {
-        console.error('Web push send error:', result.reason);
+        console.error('[Web Push] Delivery failed:', Number.isInteger(statusCode) ? statusCode : 'transport_error');
       }
     });
     return { sent, failed };

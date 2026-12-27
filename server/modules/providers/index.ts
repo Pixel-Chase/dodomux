@@ -10,7 +10,6 @@ export { getSessionIndexingDiagnostics } from './services/sessions-watcher.servi
 export type { SessionIndexingDiagnostics } from './services/session-indexing-scheduler.js';
 export {
   onTranscriptChanged,
-  markTranscriptChanged,
   transcriptChangeVersion,
 } from './services/transcript-change.service.js';
 export {

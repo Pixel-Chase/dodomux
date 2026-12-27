@@ -2,8 +2,6 @@ import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import type { ClaudeHookTarget } from '@/modules/status/index.js';
-
 import { hasVerifiedTranscriptBinding } from './external-cli-sessions/contracts-and-resume.js';
 import { parseClaudeRuntimeSession } from './external-cli-sessions/process-classification.js';
 import { parseProcStatStartTicks, processStartMs } from './process-start-time.service.js';
@@ -21,14 +19,10 @@ export function matchClaudeStatus(target: Target, raw: unknown, ticks: number | 
       receipt.sessionId !== target.providerSessionId || ticks === null || receipt.procStart !== String(ticks) ||
       startedAtMs !== target.process.startedAtMs ||
       !receipt.tmux?.endsWith(':' + target.tmux.windowId + '.' + target.tmux.paneId)) return null;
-  const { status, waitingFor, statusUpdatedAt } = raw as Record<string, unknown>;
+  const { status, statusUpdatedAt } = raw as Record<string, unknown>;
   if (status !== 'idle' && status !== 'busy' && status !== 'waiting') return null;
   if (typeof statusUpdatedAt !== 'number' || !Number.isSafeInteger(statusUpdatedAt) || statusUpdatedAt <= 0) return null;
-  const identity: ClaudeHookTarget = {
-    pid, ticks: receipt.procStart, session: receipt.sessionId, pane: target.tmux.paneId,
-    socket: target.tmux.socketPath, stamp: statusUpdatedAt,
-  };
-  return { status, waitingFor: typeof waitingFor === 'string' ? waitingFor : null, identity } as const;
+  return { status } as const;
 }
 
 export type ClaudeRuntimeStatus = NonNullable<ReturnType<typeof matchClaudeStatus>>;

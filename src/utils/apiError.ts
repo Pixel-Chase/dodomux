@@ -18,7 +18,6 @@ const API_ERROR_CODE_KEYS: Record<string, MessageKey> = {
   PANE_IS_TERMINAL_ONLY: 'apiErr.paneTerminalOnly',
   EMPTY_MESSAGE: 'apiErr.emptyMessage',
   TMUX_INTERACTIVE_PROMPT_STALE: 'apiErr.promptStale',
-  INVALID_PROMPT_INPUT: 'apiErr.promptChoiceInvalid',
   INVALID_MODEL: 'apiErr.invalidModel',
   MODEL_SWITCH_BUSY: 'apiErr.modelSwitchBusy',
   INVALID_TMUX_RAW_INPUT: 'apiErr.invalidRawInput',

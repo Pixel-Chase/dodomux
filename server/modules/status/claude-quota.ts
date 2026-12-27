@@ -196,7 +196,7 @@ export async function readClaudeSettings(file: string): Promise<ClaudeSettings> 
 }
 
 /** Writes beside the target and renames, so Claude Code never reads half a file. */
-export async function writeFileAtomic(file: string, content: string, mode: number): Promise<void> {
+async function writeFileAtomic(file: string, content: string, mode: number): Promise<void> {
   const temp = `${file}.dodomux-${process.pid}-${randomBytes(4).toString('hex')}.tmp`;
   try {
     await fs.writeFile(temp, content, { mode });
@@ -297,7 +297,6 @@ export const writeSettings = async (settingsFile: string, settings: ClaudeSettin
   }
 };
 
-// Quota capture and event hooks share one settings file and one writer queue.
 let queue: Promise<unknown> = Promise.resolve();
 export const serialized = <T>(task: () => Promise<T>): Promise<T> => {
   const run = queue.then(task, task);

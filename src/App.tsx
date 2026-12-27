@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { ClaudeModelCatalog } from '../shared/claude-models';
-import type { ClaudeAnswer } from '../shared/claude-prompt';
 
 import { CloseSessionDialog, type CloseSessionMode } from './components/CloseSessionDialog';
 import { DiagnosticReporting, setReporting } from './components/DiagnosticReporting';
@@ -9,7 +8,6 @@ import { PasskeyGate } from './components/PasskeyGate';
 import { SwUpdateBanner } from './components/PwaBanners';
 import { SessionAliasDialog, type AliasSaveResult } from './components/SessionAliasDialog';
 import type { RawTerminalInput } from './components/TerminalPane';
-import { ViewportDiagnostics } from './components/ViewportDiagnostics';
 import { useAppViewport } from './hooks/useAppViewport';
 import { useDodoSocket } from './hooks/useDodoSocket';
 import { usePWAInstall } from './hooks/usePWAInstall';
@@ -35,7 +33,7 @@ import { clearAllComposerDrafts } from './utils/composerDraftStore';
 import { discoveryNoticeFor, INITIAL_DISCOVERY_HEALTH, nextDiscoveryHealth } from './utils/discoveryHealth';
 import { resolveApiError } from './utils/apiError';
 import { apiFetch } from './utils/dodoApi';
-import { disablePush, enablePush, isPushActive } from './utils/pushSubscription';
+import { disablePush, enablePush, isPushActive, syncExistingPush } from './utils/pushSubscription';
 import { sessionIdFromPath } from './utils/sessionLink';
 import { keepSelectedTarget, selectionState, snapshotTarget, type SelectedTarget } from './utils/sessionSelection';
 
@@ -125,6 +123,7 @@ export const App: React.FC = () => {
 
   const [pushEnabled, setPushEnabled] = useState(false);
   const pushBusyRef = useRef(false);
+  const pushSyncRef = useRef<AbortController | null>(null);
   const [foregroundPushNotice, setForegroundPushNotice] = useState<string | null>(null);
 
   const [aliasDialog, setAliasDialog] = useState<{
@@ -208,14 +207,7 @@ export const App: React.FC = () => {
       setDiscoveryHealth((health) => nextDiscoveryHealth(health, unknown, Date.now()));
       // Keep what was last known instead of showing every session as gone.
       if (unknown) return;
-      // List responses omit the private form. Keep edits only for the same live request.
-      setSessions(previous => {
-        const active = previous.find(row => row.id === activeSessionId);
-        return listRes.sessions.map(row =>
-          active?.pendingPrompt && row.id === active.id && row.pendingPromptId === active.pendingPrompt.id &&
-          row.generation.pid === active.generation.pid && row.generation.startedAtMs === active.generation.startedAtMs
-            ? { ...row, pendingPrompt: active.pendingPrompt } : row);
-      });
+      setSessions(listRes.sessions);
 
       // A requested session that ended (or a stale link) is never swapped for
       // another pane: keys typed into the terminal must reach the session the
@@ -492,14 +484,8 @@ export const App: React.FC = () => {
       const data = event.data as {
         type?: unknown;
         urlPath?: unknown;
-        title?: unknown;
-        body?: unknown;
       } | null;
       if (data?.type === 'push:foreground') {
-        if (typeof data.body === 'string' && data.body.trim()) {
-          setForegroundPushNotice(data.body.trim());
-          window.setTimeout(() => setForegroundPushNotice(null), 4_000);
-        }
         void loadSessionsAndDetailRef.current();
         return;
       }
@@ -574,30 +560,6 @@ export const App: React.FC = () => {
       await loadSessionsAndDetail();
     } finally {
       setBusyAction(false);
-    }
-  };
-
-  const handleAnswerPrompt = async (answer: ClaudeAnswer) => {
-    if (!actionTarget || !activeSession?.pendingPrompt) return;
-    setBusyAction(true);
-    setActionError(null);
-    try {
-      await apiFetch(`/api/dodo/sessions/${encodeURIComponent(actionTarget.id)}/prompt`, {
-        method: 'POST',
-        body: JSON.stringify({
-          ...answer,
-          promptId: activeSession.pendingPrompt.id,
-          tmux: actionTarget.tmux,
-          generation: actionTarget.generation,
-        }),
-      });
-    } catch (err) {
-      if (activeSessionIdRef.current === actionTarget.id) {
-        setActionError(resolveApiError(err, tRef.current, 'prompt.err.changed'));
-      }
-    } finally {
-      setBusyAction(false);
-      await loadSessionsAndDetail();
     }
   };
 
@@ -716,20 +678,50 @@ export const App: React.FC = () => {
   // The switch shows whether this browser actually holds a push subscription.
   useEffect(() => {
     if (!authStatus?.isAuthenticated) return;
-    let cancelled = false;
-    void pushRegistration()
-      .then((registration) => (registration ? isPushActive(registration, Notification.permission) : false))
-      .then((active) => {
-        if (!cancelled) setPushEnabled(active);
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
+    let sequence = 0;
+    const check = () => {
+      if (pushBusyRef.current || document.hidden) return;
+      const current = ++sequence;
+      void pushRegistration()
+        .then((registration) => (registration ? isPushActive(registration, Notification.permission) : false))
+        .then((active) => {
+          if (current === sequence && !pushBusyRef.current) setPushEnabled(active);
+        })
+        .catch(() => undefined);
     };
-  }, [authStatus?.isAuthenticated]);
+    const resume = () => {
+      if (document.hidden || pushBusyRef.current) return;
+      check();
+      void refreshWatchStatus();
+    };
+    check();
+    document.addEventListener('visibilitychange', resume);
+    window.addEventListener('online', resume);
+    return () => {
+      sequence++;
+      document.removeEventListener('visibilitychange', resume);
+      window.removeEventListener('online', resume);
+    };
+  }, [authStatus?.isAuthenticated, refreshWatchStatus]);
+
+  useEffect(() => {
+    if (!authStatus?.isAuthenticated || !pushEnabled || pushBusyRef.current || document.hidden ||
+        pushDeviceState?.setupRequired !== false || pushDeviceState.reason !== 'endpoint_not_registered') return;
+    const controller = new AbortController();
+    pushSyncRef.current = controller;
+    void pushRegistration().then(async registration => {
+      if (!registration) return;
+      const synced = await syncExistingPush(registration, apiFetch, Notification.permission, controller.signal);
+      if (synced && !controller.signal.aborted) await refreshWatchStatus();
+    }).catch(err => {
+      if (!controller.signal.aborted) setPushError(resolveApiError(err, tRef.current, 'settings.err.change'));
+    });
+    return () => controller.abort();
+  }, [authStatus?.isAuthenticated, pushEnabled, pushDeviceState, refreshWatchStatus]);
 
   const handleTogglePush = async () => {
     if (pushBusyRef.current) return;
+    pushSyncRef.current?.abort();
     if (!pushSupported()) {
       setPushError(tRef.current('settings.perm.unsupported'));
       return;
@@ -772,6 +764,7 @@ export const App: React.FC = () => {
 
   const handleResyncPush = async (): Promise<boolean> => {
     if (pushBusyRef.current) return false;
+    pushSyncRef.current?.abort();
     pushBusyRef.current = true;
     setPushError(null);
     try {
@@ -780,7 +773,7 @@ export const App: React.FC = () => {
         setPushError(tRef.current('settings.perm.unsupported'));
         return false;
       }
-      await enablePush(registration, apiFetch);
+      await enablePush(registration, apiFetch, pushDeviceState?.setupRequired ? 'subscribe' : 'register');
       setPushEnabled(true);
       await refreshWatchStatus();
       return true;
@@ -793,6 +786,8 @@ export const App: React.FC = () => {
   };
 
   const handleLogout = async () => {
+    pushSyncRef.current?.abort();
+    pushBusyRef.current = true;
     setReporting(false);
     clearAllComposerDrafts();
     // A signed-out device must stop receiving notifications about the sessions.
@@ -809,6 +804,7 @@ export const App: React.FC = () => {
       // Clear local session regardless
     }
     await refreshAuthStatus();
+    pushBusyRef.current = false;
   };
 
   if (bootError) {
@@ -853,7 +849,6 @@ export const App: React.FC = () => {
   return (
     <>
       <DiagnosticReporting route={route} />
-      <ViewportDiagnostics />
       {updateReady && <SwUpdateBanner applying={applyingUpdate} onUpdate={applyUpdate} />}
       {(route.name === 'list' || route.name === 'codex') && (
         <SessionListScreen
@@ -927,7 +922,6 @@ export const App: React.FC = () => {
           claudeModelsLoading={claudeModelsLoading}
           onSendTurn={handleSendTurn}
           onSwitchModel={handleSwitchClaudeModel}
-          onAnswerPrompt={handleAnswerPrompt}
           cliOutput={cliOutput}
           onRawInput={handleRawInput}
         />

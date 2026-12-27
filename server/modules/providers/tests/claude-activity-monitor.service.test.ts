@@ -13,9 +13,7 @@ test('receipt transitions trigger once, without a control client or screen captu
     scanExternal: async () => ({ ok: true, sessions: [{
       tmux, agentPid: pid, startedAtMs: 120, kind: 'claude', tmuxName: 'demo', providerSessionId: session, binding: 'observed',
     }] }),
-    readStatus: async () => status && ({
-      status, waitingFor: null, identity: { pid, session, ticks: '1', pane: '%1', socket: '/test', stamp: 1 },
-    }),
+    readStatus: async () => status && { status },
   });
   t.after(() => collector.dispose());
   const seen: string[] = [];

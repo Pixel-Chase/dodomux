@@ -93,7 +93,7 @@ export function createCompletionOutboxDispatcher({
       const status = errorStatus(error);
       const errorClass = status === undefined ? 'transport_error' : `http_${status}`;
       if (status === 404 || status === 410) {
-        outbox.endpointGone(delivery.id, delivery.claimToken, now());
+        outbox.endpointGone(delivery.id, delivery.claimToken, status);
       } else if (status !== undefined && status >= 400 && status < 500
         && status !== 408 && status !== 425 && status !== 429) {
         outbox.permanentFailure(delivery.id, delivery.claimToken, errorClass);

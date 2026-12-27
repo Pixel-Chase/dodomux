@@ -87,7 +87,7 @@ dodo devices revoke <id>       # 吊销设备并让所有会话立即失效
 
 ### 排查手机输入栏遮挡和卡顿
 
-在出现问题的手机上打开 **设置 → 关于 → 上报输入与卡顿诊断**。该开关默认关闭，和本地「视口诊断」浮层独立。开启后正常使用即可。遇到遮挡时可点会话标题栏的「标记」，也可以只记下大致时间。「已暂存」表示标记已加入手机队列。请在设置页查看最近一次上报是否成功。
+在出现问题的手机上打开 **设置 → 关于 → 上报输入与卡顿诊断**。该开关默认关闭，开启后正常使用即可。遇到遮挡时可点会话标题栏的「标记」，也可以只记下大致时间。「已暂存」表示标记已加入手机队列。请在设置页查看最近一次上报是否成功。
 
 如果 iOS 上的 2.6.0 提示上报失败，请保留当前窗口和上报开关，在同一窗口接受更新。2.6.1 启动后会自动重试仍在当前页面会话缓存内的批次。关闭窗口、关闭上报或退出登录可能导致记录丢失。
 
@@ -129,7 +129,7 @@ systemd=true
 
 ## 升级
 
-升级后，如已在 2.7.0 开启只读 Hook，请前往「设置 → Claude Code 接入 → 结构化提问与审批」确认「启用手机作答」。未开启时仍可以在终端回答。详见[结构化提问与审批](CLAUDE-EVENTS.md)。
+从 2.7.0 或 2.8.0 升级后，Claude 的提问、计划确认和工具审批请在手机或电脑终端处理。安装版服务启动时会清理旧版 DodoMux 在 Claude Code 用户设置中注册的事件 Hook 和对应脚本，保留其他 Hook 和状态栏。使用 `CLAUDE_CONFIG_DIR` 时请与旧版保持一致。如曾手动配置 Channels 原型，请自行移除对应的 MCP 配置。
 
 直接运行内置更新命令即可：
 
@@ -148,7 +148,7 @@ curl -fsSL https://github.com/Pixel-Chase/dodomux/releases/latest/download/insta
 
 ## 回滚
 
-回滚到 2.7.0 或更早版本前，先在当前版本的设置里关闭「结构化提问与审批」，以便清理旧版无法识别的回传命令。
+回滚不会重新启用已清理的 Claude 事件 Hook。
 
 ```bash
 dodo update <旧版本号>
@@ -169,7 +169,7 @@ dodo uninstall           # 移除服务、dodo 命令、已安装的版本与私
 dodo uninstall --purge   # 连同配置、数据库、已绑定设备与密钥一起删除
 ```
 
-卸载从不触碰 tmux 会话。若已开启[结构化提问与审批](CLAUDE-EVENTS.md)，卸载时还会移除 DodoMux 的事件 Hook。如果在状态页开启过 Claude 额度接入，卸载会先把 `~/.claude/settings.json` 里的 `statusLine` 恢复成开启前的样子。
+卸载从不触碰 tmux 会话。卸载时也会尝试清理旧版 DodoMux 注册的 Claude 事件 Hook。如果在状态页开启过 Claude 额度接入，卸载会先把 `~/.claude/settings.json` 里的 `statusLine` 恢复成开启前的样子。
 
 ## 文件位置
 
@@ -180,7 +180,6 @@ dodo uninstall --purge   # 连同配置、数据库、已绑定设备与密钥�
 | `~/.dodomux/releases/<版本>` | 校验过的发布包（不可变） |
 | `~/.dodomux/current` | 指向当前版本的符号链接 |
 | `~/.dodomux/runtime/` | 私有 Node.js 24 |
-| `~/.dodomux/claude-events/` | 仅在开启结构化提问与审批后使用，保存本机脚本和运行期间的私有通信入口，不保存事件正文 |
 | `~/.dodomux/claude-statusline/` | 仅在开启 Claude 额度接入后存在：状态栏脚本、开启前的 `statusLine` 备份、额度快照（只有百分比和重置时间） |
 | `~/.local/bin/dodo` | 命令入口 |
 | `~/.config/systemd/user/dodomux.service` | 用户级服务（`dodo service install` 生成） |

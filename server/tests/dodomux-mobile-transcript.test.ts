@@ -96,30 +96,30 @@ test('image-only user turns are kept with an image count', () => {
 });
 
 test('mapSessionStatus derives RUN / WAIT / READY / ERROR from activity and approvals', () => {
-  assert.equal(mapSessionStatus({ pendingPrompt: true, activity: 'running' }), 'WAIT');
-  assert.equal(mapSessionStatus({ pendingPrompt: false, activity: 'running' }), 'RUN');
-  assert.equal(mapSessionStatus({ pendingPrompt: false, activity: 'asking_user' }), 'WAIT');
-  assert.equal(mapSessionStatus({ pendingPrompt: false, activity: 'waiting_user', terminalOutcome: 'failed' }), 'ERROR');
-  assert.equal(mapSessionStatus({ pendingPrompt: false, activity: 'waiting_user', terminalOutcome: 'reply_ready' }), 'READY');
-  assert.equal(mapSessionStatus({ pendingPrompt: false }), 'READY');
+  assert.equal(mapSessionStatus({ waiting: true, activity: 'running' }), 'WAIT');
+  assert.equal(mapSessionStatus({ waiting: false, activity: 'running' }), 'RUN');
+  assert.equal(mapSessionStatus({ waiting: false, activity: 'asking_user' }), 'WAIT');
+  assert.equal(mapSessionStatus({ waiting: false, activity: 'waiting_user', terminalOutcome: 'failed' }), 'ERROR');
+  assert.equal(mapSessionStatus({ waiting: false, activity: 'waiting_user', terminalOutcome: 'reply_ready' }), 'READY');
+  assert.equal(mapSessionStatus({ waiting: false }), 'READY');
 });
 
 test('an ended turn that waits on background tasks keeps the session running', () => {
-  const waiting = { pendingPrompt: false, activity: 'waiting_user', terminalOutcome: 'reply_ready', backgroundTasks: 2 } as const;
+  const waiting = { waiting: false, activity: 'waiting_user', terminalOutcome: 'reply_ready', backgroundTasks: 2 } as const;
   assert.equal(mapSessionStatus(waiting), 'RUN');
   assert.equal(backgroundWaitCount(waiting), 2);
   assert.equal(backgroundWaitCount({ ...waiting, terminalOutcome: 'none' }), 2);
 
   // A menu on screen, a failed turn, or a turn still in progress is not a background wait.
   for (const input of [
-    { ...waiting, pendingPrompt: true },
+    { ...waiting, waiting: true },
     { ...waiting, terminalOutcome: 'failed' as const },
     { ...waiting, activity: 'running' as const },
     { ...waiting, activity: 'asking_user' as const },
   ]) {
     assert.equal(backgroundWaitCount(input), 0, JSON.stringify(input));
   }
-  assert.equal(mapSessionStatus({ ...waiting, pendingPrompt: true }), 'WAIT');
+  assert.equal(mapSessionStatus({ ...waiting, waiting: true }), 'WAIT');
   assert.equal(mapSessionStatus({ ...waiting, terminalOutcome: 'failed' }), 'ERROR');
 
   for (const backgroundTasks of [0, -1, 1.5, Number.NaN, undefined]) {

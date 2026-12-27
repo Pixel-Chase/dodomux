@@ -13,7 +13,7 @@ one through `index.ts` only.
 | --- | --- |
 | Pane discovery | `host-discovery-snapshot` (one shared `tmux list-panes` + `ps` capture), `local-tmux-discovery` (explicit sockets, see `docs/TMUX-DISCOVERY.md`), `external-cli-sessions/*` (classification, Claude transcript binding), `discovery-collector` (snapshots with presence grace) |
 | Verification and actions | `tmux-fresh-verifier` (the only place a `VerifiedTmuxActionTarget` is created), `tmux-pane-actions` (capture, text, keys, raw input), `tmux-runner`, `tmux-view-session` (private grouped sessions for the full terminal), `attach-capability`, `pane-output-stream` |
-| Prompts | `claude-runtime-status` verifies PID receipts. `claude-activity-monitor` and `tmux-input-occurrence` deduplicate receipt and transcript notifications. See [Claude Hooks](../../../docs/CLAUDE-EVENTS.md). |
+| Waiting for input | `claude-runtime-status` verifies PID receipts. `claude-activity-monitor` and `tmux-input-occurrence` deduplicate receipt and transcript notifications. |
 | Transcripts | `provider.registry` with `list/claude`, `sessions.service`, `sessions-watcher` + `session-indexing-scheduler`, `external-session-activity` (RUN/WAIT/READY from transcript activity; an ended turn whose background tasks still run stays RUN), `transcript-change` |
 | Starting an agent | `provider.routes.ts` (`POST /sessions/external/spawn`, `GET /fs/dir-suggestions`), `external-cli-sessions/inference-and-spawn`, `tmux-spawn-scope`, `full-access-spawn-policy`, `tmux-session-name`, `home-dirs` |
 | Claude models | `claude-model-catalog` (the `/model` list read from the installed Claude Code, served at `GET /api/dodo/claude/models`) |
@@ -29,8 +29,8 @@ one through `index.ts` only.
   working directory or a time window, and DodoMux writes no session id onto a
   pane: the only pane tags are `cli_kind` and `full_access`, set at spawn.
 - A Codex pane never gets a session id, a conversation, a parsed prompt, or a
-  push. It is listed, verified and attached like any agent pane, and messages
-  and prompt answers to it are refused (`PANE_IS_TERMINAL_ONLY`); raw terminal
+  push. It is listed, verified and attached like any agent pane, and chat
+  messages to it are refused (`PANE_IS_TERMINAL_ONLY`); raw terminal
   input still works.
 - A Claude runtime receipt (`~/.claude/sessions/<pid>.json`) names its pane
   as `<session>:@<window>.%<pane>`, and Claude records it once, at startup
@@ -60,10 +60,8 @@ one through `index.ts` only.
   every ten minutes, and only after the list was first asked for). On failure
   the last good list stays; with none, the long-standing aliases are offered.
   A pane switches only to a value of that list, typed as `/model <value>`.
-- Claude's PermissionRequest hook can carry the question and plan before the
-  transcript includes them. The phone replies only through the live request
-  after the pane, process and current wait have been verified again. Raw
-  terminal input remains an independent user action.
+- When Claude waits for input, the phone shows `WAIT` and opens the verified
+  terminal on request. Questions, plans and approvals are handled in that pane.
 
 ## Providers
 

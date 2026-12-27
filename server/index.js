@@ -22,7 +22,6 @@ import {
   getCurrentTmuxPaneIdentityState,
   initializeSessionsWatcher,
   onTranscriptChanged,
-  markTranscriptChanged,
   readTmuxPaneIdentity,
   runTmux,
 } from './modules/providers/index.js';
@@ -52,7 +51,8 @@ import {
   startCodexTaskMonitor,
   startStatusAlertMonitor,
 } from './modules/notifications/index.js';
-import { claudeHooks, claudeQuotaIntegration } from './modules/status/index.js';
+import { isReleaseInstall } from './cli-commands/paths.js';
+import { claudeQuotaIntegration, removeLegacyClaudeHooks } from './modules/status/index.js';
 import { configureWebPush } from './services/vapid-keys.js';
 import { authenticateToken, authenticateWebSocket } from './middleware/auth.js';
 import {
@@ -301,10 +301,9 @@ export async function initializeDodoBackgroundServices(discoveryCollector, codex
   await claudeQuotaIntegration.repair().catch((error) => {
     console.warn('[status] could not refresh the Claude status-line capture:', error?.message ?? error);
   });
-  // Hooks only invalidate cached evidence. Durable completion still requires
-  // a verified transcript, and INPUT uses the existing occurrence deduplication.
-  const stopClaudeEvents = claudeHooks.store.subscribe(id => markTranscriptChanged('claude', id));
-  await claudeHooks.repair().catch(() => console.warn('[status] Claude event capture unavailable.'));
+  if (isReleaseInstall()) {
+    await removeLegacyClaudeHooks().catch(() => console.warn('[status] Could not remove legacy Claude hooks. Check Claude Code settings.'));
+  }
   const statusAlertMonitor = startStatusAlertMonitor();
 
   // Shared Codex tasks: waiting and finished turns. It only reads the task list.
@@ -315,7 +314,7 @@ export async function initializeDodoBackgroundServices(discoveryCollector, codex
   };
   pruneDiagnostics();
   const diagnosticsTimer = setInterval(pruneDiagnostics, 3600_000).unref();
-  return { completionOutboxDispatcher, statusAlertMonitor, codexTaskMonitor, diagnosticsTimer, stopClaudeEvents };
+  return { completionOutboxDispatcher, statusAlertMonitor, codexTaskMonitor, diagnosticsTimer };
 }
 
 function formatHostForUrl(host) {
@@ -384,8 +383,6 @@ export async function startStandaloneDodoServer() {
     for (const client of runtime.wss.clients) client.terminate();
     runtime.wss.close();
     clearInterval(bg.diagnosticsTimer);
-    bg.stopClaudeEvents();
-    claudeHooks.close();
     bg.statusAlertMonitor.stop();
     bg.codexTaskMonitor.stop();
     await bg.completionOutboxDispatcher.stop().catch(() => {});

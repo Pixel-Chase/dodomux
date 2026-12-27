@@ -32,7 +32,7 @@ function store(batches: ReturnType<typeof delivery>[][]) {
     prepareSend: (id: number, token: string) => { calls.push(['prepare', id, token]); return true; },
     acknowledge: (id: number, token: string, now: number) => { calls.push(['ack', id, token, now]); return true; },
     sentUnacknowledged: (id: number, token: string) => { calls.push(['sent-unacknowledged', id, token]); return true; },
-    endpointGone: (id: number, token: string, now: number) => { calls.push(['gone', id, token, now]); return true; },
+    endpointGone: (id: number, token: string, status: number) => { calls.push(['gone', id, token, status]); return true; },
     permanentFailure: (id: number, token: string, errorClass: string) => { calls.push(['permanent', id, token, errorClass]); return true; },
     retry: (id: number, token: string, due: number, errorClass: string) => { calls.push(['retry', id, token, due, errorClass]); return true; },
   };
@@ -71,6 +71,7 @@ test('dispatcher removes gone endpoints and classifies permanent and retryable t
     await dispatcher.stop();
     const operation = outbox.calls.find(([name]) => name === expected);
     assert.ok(operation, `${expected} classification`);
+    if (expected === 'gone') assert.equal(operation.at(-1), error.statusCode);
     if (expected === 'retry') assert.deepEqual(operation?.slice(3), [10_000 + retryDelayMs(3), errorClass]);
     if (expected === 'permanent') assert.equal(operation?.at(-1), errorClass);
   }

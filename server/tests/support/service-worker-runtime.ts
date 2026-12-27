@@ -24,6 +24,7 @@ export type NotificationRecord = Readonly<{
 
 export type ServiceWorkerClient = Readonly<{
   readonly url: string;
+  readonly visibilityState?: 'visible' | 'hidden';
   readonly focus: () => Promise<void>;
   readonly navigate?: (target: string) => Promise<void>;
   readonly postMessage?: (message: unknown) => void;
@@ -69,7 +70,7 @@ export async function serviceWorkerRuntime(): Promise<Readonly<{
     assert.ok(listener);
     let completion: Promise<unknown> | undefined;
     listener({
-      data: { json: () => payload },
+      data: payload === undefined ? null : { json: () => payload },
       waitUntil(value: Promise<unknown>) { completion = Promise.resolve(value); },
     });
     await completion;
