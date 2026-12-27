@@ -9,7 +9,7 @@ export type ClaudeActivityTarget = DiscoveryRow & {
   providerSessionId: string;
 };
 
-/** Hooks wake discovery. Only a verified busy → waiting transition sends a push. */
+/** Only a verified busy → waiting transition sends a push. */
 export function watchClaudeActivity(
   collector: Pick<DiscoveryCollector, 'onSnapshot'>,
   onInputRequired: (target: ClaudeActivityTarget, occurrenceKey: string) => void,

@@ -46,12 +46,32 @@ export async function isPushActive(
   return (await registration.pushManager.getSubscription()) !== null;
 }
 
+export async function syncExistingPush(
+  registration: PushRegistrationLike,
+  api: PushApi,
+  permission: NotificationPermission,
+  signal: AbortSignal,
+): Promise<boolean> {
+  if (permission !== 'granted' || signal.aborted) return false;
+  const { publicKey } = await api<{ publicKey: string }>('/api/settings/push/vapid-public-key', { signal });
+  const subscription = await registration.pushManager.getSubscription();
+  if (!subscription || signal.aborted || !sameKey(subscription.options?.applicationServerKey, urlBase64ToUint8Array(publicKey))) {
+    return false;
+  }
+  await api('/api/settings/push/register', {
+    method: 'POST',
+    body: JSON.stringify(subscription.toJSON()),
+    signal,
+  });
+  return true;
+}
+
 /**
  * Subscribes this device and registers it with the server. A subscription made
  * for another server key (for example after the server's keys were reset)
  * is replaced, because the push service would reject the server's messages.
  */
-export async function enablePush(registration: PushRegistrationLike, api: PushApi): Promise<void> {
+export async function enablePush(registration: PushRegistrationLike, api: PushApi, mode: 'subscribe' | 'register' = 'subscribe'): Promise<void> {
   const { publicKey } = await api<{ publicKey: string }>('/api/settings/push/vapid-public-key');
   const serverKey = urlBase64ToUint8Array(publicKey);
   let subscription = await registration.pushManager.getSubscription();
@@ -63,7 +83,7 @@ export async function enablePush(registration: PushRegistrationLike, api: PushAp
     userVisibleOnly: true,
     applicationServerKey: serverKey,
   });
-  await api('/api/settings/push/subscribe', {
+  await api('/api/settings/push/' + mode, {
     method: 'POST',
     body: JSON.stringify(subscription.toJSON()),
   });

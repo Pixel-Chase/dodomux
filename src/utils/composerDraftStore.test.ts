@@ -95,12 +95,9 @@ function sampleSession(id: string, paneId: string, pid: number): DodoSession {
     lineageVerified: true,
     transcriptAvailable: true,
     transcript: 'verified',
-    pendingPrompt: null,
-    attention: null,
     windowSize: { cols: 80, rows: 24 },
     updatedAt: '2026-12-06T00:00:00Z',
     latestSeq: 1,
-    summary: '',
   };
 }
 

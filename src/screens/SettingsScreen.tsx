@@ -9,7 +9,6 @@ import { ConnectionPill } from '../components/ConnectionPill';
 import { setReporting, useReportingSetting } from '../components/DiagnosticReporting';
 import { MaterialIcon } from '../components/MaterialIcon';
 import { TabScreen } from '../components/TabScreen';
-import { setViewportDiagnostics, useViewportDiagnosticsEnabled } from '../components/ViewportDiagnostics';
 import type { SocketConnectionState } from '../hooks/useDodoSocket';
 import { LOCALES, LOCALE_NATIVE_NAMES } from '../i18n/locale';
 import { useI18n } from '../i18n/useI18n';
@@ -78,23 +77,19 @@ const Switch: React.FC<{
  * first, because it changes the user's Claude Code settings; turning it off
  * restores them and needs no confirmation.
  */
-const ClaudeIntegrationSetting: React.FC<{ hooks?: boolean }> = ({ hooks = false }) => {
+const ClaudeQuotaSetting: React.FC = () => {
   const { t } = useI18n();
-  const title = t(hooks ? 'settings.hooks.title' : 'settings.quota.claudeTitle');
-  const [capture, setCapture] = useState<ProviderQuota['capture'] | 'observe' | null>(null);
+  const title = t('settings.quota.claudeTitle');
+  const [capture, setCapture] = useState<ProviderQuota['capture'] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
 
   const request = useCallback(async (enabled?: boolean) => {
-    const options = enabled === undefined ? undefined : { method: 'PUT', body: JSON.stringify({ enabled, ...(hooks && enabled ? { respond: true } : {}) }) };
-    if (hooks) {
-      const result = await apiFetch<{ enabled: boolean; respond: boolean }>('/api/dodo/status/claude-hooks', options);
-      return !result.enabled ? 'off' : result.respond ? 'on' : 'observe';
-    }
+    const options = enabled === undefined ? undefined : { method: 'PUT', body: JSON.stringify({ enabled }) };
     const result = await apiFetch<{ claude: ProviderQuota }>('/api/dodo/status/claude-quota', options);
     return result.claude.capture ?? 'unknown';
-  }, [hooks]);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -117,13 +112,13 @@ const ClaudeIntegrationSetting: React.FC<{ hooks?: boolean }> = ({ hooks = false
       setCapture(await request(enabled));
       setConfirming(false);
     } catch (err) {
-      setError(resolveApiError(err, t, hooks ? 'settings.hooks.error' : 'settings.quota.errChange'));
+      setError(resolveApiError(err, t, 'settings.quota.errChange'));
     } finally {
       setBusy(false);
     }
   };
 
-  const on = capture === 'on' || capture === 'observe';
+  const on = capture === 'on';
   return (
     <>
       <div className="overflow-hidden rounded-2xl bg-surface">
@@ -131,7 +126,7 @@ const ClaudeIntegrationSetting: React.FC<{ hooks?: boolean }> = ({ hooks = false
           <div className="min-w-0">
             <p className="text-[15px] font-medium text-ink">{title}</p>
             <p className="mt-0.5 text-xs text-muted">
-              {capture === 'unknown' ? t('settings.quota.unreadable') : t(capture === 'observe' ? 'settings.hooks.legacy' : hooks ? 'settings.hooks.body' : 'settings.quota.claudeBody')}
+              {capture === 'unknown' ? t('settings.quota.unreadable') : t('settings.quota.claudeBody')}
             </p>
           </div>
           <Switch
@@ -141,18 +136,12 @@ const ClaudeIntegrationSetting: React.FC<{ hooks?: boolean }> = ({ hooks = false
             label={title}
           />
         </div>
-        {capture === 'observe' && (
-          <button type="button" className="min-h-11 px-4 text-sm font-semibold text-mint" disabled={busy} onClick={() => setConfirming(true)}>
-            {t('settings.hooks.upgrade')}
-          </button>
-        )}
       </div>
       {error && !confirming && (
         <p role="alert" className="rounded-2xl border-l-4 border-danger bg-surface px-4 py-3 text-xs text-danger">{error}</p>
       )}
       {confirming && (
         <ClaudeQuotaConsentSheet
-          hooks={hooks}
           busy={busy}
           error={error}
           onConfirm={() => void change(true)}
@@ -326,7 +315,6 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const { t, locale, setLocale } = useI18n();
   const { preference: themePreference, setPreference: setThemePreference } = useTheme();
   const reporting = useReportingSetting();
-  const viewportDiagnostics = useViewportDiagnosticsEnabled();
   const [deviceCount, setDeviceCount] = useState<number | null>(null);
   const [eventPrefs, setEventPrefs] = useState<NotificationEventPrefs>({
     actionRequired: true,
@@ -520,7 +508,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               />
             </div>
 
-            {pushEnabled && (pushDevice === null || pushDevice.registered) && (
+            {pushEnabled && pushDevice?.registered && (
               <div className="flex items-center justify-between gap-3 px-4 py-3">
                 <div className="flex min-w-0 items-center gap-2">
                   <span className="size-2 shrink-0 rounded-full bg-success" aria-hidden="true" />
@@ -613,8 +601,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
         <section className="space-y-2.5">
           <h2 className="px-1 text-xs font-semibold tracking-wide text-muted uppercase">{t('settings.quota')}</h2>
-          <ClaudeIntegrationSetting />
-          <ClaudeIntegrationSetting hooks />
+          <ClaudeQuotaSetting />
         </section>
 
         <section className="space-y-2.5">
@@ -701,17 +688,6 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             <div className="flex items-center justify-between gap-4 px-4 py-3.5">
               <span className="shrink-0 text-sm text-muted">{t('settings.version')}</span>
               <span className="font-mono text-caption text-ink">{serverVersion ?? '—'}</span>
-            </div>
-            <div className="flex items-center justify-between gap-4 px-4 py-3.5">
-              <div className="min-w-0">
-                <p className="text-sm text-ink">{t('settings.viewportDiagnostics')}</p>
-                <p className="mt-0.5 text-xs leading-relaxed text-muted">{t('settings.viewportDiagnostics.body')}</p>
-              </div>
-              <Switch
-                checked={viewportDiagnostics}
-                onChange={() => setViewportDiagnostics(!viewportDiagnostics)}
-                label={t('settings.viewportDiagnostics')}
-              />
             </div>
             <div className="flex items-center justify-between gap-4 px-4 py-3.5">
               <div className="min-w-0">

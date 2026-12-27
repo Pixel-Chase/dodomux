@@ -301,7 +301,7 @@ export function toMobileTurns(messages: readonly NormalizedMessage[]): MobileTur
 export type DodoSessionStatus = 'RUN' | 'WAIT' | 'READY' | 'ERROR';
 
 export type DodoSessionStatusInput = {
-  pendingPrompt: boolean;
+  waiting: boolean;
   activity?: 'running' | 'waiting_user' | 'asking_user' | 'unknown';
   terminalOutcome?: 'reply_ready' | 'failed' | 'none' | 'unknown';
   /** Background tasks the transcript shows still running (see `backgroundTasks` of the activity evidence). */
@@ -313,14 +313,14 @@ export type DodoSessionStatusInput = {
  * meanwhile, and it wakes the agent when each task ends, so the work goes on.
  */
 export function backgroundWaitCount(input: DodoSessionStatusInput): number {
-  if (input.pendingPrompt || input.activity !== 'waiting_user' || input.terminalOutcome === 'failed') return 0;
+  if (input.waiting || input.activity !== 'waiting_user' || input.terminalOutcome === 'failed') return 0;
   const count = input.backgroundTasks ?? 0;
   return Number.isInteger(count) && count > 0 ? count : 0;
 }
 
 /** Maps transcript activity (and a verified Claude wait) to the mobile status chip. */
 export function mapSessionStatus(input: DodoSessionStatusInput): DodoSessionStatus {
-  if (input.pendingPrompt) return 'WAIT';
+  if (input.waiting) return 'WAIT';
   if (backgroundWaitCount(input) > 0) return 'RUN';
   switch (input.activity) {
     case 'running':

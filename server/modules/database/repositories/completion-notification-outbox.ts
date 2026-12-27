@@ -344,12 +344,14 @@ export class CompletionNotificationOutboxRepository {
     return this.finishClaim(deliveryId, claimToken, `state = 'permanent_failed', error_class = ?`, [errorClass]);
   }
 
-  endpointGone(deliveryId: number, claimToken: string, _now?: number): boolean {
+  endpointGone(deliveryId: number, claimToken: string, status: 404 | 410): boolean {
     return this.db.transaction(() => {
       const delivery = this.db.prepare(`SELECT endpoint_owner_id, endpoint_snapshot FROM completion_notification_deliveries
         WHERE id = ? AND state = 'claimed' AND claim_token = ?`).get(deliveryId, claimToken) as { endpoint_owner_id: number; endpoint_snapshot: string } | undefined;
       if (!delivery) return false;
       closeCompletionDeliveriesForEndpoint(this.db, delivery.endpoint_owner_id, delivery.endpoint_snapshot);
+      this.db.prepare('UPDATE completion_notification_deliveries SET error_class = ? WHERE id = ?')
+        .run('http_' + status, deliveryId);
       this.db.prepare('DELETE FROM push_subscriptions WHERE user_id = ? AND endpoint = ?')
         .run(delivery.endpoint_owner_id, delivery.endpoint_snapshot);
       return true;

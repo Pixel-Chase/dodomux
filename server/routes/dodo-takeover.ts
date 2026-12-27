@@ -45,15 +45,11 @@ import {
   type ClaudeModelCatalogService,
   type TmuxRawKey,
 } from '@/modules/providers/index.js';
-import { claudeHooks } from '@/modules/status/index.js';
 import { decodeToolImage } from '@/shared/tool-result-images.js';
 import type { NormalizedMessage } from '@/shared/types.js';
 import { AppError } from '@/shared/utils.js';
 
 import { isClaudeModelValue } from '../../shared/claude-models.js';
-import type { ClaudePrompt } from '../../shared/claude-prompt.js';
-
-import { answerClaudePrompt, claudePrompt, readOnlyPrompt } from './claude-prompt.js';
 
 /**
  * Mobile takeover API for Claude Code and Codex panes running in tmux. A
@@ -114,10 +110,6 @@ export type DodoTakeoverSession = {
   lineageVerified: boolean;
   transcriptAvailable: boolean;
   transcript: DodoTranscriptState;
-  hookPreview?: string;
-  pendingPrompt: ClaudePrompt | null;
-  /** Claude is waiting without an actionable request. */
-  attention: 'unrecognized-prompt' | null;
   /** Size of the tmux window holding the pane, for rendering the full terminal 1:1. */
   windowSize: {
     cols: number;
@@ -128,7 +120,6 @@ export type DodoTakeoverSession = {
   } | null;
   updatedAt: string;
   latestSeq: number;
-  summary: string;
   model?: string | null;
 };
 
@@ -414,9 +405,6 @@ async function scanHostSessions(deps: DodoTakeoverDeps, onlyId?: string, termina
       // A pane may disappear mid-scan. Never recover its prompt by guessing.
     }
     const waiting = live?.status === 'waiting';
-    const input = live && waiting ? claudeHooks.store.read(live.identity) : null;
-    const pendingPrompt = live && waiting ? claudePrompt(live) : null;
-    const hookPreview = onlyId && !pendingPrompt && input ? readOnlyPrompt(input) : undefined;
 
     // Activity and the app session come from the transcript the pane's own
     // process names. A pane without one stays `unavailable`.
@@ -440,11 +428,10 @@ async function scanHostSessions(deps: DodoTakeoverDeps, onlyId?: string, termina
       transcript = appSessionId ? 'verified' : 'unavailable';
     }
 
-    const attention = !pendingPrompt && (waiting || (!live && activity === 'asking_user')) ? 'unrecognized-prompt' : null;
     const paneAlias = typeof ext.alias === 'string' && ext.alias.trim() ? ext.alias.trim() : null;
     const branch = await deps.readGitBranch(ext.cwd).catch(() => '');
     const statusInput: DodoSessionStatusInput = {
-      pendingPrompt: waiting || attention !== null,
+      waiting,
       activity: live?.status === 'busy' && terminalOutcome !== 'failed' ? 'running' : activity,
       terminalOutcome,
       backgroundTasks,
@@ -473,14 +460,9 @@ async function scanHostSessions(deps: DodoTakeoverDeps, onlyId?: string, termina
       lineageVerified: true,
       transcriptAvailable: transcript === 'verified',
       transcript,
-      pendingPrompt,
-      ...(hookPreview ? { hookPreview } : {}),
-      attention,
       windowSize,
       updatedAt: new Date().toISOString(),
       latestSeq: 0,
-      summary: pendingPrompt?.kind === 'question' ? pendingPrompt.questions[0].question.slice(0, 160)
-        : pendingPrompt?.title ?? input?.tool ?? '',
     };
 
     byId.set(id, { summary, cliOutput, appSessionId });
@@ -556,10 +538,7 @@ export function createDodoTakeoverRouter(overrides: Partial<DodoTakeoverDeps> = 
         tmuxRuntime: 'host',
         // 'unavailable': the scan failed, so an empty list does not mean "no sessions".
         discovery: hostResult.ok ? 'ok' : 'unavailable',
-        // File changes, commands and complete forms belong only to the selected detail.
-        sessions: hostResult.sessions.map(session => session.pendingPrompt
-          ? { ...session, pendingPromptId: session.pendingPrompt.id, pendingPrompt: null }
-          : session),
+        sessions: hostResult.sessions,
         serverTime: new Date().toISOString(),
       });
     } catch (error) {
@@ -786,7 +765,7 @@ export function createDodoTakeoverRouter(overrides: Partial<DodoTakeoverDeps> = 
       }
       // While the agent only waits on background tasks its prompt is idle.
       const idle = item.summary.status === 'READY' || item.summary.backgroundTasks > 0;
-      if (!idle || item.summary.pendingPrompt || item.summary.attention) {
+      if (!idle) {
         return res.status(409).json({
           error: 'Model can only be changed while the session is idle.',
           code: 'MODEL_SWITCH_BUSY',
@@ -806,22 +785,6 @@ export function createDodoTakeoverRouter(overrides: Partial<DodoTakeoverDeps> = 
       res.json({ ok: true, model: rawModel });
     } catch (error) {
       sendError(res, error, 'MODEL_SWITCH_REJECTED', 'Could not switch Claude model.');
-    }
-  });
-
-  // Only the original live Claude request can receive a decision. No key fallback.
-  router.post('/sessions/:id/prompt', async (req, res) => {
-    try {
-      const target = await verifyConversation(req);
-      const id = req.body?.promptId;
-      if (typeof id !== 'string' || !id) {
-        return res.status(400).json({ code: 'INVALID_PROMPT_INPUT' });
-      }
-      answerClaudePrompt(await deps.readClaudeStatus(target), id, req.body);
-      broadcastDodoEvent(req.app.locals.wss, { event: 'session_updated', sessionId: req.params.id });
-      res.json({ ok: true });
-    } catch (error) {
-      sendError(res, error, 'PROMPT_REJECTED', 'Could not answer the prompt.');
     }
   });
 

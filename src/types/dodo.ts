@@ -1,4 +1,3 @@
-import type { ClaudePrompt } from '../../shared/claude-prompt';
 
 export type SessionStatus = 'RUN' | 'WAIT' | 'READY' | 'ERROR';
 
@@ -142,11 +141,6 @@ export type DodoSession = {
   lineageVerified: boolean;
   transcriptAvailable: boolean;
   transcript: TranscriptState;
-  hookPreview?: string;
-  pendingPrompt: ClaudePrompt | null;
-  pendingPromptId?: string;
-  /** Claude is waiting without a live decision channel. */
-  attention: 'unrecognized-prompt' | null;
   windowSize: {
     cols: number;
     rows: number;
@@ -156,7 +150,6 @@ export type DodoSession = {
   } | null;
   updatedAt: string;
   latestSeq: number;
-  summary: string;
   model?: string | null;
 };
 

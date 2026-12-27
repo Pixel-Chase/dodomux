@@ -1,14 +1,12 @@
 import React, { useMemo } from 'react';
 
 import type { ClaudeModelCatalog } from '../../shared/claude-models';
-import type { ClaudeAnswer } from '../../shared/claude-prompt';
 import { useI18n } from '../i18n/useI18n';
 import type { DodoCommandItem, DodoSession, DodoSkillItem, RawTerminalKey, SendTurnInput, TranscriptTurn } from '../types/dodo';
 import { buildClaudeModelOptions, claudeSessionModelId } from '../utils/modelCatalog';
 
 import { ConversationComposer } from './ConversationComposer';
 import { MaterialIcon } from './MaterialIcon';
-import { PromptPanel } from './PromptPanel';
 import { ConversationView } from './ConversationView';
 import { RunningBar } from './RunningBar';
 
@@ -28,7 +26,6 @@ type ConversationPaneProps = {
   onLoadOlder: () => Promise<void>;
   onSendTurn: (input: SendTurnInput) => Promise<boolean>;
   onSwitchModel?: (modelId: string, label: string) => Promise<void>;
-  onAnswerPrompt: (answer: ClaudeAnswer) => Promise<void>;
   onInterruptRun?: (key: Extract<RawTerminalKey, 'Escape' | 'CtrlC'>) => Promise<void>;
   onSwitchToCliTab: () => void;
 };
@@ -48,7 +45,6 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({
   onLoadOlder,
   onSendTurn,
   onSwitchModel,
-  onAnswerPrompt,
   onInterruptRun,
   onSwitchToCliTab,
 }) => {
@@ -77,10 +73,7 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({
   );
   // Waiting on background tasks, the agent's prompt is idle.
   const backgroundTasks = session.backgroundTasks ?? 0;
-  const modelDisabled =
-    (session.status !== 'READY' && backgroundTasks === 0)
-    || Boolean(session.pendingPrompt)
-    || Boolean(session.attention);
+  const modelDisabled = session.status !== 'READY' && backgroundTasks === 0;
 
   const agentLabel = t(`agent.${session.provider}`);
   return (
@@ -91,36 +84,11 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({
       messages={messages}
       hasMore={hasMore}
       loadingOlder={loadingOlder}
-      pendingKey={session.pendingPrompt?.id}
       onLoadOlder={onLoadOlder}
       onSwitchToCliTab={onSwitchToCliTab}
-      notice={
-        session.attention === 'unrecognized-prompt' &&
-        !session.pendingPrompt && (
-          <div
-            role="alert"
-            className="rounded-2xl border-l-4 border-pending bg-surface p-4 text-sm text-pending"
-          >
-            <p className="font-semibold">{t('convo.unrecognized.title')}</p>
-            <p className="mt-1 text-body">{t('convo.unrecognized.body')}</p>
-            {session.hookPreview && (
-              <pre className="mt-2 max-h-64 overflow-auto text-xs wrap-break-word whitespace-pre-wrap text-body">
-                {session.hookPreview}
-              </pre>
-            )}
-            <button
-              type="button"
-              onClick={onSwitchToCliTab}
-              className="mt-3 h-10 rounded-xl bg-pending px-3.5 text-xs font-bold text-canvas hover:opacity-90"
-            >
-              {t('convo.openTerminal')}
-            </button>
-          </div>
-        )
-      }
       footer={
         <>
-          {session.status === 'RUN' && lineageSafe && !session.pendingPrompt && (
+          {session.status === 'RUN' && lineageSafe && (
             // Keyed by session: a confirmation opened on one pane never stops another.
             <RunningBar
               key={session.id}
@@ -192,15 +160,6 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({
         </>
       }
     >
-      {session.pendingPrompt && lineageSafe && (
-        <PromptPanel
-          key={session.pendingPrompt.id}
-          prompt={session.pendingPrompt}
-          busy={busyAction}
-          onAnswer={onAnswerPrompt}
-        />
-      )}
-
       {actionError && (
         <div role="alert" className="rounded-2xl border-l-4 border-danger bg-surface p-4 text-sm text-danger">
           {actionError}

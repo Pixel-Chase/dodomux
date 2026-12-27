@@ -26,7 +26,7 @@ export function getSessionList(
   const matches = (status: SessionStatus, fields: (string | null | undefined)[]) =>
     (filter === 'all' || status === filter) && (!needle || fields.some(field => field?.toLowerCase().includes(needle)));
   const matchesPane = (p: DodoSession) =>
-    matches(p.status, [p.title, p.alias, p.tmux.sessionName, p.projectPath, p.summary, p.branch]);
+    matches(p.status, [p.title, p.alias, p.tmux.sessionName, p.projectPath, p.branch]);
 
   return {
     counts,

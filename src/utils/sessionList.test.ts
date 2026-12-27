@@ -10,8 +10,8 @@ const pane: DodoSession = {
   id: 'pane1', provider: 'codex', title: 'Codex CLI', projectPath: '/work', branch: 'main', status: 'WAIT',
   tmux: { socketPath: '/test', sessionId: '$1', paneId: '%1', windowId: '@1', sessionName: 'desk' },
   generation: { pid: 1, startedAtMs: 1 }, activeForegroundProcess: 'codex', lineageVerified: true,
-  transcriptAvailable: false, transcript: 'unavailable', pendingPrompt: null, attention: null, windowSize: null,
-  latestSeq: 0, summary: '', updatedAt: '',
+  transcriptAvailable: false, transcript: 'unavailable', windowSize: null,
+  latestSeq: 0, updatedAt: '',
 };
 const claude: DodoSession = { ...pane, id: 'pane2', provider: 'claude', title: 'Claude', status: 'READY' };
 const task: CodexTask = { id: 'thread1', title: 'Review', cwd: '/work', updatedAt: 1, status: 'WAIT' };

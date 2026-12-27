@@ -323,10 +323,9 @@ function urlBase64ToUint8Array(base64String) {
 }
 
 self.addEventListener('push', (event) => {
-  if (!event.data) return;
   let payload;
   try {
-    payload = event.data.json();
+    payload = event.data?.json() ?? {};
   } catch {
     payload = { title: 'DodoMux', body: event.data.text() };
   }
@@ -352,6 +351,8 @@ self.addEventListener('push', (event) => {
 
   event.waitUntil(
     (async () => {
+      await self.registration.showNotification(title, options);
+
       if (!isTestPush && (code === 'input.required' || code === 'permission.required')) {
         try {
           if (self.navigator && typeof self.navigator.setAppBadge === 'function') {
@@ -363,22 +364,19 @@ self.addEventListener('push', (event) => {
       }
 
       if (!isTestPush && nav.startsWith('/session/')) {
-        const clientList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-        const activeOnSameSession = clientList.find(
-          (client) => client.visibilityState === 'visible' && clientMatchesSessionHref(client, nav),
-        );
-        if (activeOnSameSession) {
-          activeOnSameSession.postMessage({
+        try {
+          const clientList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+          const activeOnSameSession = clientList.find(
+            (client) => client.visibilityState === 'visible' && clientMatchesSessionHref(client, nav),
+          );
+          activeOnSameSession?.postMessage({
             type: 'push:foreground',
             urlPath: nav,
-            title,
-            body,
           });
+        } catch {
           return;
         }
       }
-
-      await self.registration.showNotification(title, options);
     })(),
   );
 });

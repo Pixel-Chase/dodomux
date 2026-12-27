@@ -227,41 +227,26 @@ const SessionCard: React.FC<{
       </div>
 
       {waiting ? (
-        <>
-          {session.summary && (
-            <p className="mt-4 flex items-start gap-2 text-sm leading-relaxed font-medium text-ink">
-              <MaterialIcon name="warning" size={18} className="mt-0.5 shrink-0 text-pending" />
-              <span className="line-clamp-2 wrap-break-word">{session.summary}</span>
-            </p>
-          )}
-          <div className="mt-4 flex items-center justify-between border-t border-line/30 pt-3 text-xs">
-            <span className="text-muted">{time}</span>
-            <span className="inline-flex items-center gap-0.5 font-semibold text-pending transition-transform group-hover:translate-x-0.5">
-              {t('list.review')}
-              <MaterialIcon name="chevron_right" size={16} />
-            </span>
-          </div>
-        </>
+        <div className="mt-4 flex items-center justify-between border-t border-line/30 pt-3 text-xs">
+          <span className="text-muted">{time}</span>
+          <span className="inline-flex items-center gap-0.5 font-semibold text-pending transition-transform group-hover:translate-x-0.5">
+            {t('list.review')}
+            <MaterialIcon name="chevron_right" size={16} />
+          </span>
+        </div>
       ) : (
-        <>
-          {session.summary && (
-            <p className={`mt-3.5 truncate ${idle ? 'text-caption text-muted' : 'text-sm text-body'}`}>
-              {session.summary}
-            </p>
-          )}
-          <div className="mt-4 flex items-center justify-between text-xs text-muted">
-            <span>{time}</span>
-            <MaterialIcon
-              name="chevron_right"
-              size={18}
-              className={
-                idle
-                  ? 'text-muted'
-                  : 'text-muted transition-all group-hover:translate-x-0.5 group-hover:text-mint'
-              }
-            />
-          </div>
-        </>
+        <div className="mt-4 flex items-center justify-between text-xs text-muted">
+          <span>{time}</span>
+          <MaterialIcon
+            name="chevron_right"
+            size={18}
+            className={
+              idle
+                ? 'text-muted'
+                : 'text-muted transition-all group-hover:translate-x-0.5 group-hover:text-mint'
+            }
+          />
+        </div>
       )}
     </div>
   );

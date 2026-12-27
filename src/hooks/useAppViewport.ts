@@ -1,4 +1,4 @@
-import { useLayoutEffect, useSyncExternalStore } from 'react';
+import { useLayoutEffect } from 'react';
 
 import {
   canScrollToward,
@@ -15,8 +15,7 @@ import {
   type ViewportReading,
 } from '../utils/appViewport';
 
-/** What the viewport tracker last saw, for the diagnostics overlay. */
-export type ViewportSnapshot = {
+type ViewportSnapshot = {
   reading: ViewportReading;
   offsetTop: number;
   scrollY: number;
@@ -42,10 +41,6 @@ export function subscribeViewport(listener: () => void): () => void {
 }
 
 export function currentViewport() { return snapshot; }
-
-export function useViewportSnapshot(): ViewportSnapshot | null {
-  return useSyncExternalStore(subscribeViewport, currentViewport, () => null);
-}
 
 /** The fixed app frame is on screen: the document itself never needs to scroll. */
 function appFrameMounted(): boolean {
