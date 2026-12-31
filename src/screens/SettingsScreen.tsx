@@ -6,6 +6,7 @@ import { AppHeader } from '../components/AppHeader';
 import type { NavTarget } from '../components/BottomNav';
 import { ClaudeQuotaConsentSheet } from '../components/ClaudeQuotaConsentSheet';
 import { ConnectionPill } from '../components/ConnectionPill';
+import { ConsentSheet } from '../components/ConsentSheet';
 import { setReporting, useReportingSetting } from '../components/DiagnosticReporting';
 import { MaterialIcon } from '../components/MaterialIcon';
 import { TabScreen } from '../components/TabScreen';
@@ -72,24 +73,26 @@ const Switch: React.FC<{
   </button>
 );
 
+type CaptureState = NonNullable<ProviderQuota['capture']>;
+
 /**
- * The Claude usage capture (see the Status page). Turning it on is confirmed
- * first, because it changes the user's Claude Code settings; turning it off
- * restores them and needs no confirmation.
+ * A Claude Code integration that is off until the user turns it on. Turning
+ * it on is confirmed first, because it changes the user's Claude Code
+ * settings; turning it off restores them and needs no confirmation.
  */
-const ClaudeQuotaSetting: React.FC = () => {
+const ClaudeCaptureSetting: React.FC<{
+  title: string;
+  body: string;
+  errorKey: 'settings.quota.errChange' | 'settings.ask.errChange';
+  /** Reads the state, or changes it when `enabled` is given. Must be stable. */
+  request: (enabled?: boolean) => Promise<CaptureState>;
+  consent: (props: { busy: boolean; error: string | null; onConfirm: () => void; onCancel: () => void }) => React.ReactNode;
+}> = ({ title, body, errorKey, request, consent }) => {
   const { t } = useI18n();
-  const title = t('settings.quota.claudeTitle');
-  const [capture, setCapture] = useState<ProviderQuota['capture'] | null>(null);
+  const [capture, setCapture] = useState<CaptureState | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
-
-  const request = useCallback(async (enabled?: boolean) => {
-    const options = enabled === undefined ? undefined : { method: 'PUT', body: JSON.stringify({ enabled }) };
-    const result = await apiFetch<{ claude: ProviderQuota }>('/api/dodo/status/claude-quota', options);
-    return result.claude.capture ?? 'unknown';
-  }, []);
 
   useEffect(() => {
     let active = true;
@@ -112,7 +115,7 @@ const ClaudeQuotaSetting: React.FC = () => {
       setCapture(await request(enabled));
       setConfirming(false);
     } catch (err) {
-      setError(resolveApiError(err, t, 'settings.quota.errChange'));
+      setError(resolveApiError(err, t, errorKey));
     } finally {
       setBusy(false);
     }
@@ -126,7 +129,7 @@ const ClaudeQuotaSetting: React.FC = () => {
           <div className="min-w-0">
             <p className="text-[15px] font-medium text-ink">{title}</p>
             <p className="mt-0.5 text-xs text-muted">
-              {capture === 'unknown' ? t('settings.quota.unreadable') : t('settings.quota.claudeBody')}
+              {capture === 'unknown' ? t('settings.quota.unreadable') : body}
             </p>
           </div>
           <Switch
@@ -140,18 +143,64 @@ const ClaudeQuotaSetting: React.FC = () => {
       {error && !confirming && (
         <p role="alert" className="rounded-2xl border-l-4 border-danger bg-surface px-4 py-3 text-xs text-danger">{error}</p>
       )}
-      {confirming && (
-        <ClaudeQuotaConsentSheet
-          busy={busy}
-          error={error}
-          onConfirm={() => void change(true)}
-          onCancel={() => {
-            setConfirming(false);
-            setError(null);
-          }}
+      {confirming && consent({
+        busy,
+        error,
+        onConfirm: () => void change(true),
+        onCancel: () => {
+          setConfirming(false);
+          setError(null);
+        },
+      })}
+    </>
+  );
+};
+
+const captureOptions = (enabled?: boolean) =>
+  enabled === undefined ? undefined : { method: 'PUT', body: JSON.stringify({ enabled }) };
+
+const requestQuotaCapture = async (enabled?: boolean): Promise<CaptureState> =>
+  (await apiFetch<{ claude: ProviderQuota }>('/api/dodo/status/claude-quota', captureOptions(enabled))).claude.capture ?? 'unknown';
+
+const requestQuestionCapture = async (enabled?: boolean): Promise<CaptureState> =>
+  (await apiFetch<{ capture: CaptureState }>('/api/dodo/status/claude-questions', captureOptions(enabled))).capture;
+
+/** The Claude usage capture (see the Status page). */
+const ClaudeQuotaSetting: React.FC = () => {
+  const { t } = useI18n();
+  return (
+    <ClaudeCaptureSetting
+      title={t('settings.quota.claudeTitle')}
+      body={t('settings.quota.claudeBody')}
+      errorKey="settings.quota.errChange"
+      request={requestQuotaCapture}
+      consent={(props) => <ClaudeQuotaConsentSheet {...props} />}
+    />
+  );
+};
+
+/** Shows the question Claude is waiting on in the conversation. */
+const ClaudeQuestionsSetting: React.FC = () => {
+  const { t } = useI18n();
+  return (
+    <ClaudeCaptureSetting
+      title={t('settings.ask.title')}
+      body={t('settings.ask.body')}
+      errorKey="settings.ask.errChange"
+      request={requestQuestionCapture}
+      consent={(props) => (
+        <ConsentSheet
+          {...props}
+          title={t('settings.ask.consentTitle')}
+          points={[
+            t('settings.ask.point1'),
+            t('settings.ask.point2'),
+            t('settings.ask.point3'),
+            t('settings.ask.point4'),
+          ]}
         />
       )}
-    </>
+    />
   );
 };
 
@@ -602,6 +651,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         <section className="space-y-2.5">
           <h2 className="px-1 text-xs font-semibold tracking-wide text-muted uppercase">{t('settings.quota')}</h2>
           <ClaudeQuotaSetting />
+        </section>
+
+        <section className="space-y-2.5">
+          <h2 className="px-1 text-xs font-semibold tracking-wide text-muted uppercase">{t('settings.ask')}</h2>
+          <ClaudeQuestionsSetting />
         </section>
 
         <section className="space-y-2.5">

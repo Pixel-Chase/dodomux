@@ -8,6 +8,7 @@ import type { ProviderKind, TranscriptTurn } from '../types/dodo';
 import { extractLeadingSkillTokens } from '../utils/composerInput';
 import { codexImageUrl } from '../utils/toolImage';
 
+import { AskTurn } from './AskQuestions';
 import { MaterialIcon } from './MaterialIcon';
 import { ProviderIcon } from './ProviderIcon';
 import { ReplyImage, ToolImages, UserMessageImages } from './ToolImages';
@@ -203,6 +204,7 @@ export const TranscriptTurnView: React.FC<{
 }> = ({ turn, provider, sessionId }) => {
   const { locale } = useI18n();
   if (turn.kind === 'thinking') return <ThinkingTurn turn={turn} />;
+  if (turn.kind === 'tool' && turn.askQuestions) return <AskTurn questions={turn.askQuestions} result={turn.toolResult} />;
   if (turn.kind === 'tool') return <ToolTurn turn={turn} provider={provider} sessionId={sessionId} />;
   if (turn.kind === 'notice') return <NoticeTurn turn={turn} />;
   if (turn.kind === 'error') {

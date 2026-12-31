@@ -196,7 +196,7 @@ export async function readClaudeSettings(file: string): Promise<ClaudeSettings> 
 }
 
 /** Writes beside the target and renames, so Claude Code never reads half a file. */
-async function writeFileAtomic(file: string, content: string, mode: number): Promise<void> {
+export async function writeFileAtomic(file: string, content: string, mode: number): Promise<void> {
   const temp = `${file}.dodomux-${process.pid}-${randomBytes(4).toString('hex')}.tmp`;
   try {
     await fs.writeFile(temp, content, { mode });

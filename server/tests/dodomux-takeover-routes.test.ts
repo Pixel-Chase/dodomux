@@ -532,7 +532,7 @@ test('Claude model switching validates allowlist, enforces idle verified pane st
       appSession: { session_id: 'app-sess-1' },
     })) as never,
     assertFreshTarget: async () => createVerifiedTmuxActionTarget(paneA, generation, 'claude', 'work', 'native-1', 'observed'),
-    readClaudeStatus: async () => waiting ? { status: 'waiting' } : null,
+    readClaudeStatus: async () => waiting ? { status: 'waiting', statusUpdatedAt: 5, procStart: '111' } : null,
     fetchHistoryPage: (async () => ({
       messages: [
         {
@@ -684,4 +684,55 @@ test('retired Claude replies never forward a stale decision to tmux', async t =>
   });
   assert.equal(response.status, 404);
   assert.deepEqual(calls.sent, []);
+});
+
+test('the question Claude waits on is shown until the transcript has it', async (t) => {
+  let status: 'waiting' | 'busy' = 'waiting';
+  let recorded = false;
+  let questions: unknown[] = [{ question: 'Which?', multiSelect: false, options: [{ label: 'Red', description: 'warm' }] }];
+  const asked: unknown[] = [];
+  const { request } = await fixture(t, {
+    discover: async () => ({
+      ok: true,
+      sessions: [{ ...discovered(paneA), providerSessionId: 'native-1', binding: 'observed' as const }],
+    }),
+    resolveActivity: (async () => ({ status: 'unresolved', appSession: { session_id: 'app-1' } })) as never,
+    assertFreshTarget: async () => createVerifiedTmuxActionTarget(paneA, generation, 'claude', 'work', 'native-1', 'observed'),
+    readClaudeStatus: async () => ({ status, statusUpdatedAt: 5, procStart: '111' }),
+    readQuestion: async (target) => {
+      asked.push(target);
+      return { toolUseId: 'toolu_1', questions };
+    },
+    fetchHistoryPage: (async () => ({
+      messages: recorded ? [{
+        id: 'm1', sessionId: 'app-1', timestamp: '2026-12-31T10:00:00.000Z', provider: 'claude', kind: 'tool_use',
+        toolName: 'AskUserQuestion', toolId: 'toolu_1', toolInput: { questions },
+        toolResult: { content: 'answered', toolUseResult: { answers: { 'Which?': 'Red' } } },
+      }] : [],
+      hasMore: false, total: 0, cursorLost: false,
+    })) as never,
+  });
+  const detail = async (query = '') => (await request(`/sessions/${idA}/detail${query}`)).body;
+
+  assert.deepEqual((await detail()).pendingQuestion, {
+    id: 'toolu_1',
+    questions: [{ question: 'Which?', multiSelect: false, options: [{ label: 'Red', description: 'warm' }] }],
+  });
+  assert.deepEqual(asked, [{ pid: generation.pid, procStart: '111', sessionId: 'native-1', waitingSince: 5 }]);
+  assert.equal((await detail('?before=m0')).pendingQuestion, undefined);
+
+  recorded = true;
+  const answered = await detail();
+  assert.equal(answered.pendingQuestion, undefined);
+  assert.equal((answered.messages as Array<{ askQuestions: Array<{ answer?: string }> }>)[0].askQuestions[0].answer, 'Red');
+
+  // Fields this version does not know leave the terminal button.
+  recorded = false;
+  questions = [{ title: 'new shape' }];
+  assert.equal((await detail()).pendingQuestion, undefined);
+
+  asked.length = 0;
+  status = 'busy';
+  assert.equal((await detail()).pendingQuestion, undefined);
+  assert.deepEqual(asked, []);
 });

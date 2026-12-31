@@ -46,6 +46,8 @@ export type MobileAskQuestion = {
   header?: string;
   multiSelect: boolean;
   options: Array<{ label: string; description?: string; preview?: string; previewTruncated?: boolean }>;
+  /** What the user answered: an option label, several joined by ", ", or their own text. */
+  answer?: string;
 };
 
 export type MobileTurn = {
@@ -143,10 +145,11 @@ const ASK_TEXT_LIMIT = 1_000;
 const ASK_PREVIEW_LIMIT = 4_000;
 
 /** The questions of an AskUserQuestion call, or null when the input is not one. */
-export function askQuestionsOf(toolName: string, rawInput: unknown): MobileAskQuestion[] | null {
+export function askQuestionsOf(toolName: string, rawInput: unknown, toolUseResult?: unknown): MobileAskQuestion[] | null {
   if (toolName !== 'AskUserQuestion') return null;
   const record = asRecord(parseMaybeJson(rawInput));
   if (!record || !Array.isArray(record.questions)) return null;
+  const answers = asRecord(asRecord(toolUseResult)?.answers);
   const questions = record.questions.slice(0, ASK_QUESTION_LIMIT).flatMap((rawQuestion): MobileAskQuestion[] => {
     const question = asRecord(rawQuestion);
     if (!question || typeof question.question !== 'string' || !Array.isArray(question.options)) return [];
@@ -167,11 +170,13 @@ export function askQuestionsOf(toolName: string, rawInput: unknown): MobileAskQu
       }];
     });
     if (options.length === 0) return [];
+    const answer = answers && Object.hasOwn(answers, question.question) ? answers[question.question] : null;
     return [{
       question: clip(question.question, ASK_TEXT_LIMIT).text,
       ...(typeof question.header === 'string' && question.header.trim() ? { header: question.header } : {}),
       multiSelect: question.multiSelect === true,
       options,
+      ...(typeof answer === 'string' && answer.trim() ? { answer: clip(answer, TOOL_LIMIT).text } : {}),
     }];
   });
   return questions.length > 0 ? questions : null;
@@ -252,7 +257,7 @@ export function toMobileTurns(messages: readonly NormalizedMessage[]): MobileTur
         const result = message.toolResult;
         const resultContent = result ? clip(typeof result.content === 'string' ? result.content : '', TOOL_LIMIT) : null;
         const toolImages = message.toolId ? toolImagesOf(message) : [];
-        const askQuestions = askQuestionsOf(toolName, message.toolInput);
+        const askQuestions = askQuestionsOf(toolName, message.toolInput, result?.toolUseResult);
         turns.push({
           id,
           kind: 'tool',

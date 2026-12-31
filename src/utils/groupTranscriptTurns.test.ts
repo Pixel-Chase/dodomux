@@ -21,6 +21,17 @@ function makeToolTurn(
   };
 }
 
+test('a question the user answered is never folded into a tool group', () => {
+  const entries = groupTranscriptTurns([
+    makeToolTurn('a'),
+    makeToolTurn('b'),
+    makeToolTurn('ask', { toolName: 'AskUserQuestion', askQuestions: [{ question: 'Q', multiSelect: false, options: [{ label: 'A' }] }] }),
+    makeToolTurn('c'),
+    makeToolTurn('d'),
+  ]);
+  assert.deepEqual(entries.map((entry) => entry.type === 'turn' ? entry.turn.id : entry.turns.length), [2, 'ask', 2]);
+});
+
 test('groupTranscriptTurns collapses 2+ consecutive succeeded image-free tool turns and keeps errors/running/images expanded', () => {
   const turns: TranscriptTurn[] = [
     { id: 'u1', kind: 'text', role: 'user', content: 'hi', timestamp: '2026-12-06T00:00:00Z' },

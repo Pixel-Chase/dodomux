@@ -26,6 +26,7 @@ const API_ERROR_CODE_KEYS: Record<string, MessageKey> = {
   TMUX_SESSION_HAS_OTHER_PANES: 'apiErr.sessionHasOtherPanes',
   STATUS_UNAVAILABLE: 'apiErr.statusUnavailable',
   CLAUDE_QUOTA_FAILED: 'apiErr.claudeQuotaFailed',
+  CLAUDE_QUESTIONS_FAILED: 'apiErr.claudeQuestionsFailed',
   CLAUDE_SETTINGS_UNREADABLE: 'apiErr.claudeSettingsUnreadable',
   CODEX_OFFLINE: 'apiErr.codexOffline',
   CODEX_STALE: 'apiErr.codexStale',

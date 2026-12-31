@@ -62,6 +62,9 @@ one through `index.ts` only.
   A pane switches only to a value of that list, typed as `/model <value>`.
 - When Claude waits for input, the phone shows `WAIT` and opens the verified
   terminal on request. Questions, plans and approvals are handled in that pane.
+  Claude writes a question to its transcript only after the answer, so the
+  opt-in hook in `server/modules/status/claude-questions.ts` shows it earlier,
+  matched to the receipt's process, session and start of the current wait.
 - Claude can end a reply while background commands, non-persistent Monitor
   watches or asynchronous agents are still working. Completion notifications
   wait for the current prompt's tasks and a final reply. A verified busy or

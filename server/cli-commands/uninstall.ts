@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline/promises';
 
-import { claudeQuotaIntegration, removeLegacyClaudeHooks } from '../modules/status/index.js';
+import { claudeQuestions, claudeQuotaIntegration, removeLegacyClaudeHooks } from '../modules/status/index.js';
 
 import { dataDir, LAUNCHER_MARKER, launcherPath, resolveEnvFilePath, resolveInstallRoot } from './paths.js';
 import { uninstallService } from './service.js';
@@ -79,6 +79,14 @@ export async function runUninstall(options: { purge?: boolean; yes?: boolean }, 
     const wasOn = fs.existsSync(capture.dir);
     await claudeQuotaIntegration.disable();
     if (wasOn) removed.push('Claude usage capture (previous status line restored)');
+  } catch (error) {
+    console.error(`  ${c.warn('!')} Claude Code settings were left unchanged: ${(error as Error).message}`);
+  }
+
+  try {
+    const wasOn = fs.existsSync(claudeQuestions.dir);
+    await claudeQuestions.disable();
+    if (wasOn) removed.push('Claude question hook');
   } catch (error) {
     console.error(`  ${c.warn('!')} Claude Code settings were left unchanged: ${(error as Error).message}`);
   }

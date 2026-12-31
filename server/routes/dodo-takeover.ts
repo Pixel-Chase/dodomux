@@ -5,6 +5,7 @@ import express from 'express';
 import type { WebSocketServer } from 'ws';
 
 import {
+  askQuestionsOf,
   backgroundWaitCount,
   defaultDodoUploadRoot,
   discoverSessionSkills,
@@ -18,6 +19,7 @@ import {
   validateIncomingImages,
   type DodoSessionStatusInput,
   type DodoSkillItem,
+  type MobileAskQuestion,
   type MobileTurn,
 } from '@/modules/dodo/index.js';
 import {
@@ -45,6 +47,7 @@ import {
   type ClaudeModelCatalogService,
   type TmuxRawKey,
 } from '@/modules/providers/index.js';
+import { claudeQuestions, type ClaudeQuestionTarget } from '@/modules/status/index.js';
 import { decodeToolImage } from '@/shared/tool-result-images.js';
 import type { NormalizedMessage } from '@/shared/types.js';
 import { AppError } from '@/shared/utils.js';
@@ -308,11 +311,16 @@ export function sessionTitle(
   return tmuxName || `${provider} (${paneId})`;
 }
 
+/** The question Claude is waiting on now, shown until its answer reaches the transcript. */
+export type DodoPendingQuestion = { id: string; questions: MobileAskQuestion[] };
+
 type HostSessionEntry = {
   summary: DodoTakeoverSession;
   cliOutput?: string;
   /** App-facing session id of the verified transcript, never sent to clients. */
   appSessionId: string | null;
+  /** The verified receipt of a waiting Claude process, never sent to clients. */
+  wait: ClaudeQuestionTarget | null;
 };
 
 /**
@@ -327,6 +335,7 @@ export type DodoTakeoverDeps = {
   readWindowSize: typeof readWindowSize;
   readGitBranch: typeof readGitBranch;
   readClaudeStatus: typeof readClaudeStatus;
+  readQuestion: typeof claudeQuestions.read;
   resolveActivity: typeof resolveExternalSessionActivity;
   fetchHistoryPage: typeof sessionsService.fetchHistoryPage;
   fetchToolResult: typeof sessionsService.fetchToolResult;
@@ -351,6 +360,7 @@ const defaultDeps: DodoTakeoverDeps = {
   readWindowSize,
   readGitBranch,
   readClaudeStatus,
+  readQuestion: claudeQuestions.read,
   resolveActivity: resolveExternalSessionActivity,
   fetchHistoryPage: (sessionId, options) => sessionsService.fetchHistoryPage(sessionId, options),
   fetchToolResult: (sessionId, toolId) => sessionsService.fetchToolResult(sessionId, toolId),
@@ -465,7 +475,10 @@ async function scanHostSessions(deps: DodoTakeoverDeps, onlyId?: string, termina
       latestSeq: 0,
     };
 
-    byId.set(id, { summary, cliOutput, appSessionId });
+    const wait = live?.status === 'waiting' && ext.providerSessionId
+      ? { pid: ext.agentPid, procStart: live.procStart, sessionId: ext.providerSessionId, waitingSince: live.statusUpdatedAt }
+      : null;
+    byId.set(id, { summary, cliOutput, appSessionId, wait });
   }
 
   return {
@@ -561,6 +574,7 @@ export function createDodoTakeoverRouter(overrides: Partial<DodoTakeoverDeps> = 
       }
 
       let page: TranscriptPage = { messages: [], hasMore: false, total: 0, cursorLost: false };
+      let pendingQuestion: DodoPendingQuestion | null = null;
       let detectedModel: { model: string; timestampMs: number } | null = null;
       if (item.summary.transcript === 'verified' && item.appSessionId) {
         try {
@@ -570,6 +584,12 @@ export function createDodoTakeoverRouter(overrides: Partial<DodoTakeoverDeps> = 
             if (detectedModel) deps.claudeModels.noteObservedModel(detectedModel.model);
           }
           page = { ...history, messages: toMobileTurns(history.messages) };
+          const asked = !before && item.wait ? await deps.readQuestion(item.wait) : null;
+          // Claude Code writes the call once it is answered: from then on the transcript shows it.
+          if (asked && !history.messages.some((message) => message.toolId === asked.toolUseId)) {
+            const questions = askQuestionsOf('AskUserQuestion', { questions: asked.questions });
+            if (questions) pendingQuestion = { id: asked.toolUseId, questions };
+          }
         } catch {
           // Unreadable transcript -> the UI falls back to CLI output.
         }
@@ -596,6 +616,7 @@ export function createDodoTakeoverRouter(overrides: Partial<DodoTakeoverDeps> = 
         session: sessionWithModel,
         ...page,
         cliOutput: item.cliOutput,
+        ...(pendingQuestion ? { pendingQuestion } : {}),
       });
     } catch (error) {
       sendError(res, error, 'DETAIL_UNAVAILABLE', 'Failed to load session detail.');

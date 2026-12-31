@@ -52,7 +52,7 @@ import {
   startStatusAlertMonitor,
 } from './modules/notifications/index.js';
 import { isReleaseInstall } from './cli-commands/paths.js';
-import { claudeQuotaIntegration, removeLegacyClaudeHooks } from './modules/status/index.js';
+import { claudeQuestions, claudeQuotaIntegration, removeLegacyClaudeHooks } from './modules/status/index.js';
 import { configureWebPush } from './services/vapid-keys.js';
 import { authenticateToken, authenticateWebSocket } from './middleware/auth.js';
 import {
@@ -129,6 +129,8 @@ export function createDodoAppInstance({ serveStaticSpa = true } = {}) {
   app.locals.wss = wss;
   // Phones refetch the open conversation when a Claude/Codex transcript changes.
   const stopTranscriptPush = startDodoTranscriptPush(wss);
+  // ... and when Claude asks a question, which its transcript does not show yet.
+  const stopQuestionPush = startDodoTranscriptPush(wss, (listener) => claudeQuestions.subscribe(listener));
 
   // HTTPS-only edge: HSTS, refuse proxied plain-HTTP requests and foreign Host headers.
   app.use(createTransportGuard());
@@ -277,6 +279,7 @@ export function createDodoAppInstance({ serveStaticSpa = true } = {}) {
     stopClaudeActivity,
     stopTranscriptDiscoveryRefresh,
     stopTranscriptPush,
+    stopQuestionPush,
     appRoot: APP_ROOT,
   };
 }
@@ -300,6 +303,9 @@ export async function initializeDodoBackgroundServices(discoveryCollector, codex
   // case an upgrade moved the runtime. A failure only affects the capture.
   await claudeQuotaIntegration.repair().catch((error) => {
     console.warn('[status] could not refresh the Claude status-line capture:', error?.message ?? error);
+  });
+  await claudeQuestions.repair().catch((error) => {
+    console.warn('[status] could not refresh the Claude question hook:', error?.message ?? error);
   });
   if (isReleaseInstall()) {
     await removeLegacyClaudeHooks().catch(() => console.warn('[status] Could not remove legacy Claude hooks. Check Claude Code settings.'));
@@ -377,6 +383,8 @@ export async function startStandaloneDodoServer() {
     await closeSessionsWatcher();
     runtime.stopTranscriptDiscoveryRefresh();
     runtime.stopTranscriptPush();
+    runtime.stopQuestionPush();
+    claudeQuestions.close();
     runtime.stopClaudeActivity();
     runtime.discoveryCollector.dispose();
     runtime.server.close();
