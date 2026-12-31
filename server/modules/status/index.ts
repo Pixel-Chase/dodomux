@@ -34,4 +34,13 @@ export {
   serverStatusService,
   type ServerStatusService,
 } from './status.service.js';
+export {
+  claudeQuestions,
+  createClaudeQuestions,
+  matchClaudeQuestion,
+  type ClaudePendingQuestion,
+  type ClaudeQuestions,
+  type ClaudeQuestionsCapture,
+  type ClaudeQuestionTarget,
+} from './claude-questions.js';
 export { removeLegacyClaudeHooks } from './legacy-claude-hooks.js';

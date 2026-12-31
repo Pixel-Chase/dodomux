@@ -10,6 +10,7 @@ function isCollapsibleCompletedTool(turn: TranscriptTurn): boolean {
     && Boolean(turn.toolResult)
     && !turn.toolResult?.isError
     && !turn.imageCount
+    && !turn.askQuestions
     && (!turn.toolImages || turn.toolImages.length === 0)
   );
 }
@@ -17,7 +18,7 @@ function isCollapsibleCompletedTool(turn: TranscriptTurn): boolean {
 /**
  * Collapses consecutive runs of 2+ succeeded, image-free tool turns into a single
  * expandable summary group while keeping running, failed, or image-bearing tool
- * cards directly visible.
+ * cards, and questions the user answered, directly visible.
  */
 export function groupTranscriptTurns(turns: readonly TranscriptTurn[]): TranscriptDisplayEntry[] {
   const entries: TranscriptDisplayEntry[] = [];

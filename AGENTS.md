@@ -41,13 +41,13 @@ DodoMux is derived from [devswha/chatmux](https://github.com/devswha/chatmux) (s
 - `src/` — React/Vite PWA. `src/main.tsx` → `src/App.tsx`; screens in `src/components`, hooks in `src/hooks`, small pure helpers (with `node:test` tests) in `src/utils`. `public/sw.js` is the service worker (offline page, push, notification clicks).
 - `server/index.js` — Express and WebSocket wiring.
 - `server/routes/dodo-takeover.ts` — the phone API under `/api/dodo` (sessions, detail, send, raw input).
-- `server/routes/dodo-status.ts` — the Status page API under `/api/dodo/status` (readings, Claude usage capture on/off).
+- `server/routes/dodo-status.ts` — the Status page API under `/api/dodo/status` (readings, Claude usage capture and question hook on/off).
 - `server/routes/auth.js`, `server/security/`, `server/middleware/` — passkeys, pairing, origin and transport guards, trusted proxies.
 - `server/modules/providers/` — tmux discovery of Claude/Codex panes, Claude transcript binding and indexing, pane verification (`tmux-fresh-verifier`), pane actions, Claude runtime status, and `/api/providers/sessions/external/spawn` (starting a new agent). Its `README.md` maps the services.
 - `server/modules/codex-tasks/`, `server/routes/codex-tasks.ts` — shared Codex tasks under `/api/dodo/codex-tasks`: a client of the running Codex app-server, addressed by thread id and independent of tmux. Its `README.md` holds the rules.
 - `server/modules/dodo/` — phone-facing helpers: session ids and links, transcript → turns, screen heuristics.
 - `server/modules/notifications/` — Claude pane turn monitor and input-required detection, shared Codex task monitor, Web Push outbox, Status page alerts.
-- `server/modules/status/` — machine readings from /proc, Codex usage limits from its rollout files, and the opt-in Claude status-line capture (restores the previous `statusLine` when turned off). Upgrades and uninstall also remove legacy DodoMux event hooks from Claude settings. `shared/server-status.ts` holds the contract and alert levels.
+- `server/modules/status/` — machine readings from /proc, Codex usage limits from its rollout files, and the opt-in Claude status-line capture (restores the previous `statusLine` when turned off), and the opt-in, read-only `PreToolUse` hook that records Claude's pending question for display (`claude-questions.ts`; it never returns a decision). Upgrades and uninstall also remove legacy DodoMux event hooks from Claude settings. `shared/server-status.ts` holds the contract and alert levels.
 - `server/modules/websocket/` — `/ws` (pane streams, DodoMux events) and `/shell` (typed terminal attach); see its `README.md`.
 - `server/modules/database/` — SQLite schema, migrations and repositories. Migrations are append-only: tables of removed features (fleet) stay so existing databases keep migrating.
 - `server/cli.js`, `server/cli-commands/` — the `dodo` CLI (setup, service, doctor, …).

@@ -10,7 +10,7 @@ import { ProviderIcon } from '../components/ProviderIcon';
 import { TerminalPane, type RawTerminalInput, type TerminalHeaderMeta } from '../components/TerminalPane';
 import type { SessionWatchEntry } from '../hooks/useSessionNotificationWatch';
 import { useI18n } from '../i18n/useI18n';
-import type { DodoSession, DodoSkillItem, RawTerminalKey, SendTurnInput, TranscriptTurn } from '../types/dodo';
+import type { DodoSession, DodoSkillItem, PendingQuestion, RawTerminalKey, SendTurnInput, TranscriptTurn } from '../types/dodo';
 import { paneView, type SessionView } from '../utils/appRoute';
 import { discoveryNoticeMessageKey, type DiscoveryNotice } from '../utils/discoveryHealth';
 
@@ -37,6 +37,7 @@ type SessionScreenProps = {
   foregroundNotice?: string | null;
   onInterruptRun?: (key: Extract<RawTerminalKey, 'Escape' | 'CtrlC'>) => Promise<void>;
   messages: TranscriptTurn[];
+  pendingQuestion: PendingQuestion | null;
   hasMore: boolean;
   loadingOlder: boolean;
   onLoadOlder: () => Promise<void>;
@@ -338,6 +339,7 @@ export const SessionScreen: React.FC<SessionScreenProps> = (props) => {
           <ConversationPane
             session={session}
             messages={props.messages}
+            pendingQuestion={props.pendingQuestion}
             hasMore={props.hasMore}
             loadingOlder={props.loadingOlder}
             onLoadOlder={props.onLoadOlder}

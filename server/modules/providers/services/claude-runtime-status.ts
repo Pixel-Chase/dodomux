@@ -22,7 +22,8 @@ export function matchClaudeStatus(target: Target, raw: unknown, ticks: number | 
   const { status, statusUpdatedAt } = raw as Record<string, unknown>;
   if (status !== 'idle' && status !== 'busy' && status !== 'waiting') return null;
   if (typeof statusUpdatedAt !== 'number' || !Number.isSafeInteger(statusUpdatedAt) || statusUpdatedAt <= 0) return null;
-  return { status } as const;
+  // Which process this is and since when: a recorded question must belong to this very wait.
+  return { status, statusUpdatedAt, procStart: receipt.procStart } as const;
 }
 
 export type ClaudeRuntimeStatus = NonNullable<ReturnType<typeof matchClaudeStatus>>;

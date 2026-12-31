@@ -150,3 +150,27 @@ test('unreadable Claude settings answer 409 with the reason', async () => {
     await stop(server);
   }
 });
+
+test('the Claude question hook is read and switched on request only', async (context) => {
+  const calls: string[] = [];
+  let capture: 'on' | 'off' = 'off';
+  const { base, server } = await start({
+    questions: {
+      enable: async () => { calls.push('enable'); capture = 'on'; },
+      disable: async () => { throw new ClaudeQuotaError('CLAUDE_SETTINGS_WRITE_FAILED', 'no'); },
+      capture: async () => capture,
+    },
+  });
+  context.after(() => stop(server));
+  const url = base + '/claude-questions';
+  const put = (body: unknown) => fetch(url, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  assert.deepEqual(await (await fetch(url)).json(), { capture: 'off' });
+  assert.equal((await put({ enabled: 'yes' })).status, 400);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(await (await put({ enabled: true })).json(), { capture: 'on' });
+  const failed = await put({ enabled: false });
+  assert.equal(failed.status, 500);
+  assert.equal((await failed.json() as { code: string }).code, 'CLAUDE_SETTINGS_WRITE_FAILED');
+});

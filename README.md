@@ -59,6 +59,7 @@ dodo pair
    - **原始终端兜底**（不依赖任何消息格式解析，Claude / Codex 更新后 DodoMux 尚未适配时也能继续操作）：
      - `Terminal` 标签：窗格的实时彩色镜像，加上可横向滚动的按键栏（`Esc`、`⏎`、方向键、`Tab`、`⇧Tab`、`Ctrl+C`、`⌫`、翻页等）和原样输入框。每次按键都会重新校验窗格身份与进程代际，只会送达已验证的 agent 窗格。
      - Claude 等待输入时，会话显示 `WAIT`。点击对话页的“打开终端”，就能在原窗格中回答问题、确认计划或审批工具。
+     - 在设置中**手动开启**“在对话页显示 Claude 的提问”后，题目和选项会在 Claude 提问时直接显示在对话页，作答仍在终端。DodoMux 会在 `~/.claude/settings.json` 添加一个只匹配 `AskUserQuestion` 的 `PreToolUse` Hook；它不返回任何决定，失效时退回“打开终端”，关闭（或 `dodo uninstall`）时移除。
      - `Full terminal`：通过 `/shell` 真正接入 tmux（xterm.js），按桌面窗口的实际尺寸渲染，可缩放。DodoMux 通过一个私有的分组会话（`dodomux-view-*`）接入，并使用 `attach-session -f ignore-size`，**不会切换桌面当前窗口，也不会改变窗口大小**。需要 tmux ≥ 3.2；窗口被分屏且 agent 窗格不是当前活动窗格时会拒绝接入，以免按键落到别的窗格（此时请使用 `Terminal` 标签）。
 
 ---

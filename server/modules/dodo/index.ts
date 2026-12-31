@@ -7,6 +7,7 @@ export {
   mapSessionStatus,
   toMobileTurns,
   type DodoSessionStatusInput,
+  type MobileAskQuestion,
   type MobileToolImage,
   type MobileToolResult,
   type MobileTurn,

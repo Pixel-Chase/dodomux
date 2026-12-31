@@ -24,6 +24,7 @@ import type {
   AuthStatusResponse,
   DodoSession,
   DodoSkillItem,
+  PendingQuestion,
   SendTurnInput,
   SessionDetailResponse,
   TranscriptTurn,
@@ -114,6 +115,7 @@ export const App: React.FC = () => {
   const messages = useMemo(() => mergeTranscript(olderMessages, tailMessages), [olderMessages, tailMessages]);
   const hasMoreHistory = olderMessages.length > 0 ? olderHasMore : tailHasMore;
   const [cliOutput, setCliOutput] = useState<string>('');
+  const [pendingQuestion, setPendingQuestion] = useState<PendingQuestion | null>(null);
   const [busyAction, setBusyAction] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [sessionSkills, setSessionSkills] = useState<DodoSkillItem[]>([]);
@@ -227,6 +229,7 @@ export const App: React.FC = () => {
       setSessions((rows) => rows.map((row) => row.id === resolvedId ? detailRes.session : row));
       setCliOutput(detailRes.cliOutput ?? '');
       setTailMessages(detailRes.messages);
+      setPendingQuestion(detailRes.pendingQuestion ?? null);
       setTailHasMore(detailRes.hasMore);
     } catch (err) {
       if ((err as { status?: number })?.status === 401) {
@@ -281,6 +284,7 @@ export const App: React.FC = () => {
     setOlderHasMore(false);
     setLoadingOlder(false);
     setCliOutput('');
+    setPendingQuestion(null);
     setSessionSkills([]);
     setSkillsLoading(false);
   }, [activeSessionId]);
@@ -408,6 +412,7 @@ export const App: React.FC = () => {
     setOlderMessages([]);
     setOlderHasMore(false);
     setCliOutput('');
+    setPendingQuestion(null);
     // Choosing a session (again) is what binds input to the process now in its pane.
     const chosen = sessions.find((session) => session.id === id);
     setSelectedTarget(chosen ? snapshotTarget(chosen) : null);
@@ -916,6 +921,7 @@ export const App: React.FC = () => {
           foregroundNotice={foregroundPushNotice}
           onInterruptRun={(key) => handleRawInput({ keys: [key] })}
           messages={messages}
+          pendingQuestion={pendingQuestion}
           hasMore={hasMoreHistory}
           loadingOlder={loadingOlder}
           onLoadOlder={loadOlderMessages}

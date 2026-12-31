@@ -2,9 +2,10 @@ import React, { useMemo } from 'react';
 
 import type { ClaudeModelCatalog } from '../../shared/claude-models';
 import { useI18n } from '../i18n/useI18n';
-import type { DodoCommandItem, DodoSession, DodoSkillItem, RawTerminalKey, SendTurnInput, TranscriptTurn } from '../types/dodo';
+import type { DodoCommandItem, DodoSession, DodoSkillItem, PendingQuestion, RawTerminalKey, SendTurnInput, TranscriptTurn } from '../types/dodo';
 import { buildClaudeModelOptions, claudeSessionModelId } from '../utils/modelCatalog';
 
+import { PendingQuestionCard } from './AskQuestions';
 import { ConversationComposer } from './ConversationComposer';
 import { MaterialIcon } from './MaterialIcon';
 import { ConversationView } from './ConversationView';
@@ -13,6 +14,7 @@ import { RunningBar } from './RunningBar';
 type ConversationPaneProps = {
   session: DodoSession;
   messages: TranscriptTurn[];
+  pendingQuestion: PendingQuestion | null;
   hasMore: boolean;
   loadingOlder: boolean;
   lineageSafe: boolean;
@@ -33,6 +35,7 @@ type ConversationPaneProps = {
 export const ConversationPane: React.FC<ConversationPaneProps> = ({
   session,
   messages,
+  pendingQuestion,
   hasMore,
   loadingOlder,
   lineageSafe,
@@ -75,6 +78,8 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({
   const backgroundTasks = session.backgroundTasks ?? 0;
   const modelDisabled = session.status !== 'READY' && backgroundTasks === 0;
 
+  const question = session.status === 'WAIT' && lineageSafe ? pendingQuestion : null;
+
   const agentLabel = t(`agent.${session.provider}`);
   return (
     <ConversationView
@@ -84,6 +89,7 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({
       messages={messages}
       hasMore={hasMore}
       loadingOlder={loadingOlder}
+      pendingKey={question?.id}
       onLoadOlder={onLoadOlder}
       onSwitchToCliTab={onSwitchToCliTab}
       footer={
@@ -124,7 +130,7 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({
                 {t('convo.inspect')}
               </button>
             </div>
-          ) : session.status === 'WAIT' ? (
+          ) : question ? null : session.status === 'WAIT' ? (
             <button
               type="button"
               className="min-h-11 w-full rounded-xl bg-surface text-sm font-semibold text-ink"
@@ -160,6 +166,7 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({
         </>
       }
     >
+      {question && <PendingQuestionCard questions={question.questions} onOpenTerminal={onSwitchToCliTab} />}
       {actionError && (
         <div role="alert" className="rounded-2xl border-l-4 border-danger bg-surface p-4 text-sm text-danger">
           {actionError}

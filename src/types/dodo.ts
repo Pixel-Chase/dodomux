@@ -56,6 +56,8 @@ export type TranscriptAskQuestion = {
   header?: string;
   multiSelect: boolean;
   options: Array<{ label: string; description?: string; preview?: string; previewTruncated?: boolean }>;
+  /** What was answered: an option label, several joined by ", ", or the user's own text. */
+  answer?: string;
 };
 
 export type SkillScope = 'project' | 'user' | 'builtin';
@@ -113,6 +115,9 @@ export type SendTurnInput = {
   effort?: string;
 };
 
+/** The question Claude is waiting on now; it is answered in the terminal. */
+export type PendingQuestion = { id: string; questions: TranscriptAskQuestion[] };
+
 export type SessionDetailResponse = {
   session: DodoSession;
   messages: TranscriptTurn[];
@@ -120,6 +125,7 @@ export type SessionDetailResponse = {
   total: number;
   cursorLost: boolean;
   cliOutput?: string;
+  pendingQuestion?: PendingQuestion;
 };
 
 export type DodoSession = {
