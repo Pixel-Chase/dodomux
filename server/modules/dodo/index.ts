@@ -1,4 +1,5 @@
 export { dodoSessionHref, dodoSessionId } from './session-id.js';
+export { sessionTitle } from './session-title.js';
 export { readGitBranch } from './git-branch.js';
 export { listWorkspaceFiles } from './workspace-files.js';
 export {

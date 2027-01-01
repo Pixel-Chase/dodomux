@@ -209,3 +209,10 @@ test('global user locale defaults to English and applies uniformly across all de
   }, 'zh');
   assert.equal(legacyRendered.body, 'Claude: Reply ready');
 });
+
+test('a push names an unnamed tmux session like the session list does', () => {
+  const title = (session: object) => completionPayload({ tmux: paneTmux, kind: 'claude', cwd: '/srv/shop/', ...session } as never).title;
+  assert.equal(title({ tmuxName: '0' }), 'shop');
+  assert.equal(title({ tmuxName: 'api' }), 'api');
+  assert.equal(title({ tmuxName: '0', alias: 'My shop' }), 'My shop');
+});

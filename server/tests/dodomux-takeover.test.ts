@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.DATABASE_PATH = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'dodomux-push-')), 'db.sqlite');
-const { sessionTitle, sliceTranscriptPage, startDodoTranscriptPush } = await import('../routes/dodo-takeover.js');
+const { sessionTitle } = await import('../modules/dodo/index.js');
+const { sliceTranscriptPage, startDodoTranscriptPush } = await import('../routes/dodo-takeover.js');
 
 type Listener = () => void;
 

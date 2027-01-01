@@ -5,7 +5,7 @@ import type {
   ExternalCliSession,
   ClaudeActivityTarget,
 } from '@/modules/providers/index.js';
-import { dodoSessionHref } from '@/modules/dodo/index.js';
+import { dodoSessionHref, sessionTitle } from '@/modules/dodo/index.js';
 
 import { readProductEnv } from '../../../../shared/product-env.js';
 
@@ -56,7 +56,7 @@ export function notifyTmuxInputRequiredIfWatched(
     preview,
     provider: target.kind,
     sessionId: resolution.appSessionId ?? resolution.target.alias,
-    sessionName: target.alias || target.tmuxName,
+    sessionName: sessionTitle(target.tmuxName, target.cwd ?? undefined, target.kind, target.tmux.paneId, target.alias),
     occurrenceKey,
     href: resolution.appSessionId ? dodoSessionHref(target.tmux) : dodoSessionHref(target.tmux) + '?tab=terminal',
   });
