@@ -15,6 +15,7 @@ import {
   persistValidatedImages,
   readGitBranch,
   readUserTurnImage,
+  sessionTitle,
   toMobileTurns,
   validateIncomingImages,
   type DodoSessionStatusInput,
@@ -291,25 +292,6 @@ function sendError(res: express.Response, error: unknown, fallbackCode: string, 
     error: error instanceof Error ? error.message : fallbackMessage,
     code: (error as HttpError)?.code ?? fallbackCode,
   });
-}
-
-/**
- * Display title priority: explicit pane `@dodomux_alias` > non-numeric tmux
- * session name > working directory basename > provider + pane id.
- */
-export function sessionTitle(
-  tmuxName: string | undefined,
-  cwd: string | undefined,
-  provider: DodoProvider,
-  paneId: string,
-  alias?: string | null,
-): string {
-  const trimmedAlias = typeof alias === 'string' ? alias.trim() : '';
-  if (trimmedAlias) return trimmedAlias;
-  const folder = cwd ? cwd.replace(/\/+$/, '').split('/').pop() : '';
-  if (tmuxName && !/^\d+$/.test(tmuxName)) return tmuxName;
-  if (folder) return folder;
-  return tmuxName || `${provider} (${paneId})`;
 }
 
 /** The question Claude is waiting on now, shown until its answer reaches the transcript. */

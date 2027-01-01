@@ -14,7 +14,7 @@ import {
   observeTmuxInputActivity,
   readClaudeStatus,
 } from '@/modules/providers/index.js';
-import { backgroundWaitCount, dodoSessionHref } from '@/modules/dodo/index.js';
+import { backgroundWaitCount, dodoSessionHref, sessionTitle } from '@/modules/dodo/index.js';
 
 import {
   renderCompletionBody,
@@ -170,11 +170,7 @@ function asResolvedActivity(value: unknown): MonitorResolvedActivity | null {
 
 /** Opening the notification shows the pane it is about, by the phone's own session id. */
 export function completionPayload(session: ExternalCliSession): TerminalCompletionDecision['payload'] {
-  const alias = typeof session.alias === 'string' && session.alias.trim() ? session.alias.trim() : null;
-  const title = alias
-    ?? (typeof session.tmuxName === 'string' && session.tmuxName.trim()
-      ? session.tmuxName.trim()
-      : 'DodoMux');
+  const title = sessionTitle(session.tmuxName, session.cwd, session.kind, session.tmux.paneId, session.alias);
   const template: CompletionPushTemplate = {
     code: 'reply_ready',
     provider: session.kind,
