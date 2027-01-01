@@ -26,6 +26,7 @@ export {
   startExternalTurnMonitor,
   type ExternalCompletionSessionRoster,
 } from '@/modules/notifications/services/host-safe-external-turn-monitor.service.js';
+export { trackClaudeWaiting, waitingCount } from '@/modules/notifications/services/waiting-count.service.js';
 export { notifyTmuxInputRequiredIfWatched } from '@/modules/notifications/services/tmux-input-notification.service.js';
 export {
   localizeCompletionPayload,

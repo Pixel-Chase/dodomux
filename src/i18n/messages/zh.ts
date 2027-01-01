@@ -399,6 +399,8 @@ export const zh = {
   'settings.push.unregisteredBody': '当前设备的推送凭证尚未注册至 DodoMux 服务端，可能无法收到离线提醒。',
   'settings.push.resyncButton': '重新同步',
   'settings.push.resynced': '已重新同步推送订阅到服务端。',
+  'settings.push.previewTitle': '通知显示内容预览',
+  'settings.push.previewBody': '直接显示问题和回复摘要，锁屏上也能看到。Claude 的问题需同时开启下方的提问显示。',
   'settings.push.testButton': '发送测试通知',
   'settings.push.testSent': '测试通知已发送，请留意设备提醒。',
   'settings.push.testFailed': '发送测试通知失败。',

@@ -34,6 +34,7 @@ type ServiceWorkerEventListener = (event: unknown) => void;
 
 export async function serviceWorkerRuntime(): Promise<Readonly<{
   readonly click: (data: unknown) => Promise<void>;
+  readonly badges: number[];
   readonly clients: ServiceWorkerClient[];
   readonly notifications: NotificationRecord[];
   readonly openWindows: string[];
@@ -44,9 +45,14 @@ export async function serviceWorkerRuntime(): Promise<Readonly<{
   const notifications: NotificationRecord[] = [];
   const clients: ServiceWorkerClient[] = [];
   const openWindows: string[] = [];
+  const badges: number[] = [];
   const self = {
     addEventListener(type: string, listener: ServiceWorkerEventListener) {
       listeners.set(type, listener);
+    },
+    navigator: {
+      setAppBadge: async (count: number) => { badges.push(count); },
+      clearAppBadge: async () => { badges.push(0); },
     },
     location: { origin: 'https://dodomux.test' },
     registration: {
@@ -87,5 +93,5 @@ export async function serviceWorkerRuntime(): Promise<Readonly<{
     await completion;
   }
 
-  return { click, clients, notifications, openWindows, push };
+  return { badges, click, clients, notifications, openWindows, push };
 }

@@ -22,6 +22,8 @@ type NotificationPreferences = {
     // Usage limit used up / reset and disk or memory nearly full (the Status page's alerts).
     statusAlerts: boolean;
   };
+  /** Notifications may quote the question or reply; off until the user turns it on. */
+  previews: boolean;
 };
 export type CompletionPreferenceUpdate = {
   preferences: NotificationPreferences;
@@ -42,6 +44,7 @@ const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
     error: true,
     statusAlerts: true,
   },
+  previews: false,
 };
 
 function normalizeNotificationPreferences(value: unknown): NotificationPreferences {
@@ -68,6 +71,7 @@ function normalizeNotificationPreferences(value: unknown): NotificationPreferenc
       error: source.events?.error !== false,
       statusAlerts: source.events?.statusAlerts !== false,
     },
+    previews: source.previews === true,
   };
 }
 

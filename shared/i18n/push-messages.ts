@@ -40,6 +40,9 @@ export type CompletionPushTemplate = {
   provider: string;
 };
 
+/** What the agent answered, and how long the turn took when that is worth saying. */
+export type ReplyPreview = { text: string; durationMs?: number };
+
 export const PUSH_MESSAGES_EN = {
   'provider.claude': 'Claude',
   'provider.codex': 'Codex',
@@ -55,6 +58,10 @@ export const PUSH_MESSAGES_EN = {
   'push.live.turnEnd': 'Reply ready — the tmux session finished its turn',
   'push.live.turnEndError': 'Turn ended with an error in the tmux session',
   'push.completion.replyReady': 'Reply ready',
+  'push.preview.question': '{provider} asks: {text}',
+  'push.preview.waiting': '{provider} is waiting for you: {text}',
+  'push.preview.reply': '{provider} finished: {text}',
+  'push.preview.replyTimed': '{provider} finished in {duration}: {text}',
   'push.task.inputRequired': 'Input required — the task is waiting for you',
   'push.task.turnEnd': 'Reply ready — the task finished its turn',
   'push.task.failed': 'The task ended with an error',
@@ -98,6 +105,10 @@ export const PUSH_MESSAGES_ZH: Record<PushMessageKey, string> = {
   'push.live.turnEnd': '回复已就绪 — tmux 会话已完成本轮输出',
   'push.live.turnEndError': 'tmux 会话本轮因错误结束',
   'push.completion.replyReady': '回复已就绪',
+  'push.preview.question': '{provider} 提问：{text}',
+  'push.preview.waiting': '{provider} 等待处理：{text}',
+  'push.preview.reply': '{provider} 已完成：{text}',
+  'push.preview.replyTimed': '{provider} 已完成 · 用时 {duration}：{text}',
   'push.task.inputRequired': '需要输入 — 任务正在等待你的回复',
   'push.task.turnEnd': '回复已就绪 — 任务已完成本轮输出',
   'push.task.failed': '任务因错误结束',
@@ -211,9 +222,18 @@ export function renderStatusAlertMessage(alert: StatusAlertDescriptor, localeInp
   }
 }
 
-export function renderCompletionBody(template: CompletionPushTemplate, localeInput?: unknown): string {
+export function renderCompletionBody(
+  template: CompletionPushTemplate,
+  localeInput?: unknown,
+  preview?: ReplyPreview | null,
+): string {
   const locale = coercePushLocale(localeInput);
   const provider = providerPushLabel(template.provider, locale);
+  if (preview) {
+    return preview.durationMs
+      ? tPush(locale, 'push.preview.replyTimed', { provider, text: preview.text, duration: formatDuration(preview.durationMs, locale) })
+      : tPush(locale, 'push.preview.reply', { provider, text: preview.text });
+  }
   const message = tPush(locale, 'push.completion.replyReady');
   return tPush(locale, 'push.prefix', { provider, message });
 }
@@ -227,7 +247,15 @@ export type NotificationEventRenderInput = {
     stopReason?: unknown;
     message?: unknown;
     statusAlert?: StatusAlertDescriptor;
+    /** Quoted text, already masked and shortened (see notification-preview.ts). */
+    preview?: unknown;
   } | null;
+};
+
+const PREVIEW_KEYS: Partial<Record<string, PushMessageKey>> = {
+  'input.required': 'push.preview.question',
+  'task.input_required': 'push.preview.waiting',
+  'task.turn_end': 'push.preview.reply',
 };
 
 /**
@@ -238,6 +266,12 @@ export function renderNotificationBody(event: NotificationEventRenderInput, loca
   const locale = coercePushLocale(localeInput);
   const meta = event.meta ?? {};
   let message: string;
+
+  const text = typeof meta.preview === 'string' ? meta.preview : '';
+  const previewKey = event.code ? PREVIEW_KEYS[event.code] : undefined;
+  if (text && previewKey) {
+    return tPush(locale, previewKey, { provider: providerPushLabel(event.provider, locale), text });
+  }
 
   switch (event.code) {
     case 'permission.required': {

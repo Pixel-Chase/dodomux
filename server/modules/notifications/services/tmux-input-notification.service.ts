@@ -10,6 +10,7 @@ import { dodoSessionHref } from '@/modules/dodo/index.js';
 import { readProductEnv } from '../../../../shared/product-env.js';
 
 import { completionTargetResolver } from './completion-target-resolver.service.js';
+import { previewOrNull, previewsEnabled, readClaudeQuestion } from './notification-preview.service.js';
 import { notifyInputRequired } from './notification-orchestrator.service.js';
 
 /** Receipt-derived INPUT notifications follow the live monitor kill switch. */
@@ -50,12 +51,15 @@ export function notifyTmuxInputRequiredIfWatched(
     return;
   }
   if (!resolution?.target.watched) return;
-  notifyInputRequired({
+  const send = (preview: string | null) => notifyInputRequired({
     userId,
+    preview,
     provider: target.kind,
     sessionId: resolution.appSessionId ?? resolution.target.alias,
     sessionName: target.alias || target.tmuxName,
     occurrenceKey,
     href: resolution.appSessionId ? dodoSessionHref(target.tmux) : dodoSessionHref(target.tmux) + '?tab=terminal',
   });
+  if (!previewsEnabled(userId)) return send(null);
+  void previewOrNull(() => readClaudeQuestion(target)).then(send).catch(() => {});
 }

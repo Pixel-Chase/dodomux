@@ -832,6 +832,33 @@ export class CodexTasks {
     }
   }
 
+  /**
+   * What the agent said last in its current turn, for a notification. It reads
+   * on a short-lived connection and never subscribes, like the task list.
+   */
+  async latestReply(id: string): Promise<string | null> {
+    const connection = new CodexConnection(this.socket, () => {}, () => {});
+    try {
+      await connection.ready;
+      const { thread } = await connection.call<{ thread: Fields }>('thread/read', { threadId: id });
+      if (thread.id !== id) return null;
+      const params = { threadId: id, sortDirection: 'desc', cursor: null };
+      // Newest first. A legacy rollout lists the items of a turn in order.
+      const items = thread.historyMode === 'legacy'
+        ? (await connection.call<{ data: { items: Fields[] }[] }>('thread/turns/list', { ...params, limit: 1, itemsView: 'full' }))
+          .data.flatMap(turn => turn.items.slice().reverse())
+        : (await connection.call<{ data: Entry[] }>('thread/items/list', { ...params, limit: 40 })).data.map(entry => entry.item);
+      for (const item of items) {
+        if (item.type === 'userMessage') return null;
+        const message = item.type === 'agentMessage' ? taskMessage('', item) : null;
+        if (message?.content.trim()) return message.content;
+      }
+      return null;
+    } finally {
+      connection.close();
+    }
+  }
+
   private startFreshThread: StartThreadFn = async (cwd, model) => {
     const connection = new CodexConnection(this.socket, () => {}, () => {});
     try {

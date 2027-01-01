@@ -96,3 +96,14 @@ test('a click with no open app opens the pane link; other origins are ignored', 
 
   assert.deepEqual(runtime.openWindows, [PANE_LINK, '/']);
 });
+
+test('the icon number follows the server count; test pushes and older payloads leave it alone', async () => {
+  const runtime = await serviceWorkerRuntime();
+  await runtime.push({ title: 'a', badgeCount: 3, data: { code: 'task.input_required' } });
+  await runtime.push({ title: 'b', badgeCount: 0 });
+  await runtime.push({ title: 'c', badgeCount: 5, data: { code: 'push.test' } });
+  await runtime.push({ title: 'd' });
+  await runtime.push({ title: 'e', badgeCount: -1 });
+  assert.deepEqual(runtime.badges, [3, 0]);
+  assert.equal(runtime.notifications.length, 5);
+});

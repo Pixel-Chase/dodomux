@@ -13,6 +13,7 @@ import {
 import { readProductEnv } from '../../../../shared/product-env.js';
 
 import { startEventDrivenMonitorLoop, TURN_MONITOR_FALLBACK_MS } from './event-driven-monitor-loop.service.js';
+import { previewOrNull, previewsEnabled, readClaudeReply, rememberReplyPreview } from './notification-preview.service.js';
 import { createExternalTurnMonitor } from './external-turn-monitor.service.js';
 
 const EVENT_DRIVEN_PROVIDERS = new Set(['claude', 'codex']);
@@ -35,6 +36,11 @@ export function startExternalTurnMonitor(
       }
     },
     createTerminalDecision: (input) => completionNotificationOutboxDb.recordTerminalDecision(input),
+    onReplyQueued: (outboxIds, userId, appSessionId) => {
+      if (!appSessionId || !previewsEnabled(userId)) return;
+      const preview = previewOrNull(() => readClaudeReply(appSessionId));
+      for (const id of outboxIds) rememberReplyPreview(id, preview);
+    },
   });
   return startEventDrivenMonitorLoop({
     tick: monitor.tick,

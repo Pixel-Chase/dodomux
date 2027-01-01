@@ -370,6 +370,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     stop: true,
     statusAlerts: true,
   });
+  const [previews, setPreviews] = useState(false);
   const [dndPaused, setDndPaused] = useState(false);
   const [prefsBusy, setPrefsBusy] = useState(false);
   const [testPushBusy, setTestPushBusy] = useState(false);
@@ -420,6 +421,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       preferences?: {
         channels?: { webPush?: boolean };
         events?: Partial<NotificationEventPrefs>;
+        previews?: boolean;
       };
     }>('/api/settings/notification-preferences')
       .then((res) => {
@@ -431,6 +433,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             statusAlerts: res.preferences.events.statusAlerts !== false,
           });
         }
+        setPreviews(res.preferences.previews === true);
         if (typeof res.preferences.channels?.webPush === 'boolean') {
           setDndPaused(res.preferences.channels.webPush === false);
         }
@@ -477,6 +480,23 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       });
     } catch {
       setEventPrefs(previous);
+    } finally {
+      setPrefsBusy(false);
+    }
+  };
+
+  const togglePreviews = async () => {
+    if (prefsBusy) return;
+    const next = !previews;
+    setPreviews(next);
+    setPrefsBusy(true);
+    try {
+      await apiFetch('/api/settings/notification-preferences', {
+        method: 'PUT',
+        body: JSON.stringify({ previews: next }),
+      });
+    } catch {
+      setPreviews(!next);
     } finally {
       setPrefsBusy(false);
     }
@@ -554,6 +574,19 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 disabled={prefsBusy}
                 onChange={() => void toggleEventPref('statusAlerts')}
                 label={t('settings.push.statusTitle')}
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-4 px-4 py-3.5">
+              <div className="min-w-0">
+                <p className="text-[15px] font-medium text-ink">{t('settings.push.previewTitle')}</p>
+                <p className="mt-0.5 text-xs text-muted">{t('settings.push.previewBody')}</p>
+              </div>
+              <Switch
+                checked={previews}
+                disabled={prefsBusy}
+                onChange={() => void togglePreviews()}
+                label={t('settings.push.previewTitle')}
               />
             </div>
 

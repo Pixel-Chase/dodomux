@@ -41,7 +41,12 @@ test('completion preference updates merge partial state, require consent to enab
     assert.deepEqual(partial.preferences, {
       channels: { inApp: false, webPush: true, sound: true },
       events: { actionRequired: true, stop: true, liveStop: false, error: false, statusAlerts: true },
+      previews: false,
     });
+    const quoted = notificationPreferencesDb.updateCompletionPreferencesAndDeliveryState(1, { previews: true }, 26);
+    assert.equal(quoted.preferences.previews, true);
+    assert.equal(quoted.preferences.events.error, false);
+    assert.equal(notificationPreferencesDb.updateCompletionPreferencesAndDeliveryState(1, { events: {} }, 27).preferences.previews, true);
     assert.deepEqual(get<Row>(db, 'SELECT desired_web_push, consent_configured FROM completion_notification_policy WHERE user_id = 1'),
       { desired_web_push: 1, consent_configured: 1 });
     // A settings save round-trips the full preference object, including an
