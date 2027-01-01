@@ -11,6 +11,9 @@ import {
   renderNotificationBody,
 } from '../../../../shared/i18n/push-messages.js';
 
+import { pushOptions, sessionPushTag } from './push-delivery.service.js';
+import { waitingCount } from './waiting-count.service.js';
+
 const KIND_TO_PREF_KEY = {
   action_required: 'actionRequired',
   stop: 'stop',
@@ -182,6 +185,8 @@ function buildNotificationPayload(event, locale = 'en') {
   return {
     title: sessionName || 'DodoMux',
     body,
+    // The session this push is about already waits, even if the next scan has not counted it.
+    badgeCount: Math.max(waitingCount(), normalizedEvent.requiresUserAction ? 1 : 0),
     // In-app link the service worker opens on click; without one it opens the session list.
     ...(typeof normalizedEvent.href === 'string' && normalizedEvent.href.startsWith('/')
       ? { navigation: { href: normalizedEvent.href, title: sessionName || 'DodoMux' } }
@@ -193,7 +198,7 @@ function buildNotificationPayload(event, locale = 'en') {
       sessionName,
       tag: typeof normalizedEvent.meta?.tag === 'string'
         ? normalizedEvent.meta.tag
-        : `${normalizedEvent.provider || 'assistant'}:${normalizedEvent.sessionId || 'none'}:${normalizedEvent.code}`
+        : sessionPushTag(normalizedEvent.href) ?? `${normalizedEvent.provider || 'assistant'}:${normalizedEvent.sessionId || 'none'}:${normalizedEvent.code}`
     }
   };
 }
@@ -210,7 +215,7 @@ function sendWebPushPayload(
   userId,
   subscriptions,
   payload,
-  { sendNotification = webPush.sendNotification } = {},
+  { sendNotification = webPush.sendNotification, pushClass = 'info' } = {},
 ) {
   if (!subscriptions.length) return Promise.resolve({ sent: 0, failed: 0 });
   const serializedPayload = JSON.stringify(payload);
@@ -225,7 +230,8 @@ function sendWebPushPayload(
             auth: sub.keys_auth
           }
         },
-        serializedPayload
+        serializedPayload,
+        pushOptions(pushClass, payload.data.tag)
       )
     )
   ).then((results) => {
@@ -255,7 +261,8 @@ function sendWebPushEvent(userId, normalizedEvent) {
   if (!subscriptions.length) return Promise.resolve();
   const locale = resolveUserLocale(userId);
   const payload = buildNotificationPayload(normalizedEvent, locale);
-  return sendWebPushPayload(userId, subscriptions, payload);
+  const pushClass = normalizedEvent.requiresUserAction ? 'waiting' : normalizedEvent.kind === 'stop' ? 'reply' : 'info';
+  return sendWebPushPayload(userId, subscriptions, payload, { pushClass });
 }
 
 function notifyUserIfEnabled({ userId, event }) {
@@ -309,7 +316,7 @@ function notifyRunFailed({ userId, provider, sessionId = null, error, sessionNam
  *
  * `href` is the phone's link to the waiting pane (see dodoSessionHref).
  *
- * @param {{ userId: number, provider: string, sessionId?: string | null, sessionName?: string | null, occurrenceKey?: string | null, href?: string | null }} args
+ * @param {{ userId: number, provider: string, sessionId?: string | null, sessionName?: string | null, occurrenceKey?: string | null, href?: string | null, preview?: string | null }} args
  */
 function notifyInputRequired({
   userId,
@@ -318,6 +325,7 @@ function notifyInputRequired({
   sessionName = null,
   occurrenceKey = null,
   href = null,
+  preview = null,
 }) {
   notifyUserIfEnabled({
     userId,
@@ -326,7 +334,7 @@ function notifyInputRequired({
       sessionId,
       kind: 'action_required',
       code: 'input.required',
-      meta: { sessionName },
+      meta: { sessionName, preview },
       severity: 'warning',
       requiresUserAction: true,
       inputOccurrenceKey: occurrenceKey,
@@ -369,9 +377,9 @@ function notifyStatusAlert({ userId, provider, key, message, alert, occurrence }
  * same task replaces the earlier one on the phone. `sessionId` stays empty
  * because a thread id is not an app session and must not be resolved as one.
  *
- * @param {{ userId: number, taskId: string, title: string, event: 'wait' | 'done' | 'error', occurrence: number }} args
+ * @param {{ userId: number, taskId: string, title: string, event: 'wait' | 'done' | 'error', occurrence: number, preview?: string | null }} args
  */
-function notifyCodexTask({ userId, taskId, title, event, occurrence }) {
+function notifyCodexTask({ userId, taskId, title, event, occurrence, preview = null }) {
   const wait = event === 'wait';
   notifyUserIfEnabled({
     userId,
@@ -379,7 +387,7 @@ function notifyCodexTask({ userId, taskId, title, event, occurrence }) {
       provider: 'codex',
       kind: wait ? 'action_required' : 'stop',
       code: wait ? 'task.input_required' : event === 'error' ? 'task.failed' : 'task.turn_end',
-      meta: { sessionName: title || 'Codex', tag: `dodomux-codex-task:${taskId}` },
+      meta: { sessionName: title || 'Codex', tag: `dodomux-codex-task:${taskId}`, preview },
       severity: wait ? 'warning' : 'info',
       requiresUserAction: wait,
       dedupeKey: `codex-task:${taskId}:${event}:${occurrence}`,

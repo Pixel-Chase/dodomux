@@ -6,26 +6,31 @@ import {
 
 import type { CompletionNotificationPayload } from '../../../../shared/completion-notifications.js';
 import type { Locale } from '../../../../shared/i18n/locale.js';
-import { renderCompletionBody } from '../../../../shared/i18n/push-messages.js';
+import { renderCompletionBody, type ReplyPreview } from '../../../../shared/i18n/push-messages.js';
+
+import { replyPreview } from './notification-preview.service.js';
+import { pushOptions, sessionPushTag, type PushOptions } from './push-delivery.service.js';
+import { waitingCount } from './waiting-count.service.js';
 
 type ClaimedCompletionDelivery = ReturnType<typeof completionNotificationOutboxDb.claimDue>[number];
 
 export function localizeCompletionPayload(
   payload: CompletionNotificationPayload,
   locale: Locale | null | undefined,
+  preview?: ReplyPreview | null,
 ): Omit<CompletionNotificationPayload, 'template'> {
   const { template, ...rest } = payload;
   if (template?.code === 'reply_ready' && typeof template.provider === 'string') {
     return {
       ...rest,
-      body: renderCompletionBody(template, locale),
+      body: renderCompletionBody(template, locale, preview),
     };
   }
   return rest;
 }
 type CompletionOutboxStore = Pick<typeof completionNotificationOutboxDb,
   'claimDue' | 'prepareSend' | 'acknowledge' | 'sentUnacknowledged' | 'endpointGone' | 'permanentFailure' | 'retry'>;
-type PushSender = (subscription: { endpoint: string; keys: { p256dh: string; auth: string } }, payload: string) => Promise<void>;
+type PushSender = (subscription: { endpoint: string; keys: { p256dh: string; auth: string } }, payload: string, options: PushOptions) => Promise<void>;
 const require = createRequire(import.meta.url);
 const webPush = require('web-push') as { sendNotification: PushSender };
 
@@ -83,12 +88,19 @@ export function createCompletionOutboxDispatcher({
   let wakeRequested = false;
 
   const dispatch = async (delivery: ClaimedCompletionDelivery): Promise<void> => {
+    const preview = await replyPreview(delivery.outboxId);
     if (!outbox.prepareSend(delivery.id, delivery.claimToken)) return;
+    // A reply replaces the same session's earlier notifications on the phone.
+    const tag = sessionPushTag(delivery.payload.navigation?.href) ?? delivery.payload.tag;
     try {
       await sendNotification({
         endpoint: delivery.endpoint,
         keys: { p256dh: delivery.p256dh, auth: delivery.auth },
-      }, JSON.stringify(localizeCompletionPayload(delivery.payload, delivery.locale)));
+      }, JSON.stringify({
+        ...localizeCompletionPayload(delivery.payload, delivery.locale, preview),
+        tag,
+        badgeCount: waitingCount(),
+      }), pushOptions('reply', tag));
     } catch (error) {
       const status = errorStatus(error);
       const errorClass = status === undefined ? 'transport_error' : `http_${status}`;

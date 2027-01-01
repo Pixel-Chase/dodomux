@@ -47,6 +47,7 @@ import {
   type ClaudeModelCatalogService,
   type TmuxRawKey,
 } from '@/modules/providers/index.js';
+import { waitingCount } from '@/modules/notifications/index.js';
 import { claudeQuestions, type ClaudeQuestionTarget } from '@/modules/status/index.js';
 import { decodeToolImage } from '@/shared/tool-result-images.js';
 import type { NormalizedMessage } from '@/shared/types.js';
@@ -552,6 +553,8 @@ export function createDodoTakeoverRouter(overrides: Partial<DodoTakeoverDeps> = 
         // 'unavailable': the scan failed, so an empty list does not mean "no sessions".
         discovery: hostResult.ok ? 'ok' : 'unavailable',
         sessions: hostResult.sessions,
+        // Codex tasks waiting for the user; with the sessions they make the app icon's number.
+        waitingTasks: waitingCount('codex'),
         serverTime: new Date().toISOString(),
       });
     } catch (error) {

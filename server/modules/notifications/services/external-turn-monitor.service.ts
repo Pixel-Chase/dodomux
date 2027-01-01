@@ -120,6 +120,8 @@ type MonitorDeps = {
     occurrenceKey: string;
     href: string;
   }) => void;
+  /** Called once with the queued reply, before it is sent. */
+  onReplyQueued?: (outboxIds: readonly number[], userId: number, appSessionId: string | null) => void;
   now?: () => number;
   /** @deprecated Durable outbox decisions replace callback notifications. */
   notify?: (args: {
@@ -417,7 +419,10 @@ export function createExternalTurnMonitor(deps: MonitorDeps) {
             if (decision.status === 'baselined') emitDiagnostic({ code: 'baselined', ...diagnosticContext(session) });
             if (decision.status === 'decided') {
               emitDiagnostic({ code: 'notified', ...diagnosticContext(session) });
-              if (decision.decisionIds.length > 0) wake();
+              if (decision.decisionIds.length > 0) {
+                deps.onReplyQueued?.(decision.decisionIds, userId, resolution.appSessionId ?? null);
+                wake();
+              }
             }
           } catch {
             emitDiagnostic({ code: 'decision_unavailable', ...diagnosticContext(session) });

@@ -402,6 +402,8 @@ export const en = {
   'settings.push.unregisteredBody': 'This device credential is not registered on the server yet, so background alerts may not arrive.',
   'settings.push.resyncButton': 'Resync',
   'settings.push.resynced': 'Push subscription synced with server.',
+  'settings.push.previewTitle': 'Show previews in notifications',
+  'settings.push.previewBody': 'Includes the question or the start of the reply, also on the lock screen. Claude\'s questions also need the Questions setting below.',
   'settings.push.testButton': 'Send test notification',
   'settings.push.testSent': 'Test notification sent. Check your device banner.',
   'settings.push.testFailed': 'Could not send test notification.',

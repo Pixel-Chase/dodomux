@@ -83,6 +83,11 @@ not contact the daemon while no device is registered for push. The pushes follow
 the existing "waiting for input" and "turn finished" settings and the
 do-not-disturb switch; there is no per-task mute.
 
+With notification previews on, a push quotes what the agent said last in its
+current turn (`latestReply`: `thread/read`, then one page of items, also without
+subscribing). The command of an approval is sent to subscribers only, so a push
+cannot name it.
+
 ## Codex compatibility
 
 The control socket (`$CODEX_HOME/app-server-control/app-server-control.sock`)

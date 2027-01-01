@@ -48,6 +48,7 @@ import {
   notifyTmuxInputRequiredIfWatched,
   startCompletionOutboxDispatcher,
   startExternalTurnMonitor,
+  trackClaudeWaiting,
   startCodexTaskMonitor,
   startStatusAlertMonitor,
 } from './modules/notifications/index.js';
@@ -90,6 +91,7 @@ export function createDodoAppInstance({ serveStaticSpa = true } = {}) {
 
   const discoveryCollector = createDiscoveryCollector();
   app.locals.discoveryCollector = discoveryCollector;
+  trackClaudeWaiting(discoveryCollector);
   const stopClaudeActivity = watchClaudeActivity(discoveryCollector, notifyTmuxInputRequiredIfWatched);
   const stopTranscriptDiscoveryRefresh = onTranscriptChanged(() => {
     discoveryCollector.forceRefresh();
@@ -313,7 +315,7 @@ export async function initializeDodoBackgroundServices(discoveryCollector, codex
   const statusAlertMonitor = startStatusAlertMonitor();
 
   // Shared Codex tasks: waiting and finished turns. It only reads the task list.
-  const codexTaskMonitor = codexTasks ? startCodexTaskMonitor(() => codexTasks.list()) : { stop() {} };
+  const codexTaskMonitor = codexTasks ? startCodexTaskMonitor(() => codexTasks.list(), (id) => codexTasks.latestReply(id)) : { stop() {} };
 
   const pruneDiagnostics = () => {
     try { viewportEvents.prune(); } catch { /* Retry on the next upload or scheduled cleanup. */ }

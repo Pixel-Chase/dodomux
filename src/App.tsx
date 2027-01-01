@@ -115,6 +115,8 @@ export const App: React.FC = () => {
   const messages = useMemo(() => mergeTranscript(olderMessages, tailMessages), [olderMessages, tailMessages]);
   const hasMoreHistory = olderMessages.length > 0 ? olderHasMore : tailHasMore;
   const [cliOutput, setCliOutput] = useState<string>('');
+  /** Codex tasks waiting for the user, for the app icon's number only. */
+  const [waitingTasks, setWaitingTasks] = useState(0);
   const [pendingQuestion, setPendingQuestion] = useState<PendingQuestion | null>(null);
   const [busyAction, setBusyAction] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -203,7 +205,9 @@ export const App: React.FC = () => {
         tmuxRuntime: 'host' | 'unavailable';
         discovery?: 'ok' | 'unavailable';
         sessions: DodoSession[];
+        waitingTasks?: number;
       }>('/api/dodo/sessions');
+      setWaitingTasks(listRes.waitingTasks ?? 0);
       setTmuxRuntime(listRes.tmuxRuntime);
       setSessionsLoaded(true);
       const unknown = listRes.discovery === 'unavailable';
@@ -474,13 +478,13 @@ export const App: React.FC = () => {
       void nav.clearAppBadge?.().catch(() => undefined);
       return;
     }
-    const waitingCount = sessions.filter((s) => s.status === 'WAIT').length;
+    const waitingCount = sessions.filter((s) => s.status === 'WAIT').length + waitingTasks;
     if (waitingCount > 0) {
       void nav.setAppBadge?.(waitingCount).catch(() => undefined);
     } else {
       void nav.clearAppBadge?.().catch(() => undefined);
     }
-  }, [authStatus?.isAuthenticated, sessions]);
+  }, [authStatus?.isAuthenticated, sessions, waitingTasks]);
 
   // A notification tapped while the app is already open: the service worker
   // focuses this window and names the pane to show.

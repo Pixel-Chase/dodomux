@@ -353,11 +353,11 @@ self.addEventListener('push', (event) => {
     (async () => {
       await self.registration.showNotification(title, options);
 
-      if (!isTestPush && (code === 'input.required' || code === 'permission.required')) {
+      // The server counts the sessions waiting for the user.
+      if (!isTestPush && Number.isInteger(payload.badgeCount) && payload.badgeCount >= 0) {
         try {
-          if (self.navigator && typeof self.navigator.setAppBadge === 'function') {
-            await self.navigator.setAppBadge();
-          }
+          if (payload.badgeCount > 0) await self.navigator?.setAppBadge?.(payload.badgeCount);
+          else await self.navigator?.clearAppBadge?.();
         } catch {
           // Ignore unsupported badging environments.
         }

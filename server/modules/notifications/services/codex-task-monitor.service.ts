@@ -1,9 +1,12 @@
 import { pushSubscriptionsDb, userDb } from '@/modules/database/index.js';
 
 import type { CodexTask } from '../../../../shared/codex-tasks.js';
+import { previewText } from '../../../../shared/notification-preview.js';
 
+import { previewOrNull, previewsEnabled } from './notification-preview.service.js';
 import { notifyCodexTask } from './notification-orchestrator.service.js';
 import { tmuxInputNotificationsEnabled } from './tmux-input-notification.service.js';
+import { setWaitingCount } from './waiting-count.service.js';
 
 /**
  * Push notifications for shared Codex tasks (threads loaded in the Codex
@@ -39,11 +42,13 @@ export function createCodexTaskMonitor(deps: {
     reset() {
       seen = new Map();
       primed = false;
+      setWaitingCount('codex', 0);
     },
     async tick() {
       // A failed read throws before any state changes: the task list of an
       // unreachable daemon is unknown, not empty.
       const tasks = await deps.read();
+      setWaitingCount('codex', tasks.filter((task) => task.status === 'WAIT').length);
       const next = new Map<string, CodexTask['status']>();
       for (const task of tasks) {
         const before = seen.get(task.id);
@@ -67,12 +72,22 @@ export function createCodexTaskMonitor(deps: {
  * one (or with live notifications switched off) it does not contact the Codex
  * daemon at all. stop() ends it on shutdown.
  */
-export function startCodexTaskMonitor(read: () => Promise<CodexTask[]>, intervalMs = 5_000): { stop(): void } {
+export function startCodexTaskMonitor(
+  read: () => Promise<CodexTask[]>,
+  /** The agent's latest words in a task, read without subscribing to it. */
+  latestReply: (taskId: string) => Promise<string | null>,
+  intervalMs = 5_000,
+): { stop(): void } {
   let userId: number | null = null;
   const monitor = createCodexTaskMonitor({
     read,
     push: (push) => {
-      if (userId != null) notifyCodexTask({ userId, ...push });
+      const owner = userId;
+      if (owner == null) return;
+      if (push.event === 'error' || !previewsEnabled(owner)) return notifyCodexTask({ userId: owner, ...push });
+      void previewOrNull(async () => previewText(await latestReply(push.taskId)))
+        .then((preview) => notifyCodexTask({ userId: owner, ...push, preview }))
+        .catch(() => {});
     },
   });
   let running = false;
